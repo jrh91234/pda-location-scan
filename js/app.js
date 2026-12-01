@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261128-0546'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261201-1101'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -379,7 +379,7 @@ function handleScan(raw) {
     scanned_at: new Date().toISOString(), dupChecked: false, dup: null
   });
   checkDraftDup();
-  if (S.location && S.draft.lot_no && pkgKey(S.draft.pkg_ref)) draftLotPkg(S.draft, S.location).then(function (list) {
+  if (S.location && lotPkgCandidate(S.draft)) draftLotPkg(S.draft, S.location).then(function (list) {
     if (list.length && S.draft && S.draft._lp && S.draft._lp.loc === S.location) setMsg('warn', '⚠ Lot ' + esc(S.draft.lot_no) + ' · Pkg ' + esc(S.draft.pkg_ref) + ' ซ้ำกับ <b>' + esc(list.map(function (r) { return r.part_code; }).join(', ')) + '</b> ในช่อง ' + esc(S.location) + ' — ตรวจป้ายก่อนบันทึก');
   });
   var dup = draftDup(S.draft);
@@ -473,22 +473,29 @@ function samePkgLine(r) {
   return '<span class="loc-pill">' + esc(r.location) + '</span> ' + (r.qty !== '' ? esc(fmtQty(r.qty, r.unit)) : '<span class="muted">ไม่มียอด</span>') +
     ' <span class="muted small">' + (r.status === 'pending' ? 'รอส่ง (เครื่องนี้)' : esc(r.scanned_by || '') + ' · ' + esc(String(r.scanned_at || '').replace('T', ' ').slice(0, 16))) + '</span>';
 }
-// ===== Lot + Package ซ้ำในช่องเดียวกัน (รหัสสินค้าต่างกัน) =====
-// เช่น CP-07-03A มี 1005QT00306 กับ 1005QT00414 Lot 2026083001 Pkg 0001 ทั้งคู่ → อาจสแกนป้ายผิดกล่อง — เตือนให้ยืนยันก่อนบันทึก
+// ===== Lot + Package + ชื่อ + Spec ซ้ำในช่องเดียวกัน (รหัสสินค้าต่างกัน) =====
+// เตือนเฉพาะเมื่อ ชื่อ และ Spec (จาก BOM) เหมือนกันทั้งคู่ — ต่างกันอย่างใดอย่างหนึ่ง = คนละชิ้น
+// (เช่น Box assembly 900 / 75503721AA 160AA กับ COVER 250EZ 900 / 75170160AA บนพาเลทเดียวกัน) ไม่ถือว่าซ้ำ · ไม่รู้ชื่อหรือ Spec = ไม่เตือน
+function normTxt(v) { return String(v || '').trim().toUpperCase().replace(/\s+/g, ' '); }
+function specKey(part) { var b = bomInfo(part); return b && b.spec && b.name ? normTxt(b.name) + '|' + normTxt(b.spec) : ''; }
+function specText(part) { var b = bomInfo(part) || {}; return (b.name || '') + (b.spec ? ' · ' + b.spec : ''); }
 function lotPkgSame(a, loc, b) {
-  return !!(a && b && a.location === loc && String(b.lot_no || '') && pkgKey(b.pkg_ref) && String(a.lot_no || '') === String(b.lot_no || '') &&
-    pkgKey(a.pkg_ref) === pkgKey(b.pkg_ref) && String(a.part_code || '').toUpperCase() !== String(b.part_code || '').toUpperCase() && a.qr_raw !== b.qr_raw);
+  if (!(a && b && a.location === loc && String(b.lot_no || '') && pkgKey(b.pkg_ref) && String(a.lot_no || '') === String(b.lot_no || '') &&
+    pkgKey(a.pkg_ref) === pkgKey(b.pkg_ref) && String(a.part_code || '').toUpperCase() !== String(b.part_code || '').toUpperCase() && a.qr_raw !== b.qr_raw)) return false;
+  var sa = specKey(a.part_code), sb = specKey(b.part_code);
+  return !!sa && sa === sb;
 }
 function localLotPkg(loc, d) {
   return S.recent.filter(function (r) { return (r.status === 'pending' || r.status === 'saved') && lotPkgSame(r, loc, d); });
 }
+function lotPkgCandidate(d) { return !!(d && d.lot_no && pkgKey(d.pkg_ref) && specKey(d.part_code)); }
 // เช็คในเครื่อง + ชีต (ถ้าต่อเน็ตได้) → Promise<รายการที่ซ้ำ>
 function checkLotPkg(loc, d) {
   var local = localLotPkg(loc, d);
-  if (!d.lot_no || !pkgKey(d.pkg_ref) || !apiUrl()) return Promise.resolve(local);
+  if (!lotPkgCandidate(d) || !apiUrl()) return Promise.resolve(local);
   return api('findLotPkgAt', loc, d.lot_no, d.pkg_ref, d.part_code, d.qr_raw).then(function (list) {
     var seen = {}, out = [];
-    local.concat(list || []).forEach(function (r) {
+    local.concat((list || []).filter(function (r) { var sr = specKey(r.part_code); return !!sr && sr === specKey(d.part_code); })).forEach(function (r) {
       if (seen[r.scan_id]) return; seen[r.scan_id] = 1;
       var lr = findRecent(r.scan_id); if (lr && (lr.status === 'deleted' || lr.status === 'out')) return;
       out.push(r);
@@ -504,11 +511,11 @@ function draftLotPkg(d, loc) {
 }
 function lotPkgConfirm(loc, d, list, onOk) {
   beep(false);
-  confirmModal('⚠ Lot + Package ซ้ำในช่อง ' + esc(loc),
-    'ช่องนี้มีกล่อง <b>Lot ' + esc(d.lot_no) + ' · Pkg ' + esc(d.pkg_ref) + '</b> อยู่แล้ว แต่เป็นคนละรหัสสินค้า:' +
+  confirmModal('⚠ สินค้าซ้ำในช่อง ' + esc(loc),
+    'ช่องนี้มีกล่อง <b>Lot ' + esc(d.lot_no) + ' · Pkg ' + esc(d.pkg_ref) + '</b> ชื่อ/Spec เดียวกัน (<b>' + esc(specText(d.part_code)) + '</b>) อยู่แล้ว แต่รหัสสินค้าต่างกัน:' +
     '<div class="card-lite small">' + list.map(function (r) { return '<b>' + esc(r.part_code) + '</b> ' + (r.qty !== '' ? esc(fmtQty(r.qty, r.unit)) : '') + ' <span class="muted">' + esc(r.scanned_by || '') + '</span>'; }).join('<br>') + '</div>' +
     'กำลังจะบันทึก <b>' + esc(d.part_code) + '</b>' + (d.qty !== '' ? ' ' + esc(fmtQty(d.qty, d.unit)) : '') +
-    '<br><span class="small">ตรวจป้ายว่าไม่ได้สแกนผิดกล่อง — ถ้าเป็นพาเลทเดียวที่มีหลายสินค้าจริง กด "บันทึกต่อ"</span>',
+    '<br><span class="small">ชื่อและ Spec เดียวกันแต่รหัสต่างกัน — ตรวจป้ายว่าไม่ได้สแกนซ้ำ / ผิดรหัส ถ้าถูกต้องจริง กด "บันทึกต่อ"</span>',
     'บันทึกต่อ (คนละสินค้า)', onOk);
 }
 
