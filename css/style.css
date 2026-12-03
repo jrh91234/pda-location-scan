@@ -705,3 +705,13 @@ main.view-kd > .map-top, .map-top.tall { position: static; }
 .out-text { color: var(--amber); }
 .tl-item.ev-out .tl-body { border-left-color: var(--amber); }
 .job-info { min-height: 18px; margin: 4px 2px 8px; }
+/* ความเคลื่อนไหวล่าสุด: แตะแถวเพื่อดูรายละเอียด */
+.recent-box .ev-row.ev-tap { cursor: pointer; position: relative; padding-right: 18px; }
+.recent-box .ev-row.ev-tap:active { background: var(--blue-soft); }
+.ev-go { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 20px; }
+.tl-head .cell-photos { margin-top: 6px; }
+/* ความเคลื่อนไหวล่าสุด: แตะแถวเพื่อดูรายละเอียด */
+.recent-box .ev-row.ev-tap { cursor: pointer; position: relative; padding-right: 18px; }
+.recent-box .ev-row.ev-tap:active { background: var(--blue-soft); }
+.ev-go { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 20px; }
+.tl-head .cell-photos { margin-top: 6px; }

@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261201-1101'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261203-1235'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2732,13 +2732,18 @@ function renderMapRecent() {
     shown.map(function (e) {
       var locs = e.ev === 'move' ? '<button class="loc-pill" data-goto="' + esc(e.from) + '">' + esc(e.from) + '</button> → <button class="loc-pill" data-goto="' + esc(e.to) + '">' + esc(e.to) + '</button>'
         : '<button class="loc-pill" data-goto="' + esc(e.to || e.from) + '">' + esc(e.to || e.from) + '</button>';
-      return '<div class="ev-row"><span class="ev-when">' + esc(agoText(e.at)) + '</span>' +
+      // แตะแถว = เปิดรายละเอียดกล่อง (ข้อมูล + ประวัติทุกขั้น) · แตะป้าย Location = เปิดช่อง
+      return '<div class="ev-row' + (e.id ? ' ev-tap' : '') + '"' + (e.id ? ' data-evid="' + esc(e.id) + '" role="button" tabindex="0"' : '') + '><span class="ev-when">' + esc(agoText(e.at)) + '</span>' +
         '<span class="ev-what">' + (MAP_EV[e.ev] || esc(e.ev)) + ' ' + locs + '</span>' +
-        '<span class="muted small ev-who">' + esc(e.part) + (e.by ? ' · 👤 ' + esc(e.by) : '') + '</span></div>';
+        '<span class="muted small ev-who">' + esc(e.part) + (e.by ? ' · 👤 ' + esc(e.by) : '') + '</span>' + (e.id ? '<span class="ev-go" aria-hidden="true">›</span>' : '') + '</div>';
     }).join('') + '</div>';
   if ($('mapMore')) $('mapMore').onclick = function () { MAP.more = !MAP.more; renderMapRecent(); };
+  Array.prototype.forEach.call(el.querySelectorAll('[data-evid]'), function (row) {
+    row.onclick = function (ev) { if (ev.target.closest('[data-goto]')) return; openTimeline(row.getAttribute('data-evid')); };
+  });
   Array.prototype.forEach.call(el.querySelectorAll('[data-goto]'), function (b) {
-    b.onclick = function () {
+    b.onclick = function (ev) {
+      ev.stopPropagation();
       var code = b.getAttribute('data-goto'), z = code.split('-')[0];
       if (!mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); }
       openMapCell(code);
@@ -3141,7 +3146,12 @@ function openTimeline(scanId, back) {
       '<div class="tl-part">' + esc(r.part_code || r.qr_raw) + '</div>' + bomLine(r.part_code) +
       '<div class="row-sub">' + (r.lot_no ? '<span>Lot ' + esc(r.lot_no) + '</span>' : '') + (r.pkg_ref ? '<span>Pkg ' + esc(r.pkg_ref) + '</span>' : '') + '</div>' +
       '<div class="tl-now">' + (del ? (r.status === 'out' ? '<span class="tag out">เอาออกแล้ว</span>' : '<span class="tag deleted">ลบแล้ว</span>')
-        : 'ตอนนี้อยู่ <span class="loc-pill">' + esc(r.location) + '</span> · <b>' + esc(fmtQty(r.qty, r.unit) || '-') + '</b>') + '</div></div>';
+        : 'ตอนนี้อยู่ <button class="loc-pill" id="tlCell">' + esc(r.location) + '</button> · <b>' + esc(fmtQty(r.qty, r.unit) || '-') + '</b>') + '</div>' +
+      (r.status === 'out' ? '<div class="small out-text">📤 ' + esc(r.out_by) + ' · ' + esc(r.out_at) + ' · ' + esc(r.out_reason) + (r.out_job ? ' · Job <b>' + esc(r.out_job) + '</b>' : '') + '</div>' : '') +
+      (r.status === 'deleted' ? '<div class="small muted">🔴 ' + esc(r.deleted_by) + ' · ' + esc(r.deleted_at) + ' · ' + esc(r.delete_reason) + '</div>' : '') +
+      '<div class="small muted">🟢 บันทึก ' + esc(fmtWhen(r.scanned_at)) + ' · 👤 ' + esc(r.scanned_by) + (r.device ? ' · ' + esc(r.device) : '') + (r.note ? ' · 📝 ' + esc(r.note) : '') + '</div>' +
+      ((r.photos || []).length ? '<div class="cell-photos">' + r.photos.map(function (id) { return '<img class="loading" data-tlpid="' + esc(id) + '" alt="">'; }).join('') + '</div>' : '') +
+      '</div>';
     var list = d.events.map(function (e) {
       var t = TL_EVENTS[e.event] || { icon: '•', cls: '', label: e.event };
       return '<li class="tl-item ' + t.cls + '"><span class="tl-dot">' + t.icon + '</span>' +
@@ -3158,6 +3168,17 @@ function openTimeline(scanId, back) {
     $('mCancel').onclick = closeModal;
     if ($('tlBack')) $('tlBack').onclick = back;
     if ($('tlPart')) $('tlPart').onclick = function () { openPartPackages(r.part_code, function () { openTimeline(scanId, back); }); };
+    if ($('tlCell')) $('tlCell').onclick = function () {
+      var z = String(r.location).split('-')[0];
+      if (isMapView() && !mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); }
+      openMapCell(r.location);
+    };
+    // รูปของกล่อง: แตะเพื่อดูเต็มจอ แล้ว "กลับ" มาหน้านี้
+    Array.prototype.forEach.call($('modal').querySelectorAll('img[data-tlpid]'), function (img) {
+      loadPhoto(img.getAttribute('data-tlpid')).then(function (data) { img.classList.remove('loading'); if (data) img.src = data; else img.classList.add('fail'); },
+        function () { img.classList.remove('loading'); img.classList.add('fail'); });
+      img.onclick = function () { if (img.src) viewPhoto(img.src, r.scan_id, r, function () { openTimeline(scanId, back); }); };
+    });
   }, function (err) {
     var sh = $('modal').querySelector('.sheet');
     if (sh) sh.innerHTML = '<h3>ประวัติรายการ</h3><div class="msg err">' + esc(err.message) + '</div><div class="actions"><button class="btn" id="mCancel">ปิด</button></div>';
