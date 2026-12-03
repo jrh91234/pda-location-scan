@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261203-1250'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261203-1258'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -1586,6 +1586,7 @@ function openSettings() {
     '<label>ชื่อเครื่อง (เช่น TN28-01)</label><input id="sDev" class="field" value="' + esc(S.device) + '">' +
     '<label>API URL (Apps Script /exec)</label><input id="sUrl" class="field" placeholder="https://script.google.com/macros/s/.../exec" value="' + esc(store('pda_api_url') || '') + '">' +
     '<p class="muted small">เว้นว่าง = ใช้ค่าใน js/config.js' + (window.PDA_CONFIG.API_URL ? '' : ' (ยังไม่ได้ตั้ง)') + '</p>' +
+    '<p class="muted small">เวอร์ชัน v' + esc(APP_VERSION) + ' <button class="btn small" id="sUpd">🔄 เช็คเวอร์ชันใหม่</button></p>' +
     '<div class="actions wrap"><button class="btn" id="sTest">ทดสอบเชื่อมต่อ</button><button class="btn" id="sClear">ล้างรายการที่ส่งแล้ว</button></div>' +
     '<div id="sOut" class="muted small"></div>' +
     '<div class="actions"><button class="btn" id="mCancel">ปิด</button><button class="btn primary" id="mOk">บันทึก</button></div>');
@@ -1593,6 +1594,13 @@ function openSettings() {
     S.device = $('sDev').value.trim(); store('pda_device', S.device || null);
     store('pda_api_url', $('sUrl').value.trim() || null);
   }
+  $('sUpd').onclick = function () {
+    var btn = this; btn.disabled = true; btn.textContent = 'กำลังเช็ค…';
+    fetch('version.json?_=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d.version && d.version !== APP_VERSION) { updateReady = d.version; doUpdateReload(); }
+      else { btn.disabled = false; btn.textContent = '✅ เป็นเวอร์ชันล่าสุดแล้ว'; }
+    }, function () { btn.disabled = false; btn.textContent = 'เช็คไม่ได้ (ต่อเน็ตก่อน)'; });
+  };
   $('sTest').onclick = function () {
     apply(); $('sOut').textContent = 'กำลังทดสอบ…';
     api('ping').then(function (d) { S.online = true; $('sOut').textContent = '✔ เชื่อมต่อได้ เวลาเซิร์ฟเวอร์ ' + d.time; refreshHeader(); flush(); },
@@ -5101,10 +5109,24 @@ function checkUpdate() {
     if (d && d.version && d.version !== APP_VERSION) { updateReady = d.version; tryReload(); }
   }, function () {});
 }
+// รายการที่สแกนแล้วยังไม่บันทึก (S.draft) / คิวรอส่ง / รูปรอส่ง เก็บในเครื่องอยู่แล้ว → รีโหลดได้ไม่หาย จึงไม่ต้องรอ
+// (เดิมรอ S.draft ด้วย ทำให้เครื่องที่มีรายการค้างไม่อัปเดตเลย) · รอเฉพาะตอนกำลังพิมพ์ / กำลังส่ง / มีหน้าต่างเปิด
+function updateBusy() {
+  var inp = $('scanInput');
+  return manualDirty() || S.syncing || S.photoSyncing || !$('modal').classList.contains('hidden') || (inp && inp.value);
+}
+function doUpdateReload() { location.replace(location.pathname + '?v=' + encodeURIComponent(updateReady)); }
 function tryReload() {
   if (!updateReady) return;
-  var inp = $('scanInput');
-  var busy = S.draft || manualDirty() || S.syncing || S.photoSyncing || !$('modal').classList.contains('hidden') || (inp && inp.value);
-  if (busy) { setTimeout(tryReload, 5000); return; }
-  location.replace(location.pathname + '?v=' + encodeURIComponent(updateReady));
+  if (updateBusy()) { showUpdateBar(); setTimeout(tryReload, 5000); return; }
+  doUpdateReload();
+}
+// แถบแจ้งเวอร์ชันใหม่ (ตอนที่ยังรีโหลดเองไม่ได้) — แตะเพื่ออัปเดตทันที
+function showUpdateBar() {
+  if ($('updBar')) return;
+  var b = document.createElement('button');
+  b.id = 'updBar'; b.className = 'upd-bar';
+  b.innerHTML = '🔄 มีเวอร์ชันใหม่ (v' + esc(updateReady) + ') — แตะเพื่ออัปเดต';
+  b.onclick = function () { if (S.syncing || S.photoSyncing) { toast('กำลังส่งข้อมูล รอสักครู่'); return; } doUpdateReload(); };
+  document.body.appendChild(b);
 }
