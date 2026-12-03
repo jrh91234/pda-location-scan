@@ -302,7 +302,7 @@ function getLocationMap(opt) {
       const m = map[loc] || (map[loc] = { n: 0, today: 0, last: '', by: '' });
       if (at >= m.last) { m.last = at; m.by = String(e.by || ''); m.ev = ev === 'move' && loc === from ? 'move_out' : ev; m.part = String(e.part_code || ''); }
     });
-    recent.push({ at: at, ev: ev, from: from, to: to, part: String(e.part_code || ''), by: String(e.by || '') });
+    recent.push({ at: at, ev: ev, from: from, to: to, part: String(e.part_code || ''), by: String(e.by || ''), id: String(e.scan_id || '') });
   });
   recent.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
   // 10 Action ล่าสุด (บันทึก / ย้าย / แก้ยอด / ลบ) นับย้อนหลังไม่จำกัดวัน — ใช้วาดลูกศรบนผัง
@@ -796,6 +796,7 @@ function getTimeline(scanId) {
     }
   }
   events.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
+  rec.photos = photosByScan_()[id] || [];
   return { record: rec, events: events, legacy: legacy };
 }
 
