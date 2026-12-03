@@ -279,8 +279,9 @@ function getLocationMap(opt) {
   opt = opt || {};
   const today = workShift_(fmt_(new Date())).date; // "วันนี้" = วันทำงาน (ตัดวัน 08:00)
   const rows = readAll_(sheet_()).map(toClient_);
-  const map = {}, items = [];
+  const map = {}, items = [], lotById = {};
   rows.forEach(function (r) {
+    if (r.lot_no) lotById[r.scan_id] = String(r.lot_no);
     if (gone_(r.status) || !r.location) return;
     items.push([r.location, r.part_code, r.lot_no, String(r.scanned_at).slice(0, 16), r.qty, r.unit, r.scanned_by, String(r.edited_at || '').slice(0, 16)]); // ใช้ค้นหาบนผัง + FIFO + เทียบ Kingdee (ตัดผู้ทดสอบ)
     const m = map[r.location] || (map[r.location] = { n: 0, today: 0, last: '', by: '' });
@@ -302,7 +303,9 @@ function getLocationMap(opt) {
       const m = map[loc] || (map[loc] = { n: 0, today: 0, last: '', by: '' });
       if (at >= m.last) { m.last = at; m.by = String(e.by || ''); m.ev = ev === 'move' && loc === from ? 'move_out' : ev; m.part = String(e.part_code || ''); }
     });
-    recent.push({ at: at, ev: ev, from: from, to: to, part: String(e.part_code || ''), by: String(e.by || '') });
+    const nq = function (v) { return v === '' || v == null ? '' : Number(v); };
+    recent.push({ at: at, ev: ev, from: from, to: to, part: String(e.part_code || ''), by: String(e.by || ''),
+      id: String(e.scan_id || ''), qf: nq(e.qty_from), qt: nq(e.qty_to), u: String(e.unit || ''), note: String(e.note || ''), lot: lotById[String(e.scan_id || '')] || '' }); // รายละเอียดสำหรับแตะดูในหน้าผัง
   });
   recent.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
   // 10 Action ล่าสุด (บันทึก / ย้าย / แก้ยอด / ลบ) นับย้อนหลังไม่จำกัดวัน — ใช้วาดลูกศรบนผัง
