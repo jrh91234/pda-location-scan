@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261203-1235'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261203-1250'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -1115,6 +1115,32 @@ function openOutModal(rec, onDone, onBack) {
   };
 }
 
+// ยกเลิกการเอาออก (ทั้งกล่อง) → กล่องกลับเข้าช่องเดิม
+function openUndoOutModal(rec, onDone) {
+  if (!S.user) { openUserModal(); return; }
+  openModal('<h3>↩️ ยกเลิกการเอาออก</h3>' +
+    '<div class="card-lite"><b>' + esc(rec.part_code || rec.qr_raw) + '</b> · ' + esc(fmtQty(rec.out_qty !== '' ? rec.out_qty : rec.qty, rec.unit)) +
+      '<div class="small out-text">📤 ' + esc(rec.out_by) + ' · ' + esc(rec.out_at) + ' · ' + esc(rec.out_reason) + (rec.out_job ? ' · Job ' + esc(rec.out_job) : '') + '</div></div>' +
+    '<p>กล่องจะกลับเข้า <span class="loc-pill">' + esc(rec.location) + '</span> ด้วยยอดเดิม · ประวัติการเอาออกยังเก็บไว้</p>' +
+    '<label>เหตุผล</label>' + ['เอาออกผิดกล่อง', 'ยังไม่ได้เบิกจริง', 'ของกลับมาที่เดิม', 'อื่นๆ'].map(function (x, i) {
+      return '<label class="radio"><input type="radio" name="uWhy" value="' + esc(x) + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(x) + '</label>';
+    }).join('') + '<input id="uNote" class="field" placeholder="รายละเอียด (ถ้ามี)">' +
+    '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="mOk">↩️ ยืนยัน กลับเข้าช่อง</button></div>');
+  $('mCancel').onclick = function () { if (onDone && onDone.back) onDone.back(); else closeModal(); };
+  $('mOk').onclick = function () {
+    var c = document.querySelector('input[name="uWhy"]:checked');
+    var why = [c ? c.value : '', $('uNote').value.trim()].filter(function (x) { return x; }).join(': ');
+    var btn = $('mOk'); btn.disabled = true; btn.textContent = 'กำลังบันทึก…';
+    api('undoOut', rec.scan_id, S.user, why).then(function (res) {
+      beep(true);
+      upsertRecent(res, false); saveRecent();
+      MAP.loadedAt = 0; if (isMapView()) loadMap();
+      toast('↩️ ' + res.part_code + ' กลับเข้า ' + res.location + ' แล้ว', 3000);
+      if (onDone) onDone(res); else closeModal();
+    }, function (err) { beep(false); btn.disabled = false; btn.textContent = '↩️ ยืนยัน กลับเข้าช่อง'; toast(err.message, 4000); });
+  };
+}
+
 function deleteRecent(id) {
   var r = findRecent(id); if (!r) return;
   if (r.status === 'saved') {
@@ -1433,6 +1459,7 @@ function renderHistoryList() {
               (r.out_qty !== '' ? ' · ' + esc(fmtQty(r.out_qty, r.unit)) : '') + (r.out_job ? ' · Job <b>' + esc(r.out_job) + '</b>' : '') + '</div>'
             : del ? '<div class="row-sub muted small">ลบโดย ' + esc(r.deleted_by) + ' · ' + esc(r.deleted_at) + ' · ' + esc(r.delete_reason) + '</div>' : '') +
         '</div>' +
+        (isOut ? '<div class="row-actions"><button class="btn small" data-hundo="' + esc(r.scan_id) + '" title="ยกเลิกการเอาออก">↩️</button></div>' : '') +
         (del ? '' : '<div class="row-actions"><button class="btn small" data-cam="' + esc(r.scan_id) + '" aria-label="ถ่ายรูป">📷</button>' +
           '<button class="btn small warn" data-hout="' + esc(r.scan_id) + '">ออก</button>' +
           '<button class="btn small danger" data-hdel="' + esc(r.scan_id) + '">ลบ</button></div>') +
@@ -1445,6 +1472,9 @@ function renderHistoryList() {
   });
   Array.prototype.forEach.call(el.querySelectorAll('[data-hqty]'), function (b) {
     b.onclick = function () { editHistoryQty(d.rows.filter(function (x) { return x.scan_id === b.getAttribute('data-hqty'); })[0]); };
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-hundo]'), function (b) {
+    b.onclick = function () { openUndoOutModal(d.rows.filter(function (x) { return x.scan_id === b.getAttribute('data-hundo'); })[0], function () { closeModal(); loadHistory(); }); };
   });
   Array.prototype.forEach.call(el.querySelectorAll('[data-hout]'), function (b) {
     b.onclick = function () { openOutModal(d.rows.filter(function (x) { return x.scan_id === b.getAttribute('data-hout'); })[0], function () { loadHistory(); }); };
@@ -2207,7 +2237,7 @@ MAP.q = ''; MAP.findAll = false;
 var TRAIL_N = 10;
 MAP.live = store('pda_map_live') !== '0'; MAP.loadedAt = 0; MAP.fresh = {};
 var MAP_LIVE_MS = 30000;
-var MAP_EV = { create: '🟢 บันทึก', qty: '🔵 แก้ยอด', move: '🟠 ย้าย', move_out: '🟠 ย้ายออก', delete: '🔴 ลบ', out: '📤 เอาออก', out_part: '📤 เอาออกบางส่วน', photo_add: '🖼 แนบรูป', photo_delete: '🗑 ลบรูป' };
+var MAP_EV = { create: '🟢 บันทึก', qty: '🔵 แก้ยอด', move: '🟠 ย้าย', move_out: '🟠 ย้ายออก', delete: '🔴 ลบ', out: '📤 เอาออก', out_part: '📤 เอาออกบางส่วน', out_undo: '↩️ ยกเลิกเอาออก', photo_add: '🖼 แนบรูป', photo_delete: '🗑 ลบรูป' };
 var RECENT_MIN = 60; // เคลื่อนไหวภายในกี่นาที = ติดจุดส้มในผัง
 
 // เวลาจากชีต (เวลาไทย 'yyyy-MM-dd HH:mm:ss') → ms
@@ -2859,6 +2889,7 @@ function rpNarrate(cur, prev) {
     : cur.ev === 'qty' ? who + ' แก้ยอด ' + part + ' ที่ช่อง <b>' + esc(rpLocOf(cur)) + '</b> จาก ' + esc(fmtQty(cur.qf, cur.unit)) + ' เป็น <b>' + esc(fmtQty(cur.qt, cur.unit)) + '</b>'
     : cur.ev === 'delete' ? who + ' ลบรายการ ' + part + ' ออกจากช่อง <b>' + esc(rpLocOf(cur)) + '</b>'
     : cur.ev === 'out' ? who + ' เอา ' + part + ' ออกจากช่อง <b>' + esc(rpLocOf(cur)) + '</b>'
+    : cur.ev === 'out_undo' ? who + ' ยกเลิกการเอาออก ' + part + ' กลับเข้าช่อง <b>' + esc(rpLocOf(cur)) + '</b>'
     : cur.ev === 'out_part' ? who + ' เอา ' + part + ' ออกบางส่วนที่ช่อง <b>' + esc(rpLocOf(cur)) + '</b> เหลือ <b>' + esc(fmtQty(cur.qt, cur.unit)) + '</b>'
     : who + ' ' + esc(cur.ev) + ' ' + part;
   var notes = [];
@@ -3099,6 +3130,7 @@ var TL_EVENTS = {
   delete: { icon: '🔴', cls: 'ev-delete', label: 'ลบ' },
   out: { icon: '📤', cls: 'ev-out', label: 'เอาออก' },
   out_part: { icon: '📤', cls: 'ev-out', label: 'เอาออกบางส่วน' },
+  out_undo: { icon: '↩️', cls: 'ev-create', label: 'ยกเลิกการเอาออก' },
   photo_add: { icon: '🖼', cls: 'ev-photo', label: 'แนบรูป' },
   photo_delete: { icon: '🗑', cls: 'ev-photo', label: 'ลบรูป' }
 };
@@ -3122,6 +3154,7 @@ function tlDetail(e) {
     case 'move': return esc(e.location_from) + ' → <b>' + esc(e.location_to) + '</b>';
     case 'delete': return e.location_from ? 'จาก ' + esc(e.location_from) : '';
     case 'out': return 'จาก <b>' + esc(e.location_from) + '</b>' + (e.qty_from !== '' ? ' · ' + esc(fmtQty(e.qty_from, u)) : '');
+    case 'out_undo': return 'กลับเข้า <b>' + esc(e.location_to) + '</b>' + (e.qty_to !== '' ? ' · ' + esc(fmtQty(e.qty_to, u)) : '');
     case 'out_part': return 'ที่ <b>' + esc(e.location_from) + '</b> · ' + esc(fmtQty(e.qty_from, u)) + ' → <b>' + esc(fmtQty(e.qty_to, u)) + '</b>';
     default: return '';
   }
@@ -3163,11 +3196,17 @@ function openTimeline(scanId, back) {
     $('modal').querySelector('.sheet').innerHTML = '<h3>ประวัติรายการ</h3>' + head +
       '<ul class="timeline">' + (list || '<li class="muted">ไม่มีประวัติ</li>') + '</ul>' +
       (d.legacy ? '<p class="muted small">รายการนี้บันทึกก่อนเริ่มเก็บประวัติเต็ม — การแก้ไขระหว่างทางก่อนหน้านั้นอาจไม่ครบ</p>' : '') +
-      '<div class="actions wrap">' + (r.part_code ? '<button class="btn" id="tlPart">📦 ดูทุกกล่องของพาร์ทนี้</button>' : '') + '</div>' +
+      '<div class="actions wrap">' + (r.status === 'out' ? '<button class="btn warn" id="tlUndoOut">↩️ ยกเลิกการเอาออก</button>' : '') +
+        (r.part_code ? '<button class="btn" id="tlPart">📦 ดูทุกกล่องของพาร์ทนี้</button>' : '') + '</div>' +
       '<div class="actions">' + (back ? '<button class="btn" id="tlBack">← กลับ</button>' : '') + '<button class="btn" id="mCancel">ปิด</button></div>';
     $('mCancel').onclick = closeModal;
     if ($('tlBack')) $('tlBack').onclick = back;
     if ($('tlPart')) $('tlPart').onclick = function () { openPartPackages(r.part_code, function () { openTimeline(scanId, back); }); };
+    if ($('tlUndoOut')) $('tlUndoOut').onclick = function () {
+      var again = function () { openTimeline(scanId, back); };
+      again.back = again;
+      openUndoOutModal(r, again);
+    };
     if ($('tlCell')) $('tlCell').onclick = function () {
       var z = String(r.location).split('-')[0];
       if (isMapView() && !mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); }
