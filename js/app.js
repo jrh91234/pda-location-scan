@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261201-1101'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261203-1232'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2722,28 +2722,88 @@ function mapTrailPaint() {
   out.appendChild(svg);
 }
 
+// ตัวกรองความเคลื่อนไหว (แสดงเมื่อกด "ดูเพิ่ม")
+var MAP_EVF = [['all', 'ทั้งหมด'], ['out', '📤 เอาออก'], ['create', '🟢 บันทึก'], ['move', '🟠 ย้าย'], ['qty', '🔵 แก้ยอด'], ['delete', '🔴 ลบ'], ['mine', '👤 ของฉัน']];
+function mapEvMatch(e, f) {
+  if (!f || f === 'all') return true;
+  if (f === 'mine') return !!S.user && e.by === S.user;
+  if (f === 'out') return e.ev === 'out' || e.ev === 'out_part';
+  return e.ev === f;
+}
 function renderMapRecent() {
   var el = $('mapRecent'); if (!el || !MAP.data) return;
   var list = MAP.data.recent || [];
   if (!list.length) { el.innerHTML = ''; return; }
-  var shown = list.slice(0, MAP.more ? 30 : 5);
+  var f = MAP.more ? (MAP.evf || 'all') : 'all';
+  var filtered = list.filter(function (e) { return mapEvMatch(e, f); });
+  var shown = filtered.slice(0, MAP.more ? 30 : 5);
   el.innerHTML = '<div class="rack recent-box"><div class="rack-head"><b>⏱ ความเคลื่อนไหวล่าสุด</b>' +
     (list.length > 5 ? '<button class="linkbtn small" id="mapMore">' + (MAP.more ? 'ย่อ' : 'ดูเพิ่ม (' + list.length + ')') + '</button>' : '') + '</div>' +
-    shown.map(function (e) {
+    (MAP.more ? '<div class="ev-chips">' + MAP_EVF.map(function (c) {
+      return '<button class="ev-chip' + (f === c[0] ? ' on' : '') + '" data-evf="' + c[0] + '">' + c[1] + '</button>';
+    }).join('') + '</div>' : '') +
+    (shown.length ? shown.map(function (e) {
       var locs = e.ev === 'move' ? '<button class="loc-pill" data-goto="' + esc(e.from) + '">' + esc(e.from) + '</button> → <button class="loc-pill" data-goto="' + esc(e.to) + '">' + esc(e.to) + '</button>'
         : '<button class="loc-pill" data-goto="' + esc(e.to || e.from) + '">' + esc(e.to || e.from) + '</button>';
-      return '<div class="ev-row"><span class="ev-when">' + esc(agoText(e.at)) + '</span>' +
-        '<span class="ev-what">' + (MAP_EV[e.ev] || esc(e.ev)) + ' ' + locs + '</span>' +
+      return '<div class="ev-row ev-tap" role="button" tabindex="0" data-evi="' + list.indexOf(e) + '"><span class="ev-when">' + esc(agoText(e.at)) + '</span>' +
+        '<span class="ev-what">' + (MAP_EV[e.ev] || esc(e.ev)) + ' ' + locs + '</span><span class="ev-go" aria-hidden="true">›</span>' +
         '<span class="muted small ev-who">' + esc(e.part) + (e.by ? ' · 👤 ' + esc(e.by) : '') + '</span></div>';
-    }).join('') + '</div>';
+    }).join('') : '<div class="muted small pad">ไม่มีรายการตามตัวกรองนี้</div>') + '</div>';
   if ($('mapMore')) $('mapMore').onclick = function () { MAP.more = !MAP.more; renderMapRecent(); };
-  Array.prototype.forEach.call(el.querySelectorAll('[data-goto]'), function (b) {
-    b.onclick = function () {
-      var code = b.getAttribute('data-goto'), z = code.split('-')[0];
-      if (!mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); }
-      openMapCell(code);
-    };
+  Array.prototype.forEach.call(el.querySelectorAll('[data-evf]'), function (b) {
+    b.onclick = function () { MAP.evf = b.getAttribute('data-evf'); renderMapRecent(); };
   });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-goto]'), function (b) {
+    b.onclick = function (ev) { ev.stopPropagation(); mapGoto(b.getAttribute('data-goto')); };
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-evi]'), function (r) {
+    function open() { var e = list[+r.getAttribute('data-evi')]; if (e) openMapEvent(e); }
+    r.onclick = open;
+    r.onkeydown = function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); } };
+  });
+}
+function mapGoto(code) {
+  var z = code.split('-')[0];
+  if (!mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); }
+  openMapCell(code);
+}
+// รายละเอียดของ 1 ความเคลื่อนไหว (แตะแถวใน "ความเคลื่อนไหวล่าสุด")
+function openMapEvent(e) {
+  var loc = e.to || e.from, u = e.u || '';
+  var hasQ = function (v) { return v !== '' && v != null; };
+  var qtyTxt = '';
+  if (e.ev === 'qty' || e.ev === 'out_part') qtyTxt = (hasQ(e.qf) ? esc(fmtQty(e.qf, u)) + ' → ' : '') + '<b>' + esc(fmtQty(e.qt, u) || '-') + '</b>';
+  else if (hasQ(e.qt)) qtyTxt = '<b>' + esc(fmtQty(e.qt, u)) + '</b>';
+  else if (hasQ(e.qf)) qtyTxt = '<b>' + esc(fmtQty(e.qf, u)) + '</b>';
+  var where = e.ev === 'move'
+    ? '<span class="loc-pill">' + esc(e.from) + '</span> → <span class="loc-pill">' + esc(e.to) + '</span>'
+    : '<span class="loc-pill">' + esc(loc) + '</span>';
+  var rows = [
+    ['เวลา', esc(fmtWhen(e.at)) + ' <span class="muted small">(' + esc(agoText(e.at)) + ')</span>'],
+    [e.ev === 'move' ? 'ย้าย' : 'Location', where],
+    ['รหัสสินค้า', '<b>' + esc(e.part || '-') + '</b>' + bomLine(e.part)],
+    e.lot ? ['Lot', esc(e.lot)] : null,
+    qtyTxt ? ['จำนวน', qtyTxt] : null,
+    ['ผู้ทำ', e.by ? '👤 ' + esc(e.by) : '-'],
+    e.note ? ['หมายเหตุ', esc(e.note)] : null
+  ].filter(Boolean);
+  var same = (MAP.data && MAP.data.recent || []).filter(function (x) { return x !== e && (x.to === loc || x.from === loc); }).slice(0, 5);
+  var html = '<h3>' + (MAP_EV[e.ev] || esc(e.ev)) + '</h3>' +
+    '<dl class="ev-dl">' + rows.map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl>' +
+    (same.length ? '<h4 class="ev-sub">ล่าสุดที่ช่อง ' + esc(loc) + '</h4><div class="ev-mini">' + same.map(function (x) {
+      return '<div><span class="muted small">' + esc(agoText(x.at)) + '</span> ' + (MAP_EV[x.ev] || esc(x.ev)) + ' · ' + esc(x.part) + (x.by ? ' · ' + esc(x.by) : '') + '</div>';
+    }).join('') + '</div>' : '') +
+    '<div class="actions wrap">' +
+      '<button class="btn" id="evGo">📍 ดูช่อง ' + esc(loc) + '</button>' +
+      (e.id ? '<button class="btn" id="evTl">🕘 ประวัติกล่องนี้</button>' : '') +
+      (e.part ? '<button class="btn" id="evPart">📦 ทุกกล่องของพาร์ทนี้</button>' : '') +
+    '</div><div class="actions"><button class="btn" id="mCancel">ปิด</button></div>';
+  openModal(html);
+  var back = function () { openMapEvent(e); };
+  $('mCancel').onclick = closeModal;
+  $('evGo').onclick = function () { closeModal(); mapGoto(loc); };
+  if ($('evTl')) $('evTl').onclick = function () { openTimeline(e.id, back); };
+  if ($('evPart')) $('evPart').onclick = function () { openPartPackages(e.part, back); };
 }
 
 // ---------- ผัง: เล่นย้อนหลังลำดับการบันทึก + เส้นทางเดินของแต่ละคน ----------
