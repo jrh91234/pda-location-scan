@@ -19,7 +19,7 @@ const TZ = 'Asia/Bangkok';
 const MAX_BATCH = 50;
 
 // ======================= Web App =======================
-const API_ACTIONS = { ping: ping, outScan: outScan, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
+const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, deletePhoto: deletePhoto,
   getCountState: getCountState, setCountRound: setCountRound, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
@@ -536,6 +536,37 @@ function outScan(scanId, by, opt) {
     const rec = toClient_(row);
     rec.partial = !full;
     return rec;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * ยกเลิกการเอาออก (ทั้งกล่อง) — กล่องกลับเข้า Location เดิม ยอดเดิม · ประวัติการเอาออกยังอยู่ใน Log (out → out_undo)
+ * ไม่ได้ถ้า QR เดียวกันถูกเก็บเข้าใหม่ไปแล้ว (จะเป็นกล่องซ้ำ)
+ */
+function undoOut(scanId, by, reason) {
+  const id = clean_(scanId, 64);
+  by = clean_(by, 60); reason = clean_(reason, 200);
+  if (!id) throw new Error('ไม่พบรหัสรายการ');
+  if (!by) throw new Error('กรุณาระบุชื่อ');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = sheet_();
+    const rows = readAll_(sh);
+    const row = rows.filter(function (r) { return String(r.scan_id) === id; })[0];
+    if (!row) throw new Error('ไม่พบรายการนี้ในระบบ');
+    if (String(row.status) !== 'out') throw new Error('รายการนี้ไม่ได้อยู่ในสถานะเอาออก');
+    const again = rows.filter(function (r) { return String(r.scan_id) !== id && !gone_(r.status) && String(r.qr_raw) === String(row.qr_raw); })[0];
+    if (again && !allowDuplicate_()) throw new Error('กล่องนี้ถูกเก็บเข้าใหม่แล้วที่ ' + again.location + ' — ยกเลิกการเอาออกไม่ได้ (จะเป็นกล่องซ้ำ)');
+    const now = new Date(), was = { by: String(row.out_by || ''), at: fmt_(row.out_at), reason: String(row.out_reason || ''), job: String(row.out_job || '') };
+    const set = { status: 'active', out_by: '', out_at: '', out_reason: '', out_qty: '', out_job: '' };
+    Object.keys(set).forEach(function (k) { sh.getRange(row._row, HEADERS.indexOf(k) + 1).setValue(set[k]); row[k] = set[k]; });
+    logEvents_([{ scan_id: id, event: 'out_undo', part_code: row.part_code, qr_raw: row.qr_raw, location_to: row.location,
+                  qty_to: row.qty, unit: row.unit, by: by, at: now,
+                  note: (reason ? reason + ' · ' : '') + 'ยกเลิกการเอาออกของ ' + was.by + ' (' + was.at + ', ' + was.reason + (was.job ? ', Job ' + was.job : '') + ')' }]);
+    return toClient_(row);
   } finally {
     lock.releaseLock();
   }
