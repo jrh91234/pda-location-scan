@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-0914'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-0927'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -692,7 +692,7 @@ function saveDraft() {
     scan_id: uid(), round_start: roundStart, round_name: roundName, count_pass: countPass,
     scanned_at: d.scanned_at || new Date().toISOString(), location: S.location,
     qr_raw: d.qr_raw, part_code: d.part_code, lot_no: d.lot_no, qty: d.qty, unit: d.unit, pkg_ref: d.pkg_ref,
-    scanned_by: S.user, device: S.device, status: 'pending', note: d.pkgNote || ''
+    scanned_by: S.user, device: S.device, status: 'pending', note: [d.pkgNote, d.calcNote].filter(function (x) { return x && String(x).trim(); }).join(' · ')
   };
   if (stMode) {
     S.countRecent.unshift(item);
@@ -846,6 +846,10 @@ function openQtyModal(opts) {
     '<div class="qty-edit"><button class="btn" id="qMinus">−</button>' +
       '<input id="qIn" class="field big" inputmode="decimal" autocomplete="off" value="' + esc(cur) + '">' +
       '<button class="btn" id="qPlus">+</button></div>' +
+    (opts.calc ? '<div class="qcalc"><div class="small muted">🧮 คำนวณยอดจากกล่อง (กล่อง × ' + esc(rec.unit || 'ชิ้น') + '/กล่อง + เศษ)</div><div class="qcalc-row">' +
+      '<input id="qcBox" type="number" inputmode="numeric" min="0" placeholder="กล่อง"><span>×</span>' +
+      '<input id="qcPer" type="number" inputmode="decimal" min="0" placeholder="' + esc(rec.unit || 'ชิ้น') + '/กล่อง"><span>+</span>' +
+      '<input id="qcRem" type="number" inputmode="decimal" min="0" placeholder="เศษ"></div></div>' : '') +
     (opts.needReason
       ? '<label>เหตุผล</label><div class="reasons">' +
         QTY_REASONS.map(function (x, i) { return '<label class="radio"><input type="radio" name="qreason" value="' + esc(x) + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(x) + '</label>'; }).join('') +
@@ -856,6 +860,15 @@ function openQtyModal(opts) {
   var inp = $('qIn');
   setTimeout(function () { inp.focus(); inp.select(); }, 50);
   function step(d) { var n = parseQtyInput(inp.value) || 0; inp.value = String(Math.max(0, Math.round((n + d) * 1000) / 1000)); }
+  var formula = '';
+  function recalc() {
+    var bx = Number($('qcBox').value), pr = Number($('qcPer').value), rm = Number($('qcRem').value);
+    if (!bx && !pr && !rm) { formula = ''; return; }
+    inp.value = String(Math.round(((bx || 0) * (pr || 0) + (rm || 0)) * 1000) / 1000);
+    formula = (bx && pr ? bx + '×' + pr : '') + (rm ? (bx && pr ? '+' : '') + rm : '');
+  }
+  if (opts.calc) ['qcBox', 'qcPer', 'qcRem'].forEach(function (id) { $(id).oninput = recalc; });
+  inp.addEventListener('input', function () { formula = ''; });
   $('qMinus').onclick = function () { step(-1); };
   $('qPlus').onclick = function () { step(1); };
   inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('mOk').click(); } });
@@ -873,7 +886,7 @@ function openQtyModal(opts) {
     }
     if (cur !== '' && q === Number(cur)) { closeModal(); return; }
     var btn = $('mOk');
-    var p = opts.onSave(q, note);
+    var p = opts.onSave(q, note, formula);
     if (!p || !p.then) { closeModal(); return; }
     btn.disabled = true; btn.textContent = 'กำลังบันทึก…';
     p.then(function () { closeModal(); toast('แก้ยอดแล้ว'); },
@@ -885,8 +898,8 @@ function unitFor(q, u) { return u || (Math.floor(q) === q ? 'EA' : 'kg'); }
 
 function editDraftQty() {
   var d = S.draft; if (!d) return;
-  openQtyModal({ rec: d, onSave: function (q) {
-    d.qty = q; d.unit = unitFor(q, d.unit); setDraft(d);
+  openQtyModal({ rec: d, calc: isStockScan(), onSave: function (q, note, f) {
+    d.qty = q; d.unit = unitFor(q, d.unit); d.calcNote = f ? 'นับ ' + f : ''; setDraft(d);
     setMsg('warn', 'แก้ยอดเป็น <b>' + esc(fmtQty(q, d.unit)) + '</b> แล้ว — กด <b>บันทึก</b> เพื่อยืนยัน');
   } });
 }
@@ -903,15 +916,17 @@ function editRecentQty(id) {
   var stMode = isStockScan(), syncing = stMode ? S.countSyncing : S.syncing;
   if (r.status === 'pending') {
     if (syncing) { toast('กำลังส่งข้อมูล รอสักครู่แล้วลองใหม่'); return; }
-    openQtyModal({ rec: r, onSave: function (q) {
+    openQtyModal({ rec: r, calc: stMode, onSave: function (q, n, f) {
       if (r.status !== 'pending') { toast('รายการนี้ส่งไปแล้ว กรุณาแก้อีกครั้ง'); return; }
+      if (f && stMode) r.note = [r.note, 'นับ ' + f].filter(function (x) { return x && String(x).trim(); }).join(' · ');
       r.qty = q; r.unit = unitFor(q, r.unit); saveActiveRecent(); kdCompute.key = null; refreshScanParts();
     } });
     return;
   }
   if (r.status !== 'saved') return;
   if (!S.user) { openUserModal(); return; }
-  openQtyModal({ rec: r, needReason: true, onSave: function (q, note) {
+  openQtyModal({ rec: r, needReason: true, calc: stMode, onSave: function (q, note, f) {
+    if (f && stMode) note = [note, 'นับ ' + f].filter(function (x) { return x && String(x).trim(); }).join(' · ');
     return api(stMode ? 'updateCountQty' : 'updateQty', r.scan_id, q, S.user, note).then(function (rec) {
       applyServerQty(rec);
       if (stMode) loadCountScans(true);
