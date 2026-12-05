@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-0905'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-0914'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -214,7 +214,9 @@ function renderScan() {
       : '<section id="locCard" class="loc-card"></section>') +
     '<div id="kdLoc"></div>' +
     '<section class="scan-box">' +
-      '<input id="scanInput" class="scan-input" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="กดปุ่มสแกนที่ตัวเครื่อง">' +
+      (stMode ? '<div class="ac-wrap scan-ac">' : '') +
+      '<input id="scanInput" class="scan-input" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + (stMode ? 'สแกน หรือกด ⌨ แล้วพิมพ์ รหัส / ชื่อพาร์ท' : 'กดปุ่มสแกนที่ตัวเครื่อง') + '">' +
+      (stMode ? '<div id="scanSug" class="ac-list hidden" role="listbox"></div></div>' : '') +
       '<button id="btnType" class="btn ghost" title="พิมพ์รหัสเอง">⌨</button>' +
     '</section>' +
     '<button id="btnCam" class="btn cam-btn">📸 สแกนด้วยกล้อง (โทรศัพท์)</button>' +
@@ -236,7 +238,7 @@ function renderScan() {
   // การสแกนครั้งถัดไปจึงเริ่มในช่องว่างเสมอ ไม่ไปต่อท้ายครั้งก่อน
   inp.addEventListener('input', function () {
     clearTimeout(scanIdleTimer);
-    if (inp.getAttribute('inputmode') === 'text') return; // พิมพ์เอง → รอ Enter
+    if (inp.getAttribute('inputmode') === 'text') { if (stMode) scanSuggestShow(inp.value); return; } // พิมพ์เอง → รอ Enter
     scanIdleTimer = setTimeout(commitScanInput, SCAN_IDLE_MS);
   });
   $('btnCam').onclick = function () { openCameraScanner(handleScan, S.outMode ? {} : { onEach: camContinuous }); };
@@ -248,6 +250,7 @@ function renderScan() {
       renderScan();
     };
   });
+  if (stMode) inp.addEventListener('blur', function () { setTimeout(scanSuggestHide, 200); });
   $('btnType').onclick = function () {
     inp.setAttribute('inputmode', 'text');
     inp.blur(); setTimeout(function () { inp.focus(); }, 30);
@@ -261,9 +264,48 @@ function renderScan() {
 var SCAN_IDLE_MS = 350;
 var scanIdleTimer = null;
 
+// หน้านับสต๊อก: พิมพ์รหัส / ชื่อ / Spec เพื่อหาพาร์ท (เหมือนหน้ากรอกเอง) → เลือกแล้วใส่ยอดนับ
+function scanSuggestHide() { var b = $('scanSug'); if (b) { b.classList.add('hidden'); b.innerHTML = ''; } }
+function scanSuggestShow(q) {
+  var box = $('scanSug'); if (!box) return;
+  q = String(q || '');
+  if (looksLikeScan(q)) { scanSuggestHide(); return; }
+  var list = suggestParts(q, 8);
+  if (!list.length) { scanSuggestHide(); return; }
+  box.innerHTML = list.map(function (code, i) {
+    var b = window.BOM[code] || ['', ''];
+    return '<button type="button" class="ac-item' + (i === 0 ? ' active' : '') + '" data-code="' + esc(code) + '">' +
+      '<span class="ac-code">' + markQ(code, q) + '</span>' + (b[0] ? '<span class="ac-name">' + markQ(b[0], q) + '</span>' : '') +
+      (b[1] ? '<span class="ac-spec">' + markQ(b[1], q) + '</span>' : '') + '</button>';
+  }).join('');
+  box.classList.remove('hidden');
+  Array.prototype.forEach.call(box.querySelectorAll('.ac-item'), function (b) {
+    b.onmousedown = function (e) { e.preventDefault(); };
+    b.onclick = function () { pickScanPart(b.getAttribute('data-code')); };
+  });
+}
+function pickScanPart(code) {
+  var inp = $('scanInput'); scanSuggestHide();
+  if (inp) { inp.value = ''; inp.setAttribute('inputmode', 'none'); inp.blur(); }
+  var id = uid();
+  setDraft({ qr_raw: ['MANUAL', code, '', '', '', id.slice(0, 8)].join('|'), part_code: code, lot_no: '', qty: '', unit: '', pkg_ref: '',
+    scanned_at: new Date().toISOString(), dupChecked: false, dup: null });
+  beep(true);
+  setMsg('warn', 'เลือก <b>' + esc(code) + '</b> แล้ว — ใส่ยอดที่นับได้ แล้วกด <b>บันทึก</b>');
+  editDraftQty();
+}
 function commitScanInput() {
   clearTimeout(scanIdleTimer);
   var inp = $('scanInput'); if (!inp) return;
+  if (isStockScan() && inp.getAttribute('inputmode') === 'text') {
+    var t = inp.value.trim();
+    if (t.length >= 2 && !looksLikeScan(t)) {
+      var act = document.querySelector('#scanSug .ac-item.active');
+      var code = act ? act.getAttribute('data-code') : (bomInfo(t.toUpperCase()) ? t.toUpperCase() : (suggestParts(t, 2).length === 1 ? suggestParts(t, 2)[0] : ''));
+      if (code) { pickScanPart(code); return; }
+      scanSuggestShow(t); return; // ยังไม่ชัดเจน → เลือกจากรายการ
+    }
+  }
   var v = inp.value; inp.value = '';
   if (inp.getAttribute('inputmode') === 'text') { inp.setAttribute('inputmode', 'none'); inp.blur(); setTimeout(focusScan, 50); }
   handleScan(v);
@@ -350,6 +392,7 @@ function renderRecent() {
         itemLines(r, qtyChip(r, r.status === 'pending' || r.status === 'saved', 'data-qty'), locChip(r, r.status === 'pending' || r.status === 'saved', 'data-loc-edit')) +
         '<div class="row-sub muted small">' +
           '<span>🕘 ' + hhmm(r.scanned_at) + '</span>' +
+          (stMode && r.scanned_by ? '<span>👤 ' + esc(r.scanned_by) + '</span>' : '') +
           (stMode ? '' : photoChip(r.scan_id, null)) +
         '</div>' + extra +
       '</div>' +

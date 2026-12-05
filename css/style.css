@@ -768,3 +768,7 @@ main.view-kd > .map-top, .map-top.tall { position: static; }
 .cell.kd-rd4, .lg.kd-rd4 { background: #8a4fd6; border-color: #7740c0; }
 
 .stk-pick { width: 100%; margin: 6px 0; }
+
+.scan-ac { flex: 1; min-width: 0; }
+.scan-ac .scan-input { width: 100%; box-sizing: border-box; }
+.scan-ac .ac-list { z-index: 40; }
