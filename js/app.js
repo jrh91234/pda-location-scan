@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261203-1258'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-0131'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2316,6 +2316,8 @@ function renderMap() {
       '<div class="map-search ac-wrap"><input id="mapQ" class="field" placeholder="🔍 ค้นหาของ: Lot / รหัส / ชื่อ / Location (พิมพ์บางส่วนได้)" autocomplete="off" value="' + esc(MAP.q) + '">' +
         '<button type="button" id="mapQx" class="map-qx' + (MAP.q ? '' : ' hidden') + '" title="ล้างการค้นหา">✕</button>' +
         '<div id="mapQSug" class="ac-list hidden"></div></div>' +
+      '<button type="button" class="btn map-scan-btn" id="mapScanCam">📸 สแกนเช็ค <span class="muted small">(หรือยิงหัวสแกน PDA ได้เลย)</span></button>' +
+      '<div id="mapScanOut">' + (MAP.scanMsg || '') + '</div>' +
       '<div id="mapFind"></div>' +
       '<div id="rpPanel"></div>') +
     '</section>' +
@@ -2349,6 +2351,8 @@ function renderMap() {
   if ($('mapTrail')) $('mapTrail').onclick = function () { MAP.trail = !MAP.trail; store('pda_map_trail', MAP.trail ? '1' : '0'); renderMap(); };
   if (KDV) { bindKdTop(); kdCheck(); loadCount(); }
   bindMapSearch();
+  if ($('mapScanCam')) $('mapScanCam').onclick = function () { openCameraScanner(mapScanCheck); };
+  bindMapScanOut();
   renderRpPanel();
   if (MAP.data) renderMapGrid();
   loadMap();
@@ -2510,6 +2514,54 @@ function renderMapFind(find) {
   });
   if ($('findMore')) $('findMore').onclick = function () { MAP.findAll = !MAP.findAll; renderMapGrid(); };
 }
+// ===== สแกนเช็คในหน้าผัง =====
+// สแกนป้าย Location → เลื่อนไปที่ช่อง + เปิดช่อง · สแกนป้ายกล่อง → หาว่าอยู่ช่องไหน → เลื่อนไปที่ช่อง + เปิดรายละเอียดกล่อง
+// ไม่พบ (ยังไม่ได้เก็บ / เอาออก/ลบไปแล้ว) → บอกผล + ปุ่มไปเก็บเข้า Location
+// เก็บข้อความไว้ใน MAP.scanMsg — ผังวาดใหม่ (เปลี่ยนโซน) แล้วข้อความยังอยู่
+function mapScanOut(cls, html) { MAP.scanMsg = '<div class="msg ' + cls + ' small">' + html + '</div>'; var el = $('mapScanOut'); if (el) el.innerHTML = MAP.scanMsg; bindMapScanOut(); }
+function bindMapScanOut() { var b = $('mapScanStore'); if (b && MAP.scanRaw) b.onclick = function () { var raw = MAP.scanRaw; MAP.scanMsg = ''; S.view = 'scan'; S.outMode = false; render(); handleScan(raw); }; }
+function mapScanCheck(raw) {
+  var chk = checkScan(raw), text = chk.text;
+  if (!text) return;
+  MAP.scanRaw = raw;
+  if (chk.error) { beep(false); mapScanOut('err', '❌ ' + esc(chk.error)); return; }
+  var loc = asLocation(text);
+  if (loc) { beep(true); mapScanOut('ok', '📍 สแกน Location <b>' + esc(loc) + '</b>'); mapGotoCell(loc); setTimeout(function () { openMapCell(loc); }, 250); return; }
+  var p = parseQr(text);
+  var pend = S.recent.filter(function (r) { return r.status === 'pending' && r.qr_raw === p.qr_raw; })[0];
+  if (pend) { beep(true); mapScanOut('warn', '⏳ <b>' + esc(p.part_code) + '</b> รอส่งจากเครื่องนี้ → <b>' + esc(pend.location) + '</b>'); mapGotoCell(pend.location); return; }
+  mapScanOut('idle', '🔎 กำลังหา <b>' + esc(p.part_code || p.qr_raw) + '</b>' + (p.lot_no ? ' · Lot ' + esc(p.lot_no) : '') + '…');
+  api('findPackage', p.qr_raw, p.part_code, p.lot_no, p.pkg_ref).then(function (list) {
+    var hit = (list || []).filter(function (r) { return r.exact; })[0] || (list || [])[0];
+    if (!hit) {
+      beep(false);
+      mapScanOut('err', '❌ ไม่พบ <b>' + esc(p.part_code || p.qr_raw) + '</b>' + (p.lot_no ? ' Lot ' + esc(p.lot_no) : '') + (p.pkg_ref ? ' · Pkg ' + esc(p.pkg_ref) : '') +
+        ' ใน Location ใดเลย (ยังไม่ได้เก็บเข้า หรือเอาออก/ลบไปแล้ว) <button class="btn small" id="mapScanStore">📥 ไปเก็บเข้า Location</button>');
+      return;
+    }
+    beep(true);
+    var more = list.length > 1 ? ' · มี ' + list.length + ' รายการที่ตรงกัน: ' + list.map(function (r) { return esc(r.location); }).join(', ') : '';
+    mapScanOut('ok', '✅ <b>' + esc(hit.part_code) + '</b> ' + (hit.qty !== '' ? esc(fmtQty(hit.qty, hit.unit)) : '') + ' อยู่ที่ <b>' + esc(hit.location) + '</b>' +
+      (hit.exact ? '' : ' <span class="small">(Package เดียวกัน คนละป้าย)</span>') + more);
+    mapGotoCell(hit.location);
+    setTimeout(function () { openTimeline(hit.scan_id); }, 300);
+  }, function (err) { beep(false); mapScanOut('err', 'ค้นหาไม่ได้: ' + esc(err.message)); });
+}
+// หัวสแกน PDA ในหน้าผัง: ตัวอักษรที่เข้ามาตอนไม่ได้อยู่ในช่องพิมพ์ → เก็บไว้ แล้วเช็คเมื่อ Enter หรือเงียบ 0.35 วินาที
+var mapScanBuf = '', mapScanTimer = 0;
+document.addEventListener('keydown', function (e) {
+  if (S.view !== 'map' || !$('modal').classList.contains('hidden')) return;
+  var a = document.activeElement;
+  if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) return;
+  if (e.key === 'Enter') { if (mapScanBuf) { e.preventDefault(); clearTimeout(mapScanTimer); var t = mapScanBuf; mapScanBuf = ''; mapScanCheck(t); } return; }
+  if (!e.key || e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === ' ' && !mapScanBuf) return; // Space = เล่น/หยุด ตอนเล่นย้อนหลัง
+  e.preventDefault();
+  mapScanBuf += e.key;
+  clearTimeout(mapScanTimer);
+  mapScanTimer = setTimeout(function () { var t = mapScanBuf; mapScanBuf = ''; if (t.length >= 4) mapScanCheck(t); }, SCAN_IDLE_MS);
+}, true);
+
 function mapGotoCell(code) {
   var z = code.split('-')[0];
   if (!mapZoneShown(z)) { MAP.zone = z; renderMap(); }
