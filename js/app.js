@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-1142'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-1159'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4383,6 +4383,7 @@ function renderKdRound() {
   $('kdRoundBtn').onclick = openKdRound;
   $('kdExportStock').onclick = exportStockCount;
 }
+var ADMIN_PIN = '4321'; // รหัสแอดมินสำหรับเริ่มรอบนับใหม่ (ตรวจฝั่งเครื่อง)
 function openKdRound() {
   if (!S.user) { openUserModal(); return; }
   var now = new Date(), v = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + 'T' + pad(now.getHours()) + ':' + pad(now.getMinutes());
@@ -4390,9 +4391,11 @@ function openKdRound() {
     '<p class="small">ช่องที่มีการสแกน / ย้าย / กด "นับเสร็จ" <b>ตั้งแต่เวลานี้</b> จะนับเป็นของรอบนี้ ช่องอื่นแสดงเป็น "ยังไม่นับ" · ทุกเครื่องเห็นรอบเดียวกัน</p>' +
     '<label>ชื่อรอบ (ไม่บังคับ)</label><input id="kdrName" class="field" placeholder="เช่น นับใหญ่ ธ.ค. 69">' +
     '<label>เริ่มนับตั้งแต่</label><input id="kdrStart" class="field" type="datetime-local" value="' + v + '">' +
+    '<label>🔒 รหัสแอดมิน</label><input id="kdrPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมินเพื่อเริ่มรอบ">' +
     '<div class="actions"><button class="btn primary" id="kdrOk">เริ่มรอบนับ</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
   $('mCancel').onclick = closeModal;
   $('kdrOk').onclick = function () {
+    if ($('kdrPin').value.trim() !== ADMIN_PIN) { beep(false); toast('รหัสแอดมินไม่ถูกต้อง', 2500); $('kdrPin').value = ''; $('kdrPin').focus(); return; }
     var st = $('kdrStart').value.replace('T', ' ');
     this.disabled = true;
     api('setCountRound', { start: st, name: $('kdrName').value }, S.user).then(function (d) {
