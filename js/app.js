@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-1204'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-1209'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3997,7 +3997,7 @@ function kdIco(b) { return b.stage === 'recount' ? KD_STAGE.recount[0] : KD_ST[b
 function kdLabel(b) { return b.stage === 'recount' ? 'ต้องนับซ้ำ' + (b.rc ? ' (ครั้งที่ ' + (b.rc + 1) + ')' : '') : b.stage ? KD_STAGE[b.stage][1] : KD_ST[b.st][1]; }
 function kdLastBy(b) { return b.marked2 ? b.marked2[b.marked2.length - 1] : b.marked; } // คนนับล่าสุด [at, by]
 function setKdCount(d) {
-  KD.count = { round: d.round, marks: d.marks || {}, marks2: d.marks2 || {} }; storeJson('pda_kd_count', KD.count); kdCompute.key = null;
+  KD.count = { round: d.round, marks: d.marks || {}, marks2: d.marks2 || {}, base: d.base === 'first' ? 'first' : 'kingdee' }; storeJson('pda_kd_count', KD.count); kdCompute.key = null;
 }
 
 function loadKd(force) {
@@ -4189,12 +4189,13 @@ function kdNum(v) { var n = Number(v); return v === '' || v == null || isNaN(n) 
 function kdFmt(n) { return n == null ? '—' : (Math.round(n * 1000) / 1000).toLocaleString('en-US'); }
 
 // เทียบทั้งคลัง: ต่อช่อง → { st, keys:[{key, part, lot, k, a, eq}], nk, na, nd, marked }
+function kdBase() { return KD.count && KD.count.base === 'first' ? 'first' : 'kingdee'; }
 function kdCompute() {
   // นับสต๊อก (stock / โหมดนับ) ใช้ชีต CountScans แยกต่างหาก · แท็บ Kingdee ใช้ชีต Scans หลัก
   var stockMode = S.view === 'stock' || isStockScan();
   var items = (stockMode ? stockAllItems() : mapAllItems()).filter(function (it) { return !isTestUser(it.by); });
   var cnt = S.view === 'kd' ? {} : KD.count || {}, round = cnt.round, marks = cnt.marks || {}, marks2 = cnt.marks2 || {}; // แท็บ Kingdee = เทียบยอดล้วน ไม่สนรอบนับ
-  var key = [stockMode ? 'S' : 'K', KD.rows.length, KD.snapshotAt, KD.mode, stockMode ? KD.countItemsSig : MAP.itemsSig, items.length, JSON.stringify([round, marks, marks2]), stockMode ? KD.countItemsLoadedAt : MAP.loadedAt].join('|');
+  var key = [stockMode ? 'S' : 'K', KD.rows.length, KD.snapshotAt, KD.mode, stockMode ? KD.countItemsSig : MAP.itemsSig, items.length, JSON.stringify([round, marks, marks2, kdBase()]), stockMode ? KD.countItemsLoadedAt : MAP.loadedAt].join('|');
   if (kdCompute.key === key && kdCompute.v) return kdCompute.v;
   var lot = KD.mode === 'lot', K = {}, A = {};
   function kk(part, l) { return lot ? part + '|' + l : part; }
@@ -4209,6 +4210,13 @@ function kdCompute() {
     var q = kdNum(it.qty); if (q == null) e.noQty++; else e.q += q;
     e.n++; if (it.pending) e.pending++; e.lots[it.lot] = 1;
     if (it.at) { if (!e.at || it.at > e.at) { e.at = it.at; e.by = it.by; } if (!e.at0 || it.at < e.at0) e.at0 = it.at; }
+  });
+  // โหมด "รอบแรกเป็นหลัก": ยอดรอบแรกของแต่ละช่อง/รหัส (F) ใช้เป็นตัวเทียบแทน Kingdee
+  var baseFirst = stockMode && kdBase() === 'first', F = {};
+  if (baseFirst) stockAllRawItems().forEach(function (it) {
+    if (it.pass !== 1 || isTestUser(it.by)) return;
+    var q = kdNum(it.qty); if (q == null) return;
+    var fb = F[it.loc] || (F[it.loc] = {}), fx = kk(it.part, it.lot); fb[fx] = (fb[fx] || 0) + q;
   });
   var map = (MAP.data && MAP.data.map) || {}, out = {}, sum = { todo: 0, match: 0, diff: 0, missing: 0, extra: 0, kBins: 0, counted: 0, recount: 0, fixed: 0, check: 0 };
   Object.keys(K).concat(Object.keys(A)).forEach(function (loc) {
@@ -4228,7 +4236,17 @@ function kdCompute() {
     var counted = stockMode ? (!round || !!marked || na > 0) : (!round || !!marked || !!(last && last >= round.start) || keys.some(function (y) { return y.a && y.a.pending; }));
     var st = !nk ? 'extra' : !na ? (marked ? 'missing' : 'todo') : nd ? 'diff' : 'match';
     if (round && !counted) st = 'todo';
-    var marked2 = marks2[loc] && marks2[loc].length && Array.isArray(marks2[loc][0]) ? marks2[loc] : null, bad = st === 'diff' || st === 'missing' || st === 'extra';
+    var marked2 = marks2[loc] && marks2[loc].length && Array.isArray(marks2[loc][0]) ? marks2[loc] : null;
+    if (baseFirst && marked && na) {
+      if (!marked2) { st = 'diff'; nd = Math.max(nd, 1); } // รอบแรกเป็นตัวตั้ง: ยังไม่มีอะไรมายืนยัน → ต้องมีคนอื่นนับซ้ำ
+      else { // นับซ้ำแล้ว → เทียบยอดล่าสุดกับรอบแรก
+        var fl = F[loc] || {}, seenK = {}, nd2 = 0;
+        keys.forEach(function (y) { seenK[y.key] = 1; var fq = fl[y.key]; y.eq = !!(fq != null && y.a && !y.a.noQty && kdQtyEq(fq, y.a.q)); if (!y.eq) nd2++; });
+        Object.keys(fl).forEach(function (x) { if (!seenK[x]) nd2++; });
+        nd = nd2; st = nd ? 'diff' : 'match';
+      }
+    }
+    var bad = st === 'diff' || st === 'missing' || st === 'extra';
     // ขั้นนับซ้ำ: ไม่ตรง + กดนับรอบแรกแล้ว → ต้องนับซ้ำ (ไม่ตรงอีกก็นับซ้ำต่อจนกว่าจะตรง) · ตรงหลังนับซ้ำ = เสร็จ
     var stage = bad ? (marked ? 'recount' : null) : (st === 'match' && marked2 ? 'fixed' : null);
     out[loc] = { loc: loc, st: st, keys: keys, nk: nk, na: na, nd: nd, marked: marked, marked2: marked2, rc: marked2 ? marked2.length : 0, stage: stage, counted: counted, last: last };
@@ -4283,7 +4301,7 @@ function stockTopHtml() {
       '<button class="btn primary" id="kdfCam" title="เปิดกล้องสแกนป้าย">📸 สแกน</button></div>' +
     '<div id="kdFind"></div>' +
     '<div class="map-legend small"><span><i class="lg empty"></i>ไม่มีของ</span><span><i class="lg kd-stk-todo"></i>ยังไม่นับ</span><span><i class="lg kd-prog"></i>กำลังสแกน</span></div>' +
-    '<div class="map-legend small"><b>ตัวเลข = นับไปแล้วกี่ครั้ง:</b><span><i class="lg kd-rd-ok"></i>ตรง Kingdee (จบ)</span><span><i class="lg kd-rd1"></i>ครั้งที่ 1 ไม่ตรง</span>' +
+    '<div class="map-legend small"><b>ตัวเลข = นับไปแล้วกี่ครั้ง:</b><span><i class="lg kd-rd-ok"></i>ตรง (จบ)</span><span><i class="lg kd-rd1"></i>ครั้งที่ 1 ไม่ตรง</span>' +
       '<span><i class="lg kd-rd2"></i>ครั้งที่ 2 ไม่ตรง</span><span><i class="lg kd-rd3"></i>ครั้งที่ 3 ไม่ตรง</span><span><i class="lg kd-rd4"></i>ครั้งที่ 4+</span></div>' +
     '<div class="small muted stk-help">กติกา: นับครั้งที่ 1 → กดนับเสร็จ → ถ้าไม่ตรง Kingdee ให้<b>อีกคน</b>นับซ้ำ (ครั้งที่ 2, 3, 4…) จนกว่าจะตรง</div>' +
     '<div id="stkPubCard"></div><div id="kdList"></div>';
@@ -4379,10 +4397,12 @@ function renderKdRound() {
     ? '<span>📋 รอบนับ' + (r.name ? ' <b>' + esc(r.name) + '</b>' : '') + ' เริ่ม <b>' + esc(fmtWhen(r.start)) + '</b>' + (r.by ? ' · ตั้งโดย ' + esc(r.by) : '') + '</span>'
     : '<span class="muted">ยังไม่ได้ตั้งรอบนับ — เทียบกับของทั้งหมดในแอปตอนนี้</span>') +
     '<button class="btn small" id="kdRoundBtn">' + (r ? 'เริ่มรอบใหม่' : '▶ เริ่มรอบนับ') + '</button>' +
+    '<button class="btn small" id="kdBaseBtn">⚖ เทียบกับ: <b>' + (kdBase() === 'first' ? 'รอบแรก' : 'Kingdee') + '</b></button>' +
     '<button class="btn small" id="kdRoundsHist">🗂 รอบที่ผ่านมา</button>' +
     '<button class="btn small primary" id="kdExportStock">⬇ Excel นับสต๊อก</button>';
   $('kdRoundBtn').onclick = openKdRound;
   $('kdRoundsHist').onclick = openCountRounds;
+  $('kdBaseBtn').onclick = openKdBase;
   $('kdExportStock').onclick = exportStockCount;
 }
 // ===== รอบนับที่ผ่านมา: ดูรายการ / ส่งออก Excel / ลบทั้งรอบ (ต้องใส่รหัสแอดมิน) =====
@@ -4439,6 +4459,27 @@ function deleteCountRoundUi(r) {
     }, function (err) { $('crOk').disabled = false; beep(false); toast(err.message, 3000); $('crPin').value = ''; });
   };
 }
+// ===== โหมดตัวเปรียบเทียบ: เทียบกับ Kingdee (ค่าเริ่มต้น) หรือยึดรอบแรกเป็นหลัก — มีผลกับทุกเครื่อง ต้องใส่รหัสแอดมิน =====
+function openKdBase() {
+  if (!S.user) { openUserModal(); return; }
+  var cur = kdBase();
+  openModal('<h3>⚖ ตัวเปรียบเทียบนับสต๊อก</h3>' +
+    '<label class="radio"><input type="radio" name="kdbase" value="kingdee"' + (cur === 'kingdee' ? ' checked' : '') + '> <b>Kingdee เป็นหลัก</b><br><span class="small muted">ยอดที่นับเทียบกับยอด Kingdee · ตรงก็จบ · ไม่ตรงให้อีกคนนับซ้ำ</span></label>' +
+    '<label class="radio"><input type="radio" name="kdbase" value="first"' + (cur === 'first' ? ' checked' : '') + '> <b>รอบแรกเป็นหลัก</b><br><span class="small muted">ยอดรอบแรกเป็นตัวตั้ง · ทุกช่องต้องมีคนอื่นนับซ้ำ · นับซ้ำตรงกับรอบแรกถึงจะจบ (ไม่ดู Kingdee)</span></label>' +
+    '<p class="small muted">มีผลกับ<b>ทุกเครื่อง</b>ทันที และมีผลกับช่องที่นับไปแล้วในรอบนี้ด้วย</p>' +
+    '<label>🔒 รหัสแอดมิน</label><input id="kbPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
+    '<div class="actions"><button class="btn primary" id="kbOk">บันทึก</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
+  $('mCancel').onclick = closeModal;
+  $('kbOk').onclick = function () {
+    var v = document.querySelector('input[name=kdbase]:checked').value, pin = $('kbPin').value.trim();
+    if (v === cur) { closeModal(); return; }
+    if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); $('kbPin').focus(); return; }
+    this.disabled = true;
+    api('setCountBase', v, S.user, pin).then(function (d) {
+      setKdCount(d); closeModal(); kdRefreshViews(); toast('ตั้งตัวเปรียบเทียบเป็น ' + (v === 'first' ? 'รอบแรก' : 'Kingdee') + ' แล้ว', 3000);
+    }, function (err) { $('kbOk').disabled = false; beep(false); toast(err.message, 3000); $('kbPin').value = ''; });
+  };
+}
 var ADMIN_PIN = '4321'; // รหัสแอดมินสำหรับเริ่มรอบนับใหม่ (ตรวจฝั่งเครื่อง)
 function openKdRound() {
   if (!S.user) { openUserModal(); return; }
@@ -4491,7 +4532,7 @@ function renderKdSummary(x) {
       '<div class="stk-rd-bar"><i class="kd-rd' + Math.min(ri, 4) + '" style="width:' + rp + '%"></i></div>' +
       '<span class="stk-rd-pct"><b>' + rp + '%</b> <span class="muted small">' + rn.toLocaleString() + '/' + rt.toLocaleString() + ' ช่อง</span></span></div>';
   }
-  el.innerHTML = '<div class="stk-big"><div class="stk-pct">' + dPct + '<small>%</small></div><div class="stk-pct-t"><b>คืบหน้าการนับสต๊อก</b><br>นับเสร็จ ' + nDone.toLocaleString() + ' / ' + s.kBins.toLocaleString() + ' ช่อง<br><span class="muted small">ตรง Kingdee (จบ) ' + nOk.toLocaleString() + ' ช่อง · ' + okPct + '%</span></div></div>' +
+  el.innerHTML = '<div class="stk-big"><div class="stk-pct">' + dPct + '<small>%</small></div><div class="stk-pct-t"><b>คืบหน้าการนับสต๊อก</b><br>นับเสร็จ ' + nDone.toLocaleString() + ' / ' + s.kBins.toLocaleString() + ' ช่อง<br><span class="muted small">ตรง' + (kdBase() === 'first' ? 'รอบแรก' : ' Kingdee') + ' (จบ) ' + nOk.toLocaleString() + ' ช่อง · ' + okPct + '%</span></div></div>' +
     '<div class="stk-rd-row"><div class="small muted">ความคืบหน้าแยกตามรอบ (เทียบกับช่องทั้งหมดที่ Kingdee มีของ)</div>' + rdHtml + '</div>' +
     '<div class="stk-prog"><div class="stk-bar"><i class="done" style="width:' + (s.kBins ? nDone * 100 / s.kBins : 0) + '%"></i><i class="prog" style="width:' + (s.kBins ? nProg * 100 / s.kBins : 0) + '%"></i></div>' +
       '<div class="stk-nums"><span>✔ นับเสร็จ <b>' + nDone.toLocaleString() + '</b> / ' + s.kBins.toLocaleString() + ' ช่อง (' + dPct + '%)</span><span class="stk-n-prog">กำลังนับ <b>' + nProg + '</b></span><span class="stk-n-todo">ยังไม่นับ <b>' + Math.max(0, s.kBins - nDone - nProg).toLocaleString() + '</b></span></div></div>' +
