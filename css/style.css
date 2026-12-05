@@ -779,3 +779,7 @@ main.view-kd > .map-top, .map-top.tall { position: static; }
 
 .stk-pubbox { margin-top: 8px; }
 .stk-pubbox .kdf-bar { margin: 6px 0; }
+
+.stk-help{display:none}
+body.stk-help-on .stk-help{display:block}
+.stk-helpbtn{margin:6px 0}
