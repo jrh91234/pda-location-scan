@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-0954'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-0958'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4006,6 +4006,7 @@ function kdCurrentPass(loc) {
 function kdSameCounter(loc) {
   if (!loc || !S.user || kdCurrentPass(loc) < 2) return null;
   var x = kdCompute(), b = x.bins[loc], lb = b && kdLastBy(b);
+  if (!b && isPubLoc(loc)) { var c = KD.count || {}, m2 = (c.marks2 || {})[loc]; lb = Array.isArray(m2) && m2.length ? m2[m2.length - 1] : (c.marks || {})[loc]; } // งาน Public: ไม่มีช่องในผัง ใช้ทะเบียนกดเสร็จตรง ๆ
   return lb && String(lb[1]).trim().toLowerCase() === String(S.user).trim().toLowerCase() ? lb : null;
 }
 function kdSameMsg(loc) {
@@ -4087,11 +4088,12 @@ function renderStockPub() {
   var rows = x.rows.slice().sort(function (a, b) { var o = { diff: 0, extra: 1, todo: 2, ok: 3 }; return o[a.st] - o[b.st] || (a.key < b.key ? -1 : 1); });
   var lim = KD.pubAll ? 999 : 30;
   el.innerHTML = '<div class="find-box stk-pubbox"><button type="button" class="kd-loc-head" id="stkPubT"><span>📥 <b>Public area</b> — นับตามเลขงาน · Kingdee ' + KD.pub.length + ' รายการ · ✅ ' + cnt.ok + ' · ⚠ ' + cnt.diff + ' · ○ ' + cnt.todo + (cnt.extra ? ' · ➕ ' + cnt.extra : '') + '</span><span>' + (open ? '▲' : '▼') + '</span></button>' +
-    (open ? '<div class="small muted">สแกน QR ป้ายงาน (PUB-เลขงาน) หรือพิมพ์เลขงาน แล้วสแกน/ใส่จำนวนของในงานนั้น — ระบบบันทึกเข้าเลขงานนั้นและจับคู่กับยอด Public ของ Kingdee ให้</div>' +
+    (open ? '<div class="small muted">สแกน QR ป้ายงาน หรือพิมพ์เลขงาน แล้วสแกน/ใส่จำนวนของในงานนั้น — ระบบบันทึกเข้าเลขงานนั้นและจับคู่กับยอด Public ของ Kingdee ให้</div>' +
       '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="pubJob" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="สแกน / พิมพ์ เลขงาน"></div>' +
       '<button class="btn primary" id="pubGo">นับงานนี้</button><button class="btn" id="pubCam" title="สแกนด้วยกล้อง">📸</button></div>' +
       (jobs.length ? '<div class="small muted">งานที่นับแล้ว:</div><div class="kd-chips">' + jobs.map(function (j) {
-        return '<button type="button" class="find-zone" data-pubjob="' + esc(j) + '">' + esc(j) + ' (' + x.jobs[j].n + ')</button>';
+        var ps = kdCurrentPass(j), mk = (KD.count && KD.count.marks || {})[j];
+        return '<button type="button" class="find-zone" data-pubjob="' + esc(j) + '">' + esc(j.replace(/^PUB-/, '')) + ' (' + x.jobs[j].n + ')' + (mk ? ' ✔ รอบ ' + (ps - 1) + ' เสร็จ' : ' · ยังไม่กดเสร็จ') + '</button>';
       }).join('') + '</div>' : '') +
       (rows.length ? '<table class="kd-table"><thead><tr><th>รหัส · Lot</th><th class="num">Kingdee</th><th class="num">นับได้</th><th></th></tr></thead><tbody>' + rows.slice(0, lim).map(function (r) {
         var e = r.k || r.a, pairs = r.a ? Object.keys(r.a.jobs).join(', ') : '';
@@ -4864,9 +4866,19 @@ function renderKdLoc() {
   if (S.backTo === 'stock' && !$('kdBackStock')) {
     var bk = document.createElement('button'); bk.className = 'btn primary back-stock'; bk.id = 'kdBackStock'; bk.type = 'button';
     var pubJob = isPubLoc(S.location);
-    bk.textContent = pubJob ? '✔ สแกนครบงานนี้ → กลับหน้านับสต๊อก (' + S.location + ')' : '✔ สแกนครบ นับช่องนี้เสร็จ (' + S.location + ')';
+    bk.textContent = pubJob ? '✔ สแกนครบงานนี้ นับเสร็จ (' + S.location.replace(/^PUB-/, '') + ' · ' + kdPassText(kdCurrentPass(S.location)) + ')' : '✔ สแกนครบ นับช่องนี้เสร็จ (' + S.location + ')';
     el.parentNode.insertBefore(bk, el);
-    bk.onclick = function () { if (isPubLoc(S.location)) { var l = S.location; setBackTo(''); setDraft(null); S.view = 'stock'; render(); return; } openKdCellModal(S.location); };
+    bk.onclick = function () {
+      if (!isPubLoc(S.location)) { openKdCellModal(S.location); return; }
+      var l = S.location, pass = kdCurrentPass(l);
+      if (!S.user) { openUserModal(); return; }
+      if (kdSameCounter(l)) { beep(false); toast(kdSameMsg(l).replace(/<[^>]+>/g, ''), 4500); return; }
+      bk.disabled = true;
+      api('markBinCounted', l, true, S.user, pass > 1 ? 2 : 1).then(function (d) {
+        setKdCount(d); setBackTo(''); setDraft(null); S.view = 'stock'; render();
+        toast('บันทึกงาน ' + l.replace(/^PUB-/, '') + ' ' + kdPassText(pass) + ' เสร็จแล้ว', 3000);
+      }, function (err) { bk.disabled = false; toast(err.message, 3000); });
+    };
   }
   if (isPubLoc(S.location)) {
     var px = pubCompute(), jb = px.jobs[S.location], pr = {};
@@ -5001,6 +5013,28 @@ function exportStockCount() {
 
     var s = x.sum, r = KD.count.round;
     var wb = XLSX.utils.book_new();
+    var px = pubCompute(), pubRows = px.rows.map(function (y) {
+      var e = y.k || y.a, bom = bomInfo(e.part) || {};
+      return { 'รหัสสินค้า': e.part, 'ชื่อ': (y.k && y.k.name) || bom.name || '', 'Lot': e.lot, 'Kingdee Public': y.k ? y.k.q : '', 'นับได้ (รวมทุกงาน)': y.a ? y.a.q : '',
+        'หน่วย': (y.k && y.k.unit) || (y.a && y.a.unit) || '', 'ผลต่าง (นับ − Kingdee)': y.k && y.a ? y.a.q - y.k.q : '',
+        'ผล': PUB_ST[y.st][1], 'เลขงานที่นับ': y.a ? Object.keys(y.a.jobs).map(function (j) { return j.replace(/^PUB-/, ''); }).join(', ') : '' };
+    });
+    var pubJobRows = [], pubSheets = [];
+    Object.keys(px.jobs).sort().forEach(function (j) {
+      var cm = KD.count || {}, m1 = (cm.marks || {})[j], m2 = (cm.marks2 || {})[j] || [];
+      px.jobs[j].items.forEach(function (it) {
+        pubJobRows.push({ 'เลขงาน': j.replace(/^PUB-/, ''), 'ครั้งที่นับ': it.pass || 1, 'รหัสสินค้า': it.part, 'Lot': it.lot, 'จำนวน': it.qty, 'หน่วย': it.unit, 'คนนับ': it.by, 'เวลานับ': it.at,
+          'กดเสร็จรอบแรกโดย': m1 ? m1[1] : '', 'กดเสร็จครั้งล่าสุดโดย': m2.length ? m2[m2.length - 1][1] : (m1 ? m1[1] : '') });
+      });
+    });
+    if (pubRows.length || pubJobRows.length) {
+      var wp = XLSX.utils.json_to_sheet(pubRows.length ? pubRows : [{ 'รหัสสินค้า': '(ไม่มีข้อมูล)' }]);
+      wp['!cols'] = [16, 28, 14, 14, 16, 8, 16, 14, 24].map(function (w) { return { wch: w }; });
+      pubSheets.push([wp, 'Public สรุป']);
+      var wj = XLSX.utils.json_to_sheet(pubJobRows.length ? pubJobRows : [{ 'เลขงาน': '(ยังไม่มีงานที่นับ)' }]);
+      wj['!cols'] = [14, 10, 16, 14, 10, 8, 16, 16, 18, 20].map(function (w) { return { wch: w }; });
+      pubSheets.push([wj, 'Public ตามงาน']);
+    }
     var ws1 = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Location': '(ไม่มีข้อมูล)' }]);
     var cols1 = [12, 10, 16, 14, 28, 18, 14, 12, 8];
     for (var p = 1; p <= maxPass; p++) { cols1.push(14, 18); }
@@ -5011,6 +5045,7 @@ function exportStockCount() {
     var ws2 = XLSX.utils.json_to_sheet(detailRows.length ? detailRows : [{ 'Location': '(ยังไม่มีรายการสแกน)' }]);
     ws2['!cols'] = [12, 10, 14, 14, 10, 8, 16, 16, 28, 10].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws2, 'รายการสแกนทั้งหมด');
+    pubSheets.forEach(function (ps) { XLSX.utils.book_append_sheet(wb, ps[0], ps[1]); });
 
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
       ['ยอด Kingdee ณ', kdSnapText()],
