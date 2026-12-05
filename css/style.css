@@ -746,3 +746,14 @@ main.view-kd > .map-top, .map-top.tall { position: static; }
 
 
 
+
+/* หน้านับสต๊อก: ยังไม่นับ = เทาเข้ม · กำลังสแกน = ฟ้า · นับเสร็จ = สีผลลัพธ์ + ✔ */
+.cell.kd-todo, .lg.kd-todo { background: #cfd6e2; border-color: #9aa6b8; color: #374151; }
+.cell.kd-prog, .lg.kd-prog { background: #3b82f6; border-color: #2563eb; color: #fff; }
+.cell.kd-done { font-size: 14px; box-shadow: none; border-width: 2px; border-color: #0b6; }
+.stk-prog { margin-bottom: 6px; }
+.stk-bar { display: flex; height: 12px; border-radius: 6px; background: #e5e9f0; overflow: hidden; }
+.stk-bar i { display: block; height: 100%; }
+.stk-bar i.done { background: #22a35a; } .stk-bar i.prog { background: #3b82f6; }
+.stk-nums { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 13px; }
+.stk-n-prog { color: #2563eb; } .stk-n-todo { color: #6b7280; }

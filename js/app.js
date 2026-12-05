@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-0700'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-0709'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4071,10 +4071,10 @@ function stockTopHtml() {
       '<div id="kdfSug" class="ac-list hidden" role="listbox"></div></div>' +
       '<button class="btn primary" id="kdfCam" title="เปิดกล้องสแกนป้าย">📸 สแกน</button></div>' +
     '<div id="kdFind"></div>' +
-    '<div class="map-legend small">' + ['todo', 'match', 'diff', 'missing', 'extra'].map(function (k) {
+    '<div class="map-legend small"><span><i class="lg empty"></i>ไม่มีของ (ไม่ต้องนับ)</span><span><i class="lg kd-todo"></i>ยังไม่นับ</span><span><i class="lg kd-prog"></i>กำลังสแกน (ยังไม่กดเสร็จ)</span></div>' +
+    '<div class="map-legend small"><b>✔ กดนับเสร็จแล้ว:</b>' + ['match', 'diff', 'missing', 'extra'].map(function (k) {
       return '<span title="' + esc(KD_ST[k][2]) + '"><i class="lg kd-' + k + '"></i>' + KD_ST[k][1] + '</span>';
-    }).join('') + '<span title="' + esc(KD_STAGE.recount[2]) + '"><i class="lg kd-recount-lg"></i>ต้องนับซ้ำ</span>' +
-      '<span><i class="lg kd-done-lg">✔</i>กดนับเสร็จแล้ว</span></div>' +
+    }).join('') + '<span title="' + esc(KD_STAGE.recount[2]) + '"><i class="lg kd-recount-lg"></i>ต้องนับซ้ำ</span></div>' +
     '<div id="kdList"></div>';
 }
 function kdOptsSummary() {
@@ -4201,7 +4201,12 @@ function renderKdSummary(x) {
       (!KD.rows.length && !KD.loading ? ' <span class="err-text">· ยังไม่มียอด Kingdee</span>' : '');
     renderKdList(x); return;
   }
-  el.innerHTML = 'ช่องที่ Kingdee มีของ: นับแล้ว <b>' + s.counted.toLocaleString() + '</b> / ' + s.kBins.toLocaleString() + ' (' + pct + '%)' +
+  var nDone = 0, nProg = 0;
+  Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.nk) return; if (b.marked) nDone++; else if (b.na) nProg++; });
+  var dPct = s.kBins ? Math.round(nDone / s.kBins * 100) : 0;
+  el.innerHTML = '<div class="stk-prog"><div class="stk-bar"><i class="done" style="width:' + (s.kBins ? nDone * 100 / s.kBins : 0) + '%"></i><i class="prog" style="width:' + (s.kBins ? nProg * 100 / s.kBins : 0) + '%"></i></div>' +
+      '<div class="stk-nums"><span>✔ นับเสร็จ <b>' + nDone.toLocaleString() + '</b> / ' + s.kBins.toLocaleString() + ' ช่อง (' + dPct + '%)</span><span class="stk-n-prog">กำลังนับ <b>' + nProg + '</b></span><span class="stk-n-todo">ยังไม่นับ <b>' + Math.max(0, s.kBins - nDone - nProg).toLocaleString() + '</b></span></div></div>' +
+    'ช่องที่ Kingdee มีของ: นับแล้ว <b>' + s.counted.toLocaleString() + '</b> / ' + s.kBins.toLocaleString() + ' (' + pct + '%)' +
     ' · 🟢 ' + s.match + ' · 🟡 ' + s.diff + ' · 🔴 ' + s.missing + ' · 🟣 ' + s.extra + ' · ⚪ ' + s.todo +
     (s.recount || s.fixed ? '<br>นับซ้ำ: 🔁 ยังต้องนับซ้ำ <b>' + s.recount + '</b> ช่อง · 🟢 นับซ้ำจนตรงแล้ว <b>' + s.fixed + '</b> ช่อง' : '') +
     (MAP.err ? ' <span class="err-text">(อัปเดตผังไม่ได้: ' + esc(MAP.err) + ')</span>' : '') +
@@ -4212,6 +4217,9 @@ function kdCellHtml(code, x) {
   var b = x.bins[code], cls = 'cell ' + (b ? 'kd-' + b.st : 'empty');
   var ag = kdColor() === 'age' && b ? kdBinAge().bins[code] : null;
   if (kdColor() === 'age') cls = 'cell ' + (ag ? 'kd-age kd-age' + kdAgeBand(ag.days) : b ? 'kd-age-none' : 'empty');
+  var stk = S.view === 'stock' && kdColor() !== 'age';
+  // หน้านับสต๊อก (แบบเดียวกับ H9): ยังไม่กดนับเสร็จ = เทา/ฟ้า · กดนับเสร็จแล้ว = สีผลลัพธ์ + ✔
+  if (stk && b && !b.marked) cls = 'cell ' + (b.na ? 'kd-prog' : 'kd-todo');
   if (b && b.marked && S.view === 'stock') cls += ' kd-done';
   if (b && b.stage === 'recount' && S.view === 'stock') cls += ' kd-recount';
   if (x.moved && x.moved[code]) cls += ' kd-moved';
@@ -4219,6 +4227,7 @@ function kdCellHtml(code, x) {
   if (KDF.pkgState === 'found' && KDF.pkgRecs.some(function (x) { return x.location === code; })) cls += ' kdf-pkg-cell';
   if (code === S.location) cls += ' cur';
   var txt = !b ? '' : b.st === 'todo' ? (b.nk > 1 ? b.nk : '') : b.st === 'diff' ? b.nd : b.st === 'extra' ? (b.na > 1 ? b.na : '') : '';
+  if (stk && b) txt = b.marked ? (b.stage === 'fixed' ? '✔✔' : '✔') : b.na ? b.na : b.nk;
   if (kdColor() === 'age') txt = ag ? ag.days : '';
   return '<td><button class="' + cls + '" data-cell="' + code + '" title="' + code + (ag ? ' · อยู่ช่องนี้ ' + kdAgeText(ag) : '') + (b ? ' · ' + kdLabel(b) + ' · Kingdee ' + b.nk + ' รายการ · นับได้ ' + b.na + ' รายการ' : '') + '">' + txt + '</button></td>';
 }
