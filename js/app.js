@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-0716'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-0717'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2888,7 +2888,7 @@ function refreshRackZoom() {
   var rz = $('rackZoom'); if (!rz) return;
   var name = rz.getAttribute('data-rack');
   var src = document.querySelector('#mapGrid .rack[data-rack="' + name + '"]');
-  if (!src) { closeRackZoom(); return; }
+  if (!src) return; // ผังกำลังโหลดใหม่ชั่วคราว — ไม่ปิดป๊อบอัพเอง ให้ผู้ใช้กดปิดเอง
   var body = rz.querySelector('.rack-zoom-body');
   if (body) {
     var prevScroll = body.querySelector('.rack-scroll');
@@ -5625,7 +5625,7 @@ function checkUpdate() {
 // (เดิมรอ S.draft ด้วย ทำให้เครื่องที่มีรายการค้างไม่อัปเดตเลย) · รอเฉพาะตอนกำลังพิมพ์ / กำลังส่ง / มีหน้าต่างเปิด
 function updateBusy() {
   var inp = $('scanInput');
-  return manualDirty() || S.syncing || S.photoSyncing || !$('modal').classList.contains('hidden') || (inp && inp.value);
+  return manualDirty() || S.syncing || S.photoSyncing || !$('modal').classList.contains('hidden') || !!$('rackZoom') || (inp && inp.value);
 }
 function doUpdateReload() { location.replace(location.pathname + '?v=' + encodeURIComponent(updateReady)); }
 function tryReload() {
