@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, deletePhoto: deletePhoto,
-  getCountState: getCountState, setCountRound: setCountRound, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, updateCountQty: updateCountQty, updateCountLocation: updateCountLocation,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
   scrapCreate: scrapCreate, scrapList: scrapList, scrapGet: scrapGet, scrapUpdate: scrapUpdate, scrapSetStatus: scrapSetStatus,
@@ -871,6 +871,15 @@ function markSheet_() {
   }
   return sh;
 }
+/** ตัวเทียบนับสต๊อก: 'kingdee' = เทียบยอด Kingdee (ค่าเริ่มต้น) · 'first' = ยึดยอดรอบแรกเป็นหลัก (นับซ้ำต้องตรงรอบแรก) */
+function countBase_() {
+  return PropertiesService.getScriptProperties().getProperty('COUNT_BASE') === 'first' ? 'first' : 'kingdee';
+}
+function setCountBase(base, by, pin) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  PropertiesService.getScriptProperties().setProperty('COUNT_BASE', base === 'first' ? 'first' : 'kingdee');
+  return getCountState();
+}
 function countRound_() {
   try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('COUNT_ROUND') || 'null'); } catch (e) { return null; }
 }
@@ -891,7 +900,7 @@ function getCountState() {
       else { delete marks[loc]; delete marks2[loc]; } // ยกเลิกรอบแรก → ล้างการนับซ้ำของช่องนั้นด้วย
     });
   }
-  return { round: round, marks: marks, marks2: marks2, now: fmt_(new Date()) };
+  return { round: round, marks: marks, marks2: marks2, base: countBase_(), now: fmt_(new Date()) };
 }
 /** เริ่มรอบนับใหม่: start = 'yyyy-MM-dd HH:mm' (ว่าง = ตอนนี้) */
 function setCountRound(opt, by) {
