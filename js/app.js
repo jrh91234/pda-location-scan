@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-1743'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-1051'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2552,7 +2552,7 @@ function renderMap() {
     toast(MAP.live ? 'เปิดอัปเดตอัตโนมัติ (ทุก 30 วินาที)' : 'ปิดอัปเดตอัตโนมัติ');
   };
   if ($('mapTrail')) $('mapTrail').onclick = function () { MAP.trail = !MAP.trail; store('pda_map_trail', MAP.trail ? '1' : '0'); renderMap(); };
-  if (STV) { renderKdSnap(); renderKdRound(); bindKdFind(); $('stkPick').onclick = function () { openLocationPicker({ title: 'เลือกช่องที่จะนับ', current: S.location, onPick: startCountCell }); }; kdCheck(); loadCount(); loadCountScans(); } else if (KDV) { bindKdTop(); kdCheck(); loadCount(); }
+  if (STV) { stkHelpInit(); renderKdSnap(); renderKdRound(); bindKdFind(); $('stkPick').onclick = function () { openLocationPicker({ title: 'เลือกช่องที่จะนับ', current: S.location, onPick: startCountCell }); }; kdCheck(); loadCount(); loadCountScans(); } else if (KDV) { bindKdTop(); kdCheck(); loadCount(); }
   bindMapSearch();
   if ($('mapScanCam')) $('mapScanCam').onclick = function () { openCameraScanner(mapScanCheck); };
   bindMapScanOut();
@@ -4215,10 +4215,18 @@ function kdTopHtml() {
     '<div id="kdList"></div><div id="kdMoves"></div>';
 }
 // หน้า "นับสต๊อก" (แยกจากแท็บ Kingdee): รอบนับ + ความคืบหน้า + รายการต้องตรวจ / ต้องนับซ้ำ + ผังสีตามผลนับ
+// คำอธิบายวิธีใช้ในหน้านับสต๊อก ซ่อนได้ (จำค่าไว้) — ตารางสีช่องแสดงเสมอ
+function stkHelpInit() {
+  var b = $('stkHelpBtn'); if (!b) return;
+  function paint() { var on = store('pda_stk_help') === '1'; document.body.classList.toggle('stk-help-on', on); b.textContent = on ? 'ℹ️ ซ่อนคำอธิบาย' : 'ℹ️ แสดงคำอธิบาย'; }
+  b.onclick = function () { store('pda_stk_help', store('pda_stk_help') === '1' ? '0' : '1'); paint(); };
+  paint();
+}
 function stockTopHtml() {
   return '<div id="kdSnap" class="small muted kd-snap"></div><div id="kdStale"></div>' +
     '<div id="kdRound" class="kd-round"></div>' +
-    '<div class="small muted stock-how">ขั้นตอน: <b>1</b> แตะช่อง (หรือสแกน QR ช่อง / สแกน-พิมพ์ชื่อพาร์ทในช่องค้นหา) แล้วสแกนของได้เลย (บันทึกลงชีท <code>CountScans</code> แยกต่างหาก ไม่กระทบยอดเก่า) → <b>2</b> กด "✔ สแกนครบ นับช่องนี้เสร็จ" → <b>3</b> ช่องที่ไม่ตรงไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' +
+    '<button type="button" class="btn small stk-helpbtn" id="stkHelpBtn"></button>' +
+    '<div class="small muted stock-how stk-help">ขั้นตอน: <b>1</b> แตะช่อง (หรือสแกน QR ช่อง / สแกน-พิมพ์ชื่อพาร์ทในช่องค้นหา) แล้วสแกนของได้เลย (บันทึกลงชีท <code>CountScans</code> แยกต่างหาก ไม่กระทบยอดเก่า) → <b>2</b> กด "✔ สแกนครบ นับช่องนี้เสร็จ" → <b>3</b> ช่องที่ไม่ตรงไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' +
     '<button type="button" class="btn primary stk-pick" id="stkPick">📍 เลือก Location ที่จะนับ' + (S.location ? ' <span class="muted small">(ล่าสุด ' + esc(S.location) + ')</span>' : '') + '</button>' +
     '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="kdfQ" class="field" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="สแกน / พิมพ์ รหัส · Lot · ชื่อพาร์ท · Spec · ช่อง" value="' + esc(KDF.q) + '">' +
       '<div id="kdfSug" class="ac-list hidden" role="listbox"></div></div>' +
@@ -4227,7 +4235,7 @@ function stockTopHtml() {
     '<div class="map-legend small"><span><i class="lg empty"></i>ไม่มีของ</span><span><i class="lg kd-stk-todo"></i>ยังไม่นับ</span><span><i class="lg kd-prog"></i>กำลังสแกน</span></div>' +
     '<div class="map-legend small"><b>ตัวเลข = นับไปแล้วกี่ครั้ง:</b><span><i class="lg kd-rd-ok"></i>ตรง Kingdee (จบ)</span><span><i class="lg kd-rd1"></i>ครั้งที่ 1 ไม่ตรง</span>' +
       '<span><i class="lg kd-rd2"></i>ครั้งที่ 2 ไม่ตรง</span><span><i class="lg kd-rd3"></i>ครั้งที่ 3 ไม่ตรง</span><span><i class="lg kd-rd4"></i>ครั้งที่ 4+</span></div>' +
-    '<div class="small muted">กติกา: นับครั้งที่ 1 → กดนับเสร็จ → ถ้าไม่ตรง Kingdee ให้<b>อีกคน</b>นับซ้ำ (ครั้งที่ 2, 3, 4…) จนกว่าจะตรง</div>' +
+    '<div class="small muted stk-help">กติกา: นับครั้งที่ 1 → กดนับเสร็จ → ถ้าไม่ตรง Kingdee ให้<b>อีกคน</b>นับซ้ำ (ครั้งที่ 2, 3, 4…) จนกว่าจะตรง</div>' +
     '<div id="stkPubCard"></div><div id="kdList"></div>';
 }
 function kdOptsSummary() {
@@ -4413,8 +4421,8 @@ function renderKdList(x) {
   var chips = STV ? [['diff', 'ต้องตรวจ (' + x.sum.check + ')'], ['recount', '🔁 ต้องนับซ้ำ (' + x.sum.recount + ')'],
     ['todo', '⚪ ยังไม่นับ (' + x.sum.todo + ')'], ['match', '🟢 ตรง (' + x.sum.match + ')']]
     : [['diff', 'ไม่ตรง (' + x.sum.check + ')'], ['todo', '⚪ แอปยังไม่มี (' + x.sum.todo + ')'], ['match', '🟢 ตรง (' + x.sum.match + ')']];
-  var hint = !STV ? '' : f === 'recount' ? '<div class="small muted">ช่องที่นับรอบแรกแล้วไม่ตรง Kingdee — ให้<b>อีกคน</b>ไปนับซ้ำ แก้ในแอปให้ตรงของจริง แล้วกด "✔ นับซ้ำเสร็จ" · ถ้ายังไม่ตรงต้องนับซ้ำอีกจนกว่าจะตรง</div>'
-    : f === 'diff' && list.length ? '<div class="small muted">ไม่ตรง แต่ยังไม่กด "นับรอบแรกเสร็จ" — นับให้ครบแล้วกดนับเสร็จ ช่องจะไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' : '';
+  var hint = !STV ? '' : f === 'recount' ? '<div class="small muted stk-help">ช่องที่นับรอบแรกแล้วไม่ตรง Kingdee — ให้<b>อีกคน</b>ไปนับซ้ำ แก้ในแอปให้ตรงของจริง แล้วกด "✔ นับซ้ำเสร็จ" · ถ้ายังไม่ตรงต้องนับซ้ำอีกจนกว่าจะตรง</div>'
+    : f === 'diff' && list.length ? '<div class="small muted stk-help">ไม่ตรง แต่ยังไม่กด "นับรอบแรกเสร็จ" — นับให้ครบแล้วกดนับเสร็จ ช่องจะไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' : '';
   var lim = (mapWide() ? 30 : 5) + (KD.more || 0); // มือถือ: แสดงน้อยก่อน ไม่ทำกล่องเลื่อนซ้อนในหน้า · กดดูเพิ่มทีละ 30
   var shown = list.slice(0, lim);
   var html = '<div class="find-box"><div class="kd-chips">' + chips.map(function (c) {
