@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-1111'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-1114'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -432,7 +432,7 @@ function renderRecent() {
   });
 }
 
-function refreshScanParts() { if (S.view === 'scan' || S.view === 'manual') { renderSync(); renderRecent(); } else refreshHeader(); }
+function refreshScanParts() { if (S.view === 'scan' || S.view === 'manual') { renderSync(); renderRecent(); if (S.draft && S.draft.scan_id === scanId) { storeJson('pda_draft', S.draft); renderDraft(); } } else refreshHeader(); }
 
 // ---------- รับค่าสแกน ----------
 // สแกนสินค้า → ขึ้นเป็น "รอบันทึก" (draft) ยังไม่บันทึก
@@ -623,10 +623,19 @@ function findSavedDuplicate(qr) {
 }
 
 function setDraft(d) {
+  var old = S.draft;
+  if (old && old !== d && old.scan_id && !findRecent(old.scan_id) && !(d && d.scan_id === old.scan_id)) discardPhotosOf(old.scan_id); // ทิ้งรายการ → ทิ้งรูปที่ถ่ายแนบไว้
   S.draft = d; storeJson('pda_draft', d);
   renderDraft();
 }
 
+function discardPhotosOf(id) {
+  var q = S.photoQueue.filter(function (x) { return x.scan_id === id; });
+  if (!q.length) return;
+  q.forEach(function (x) { PhotoStore.del(x.photo_id); });
+  S.photoQueue = S.photoQueue.filter(function (x) { return x.scan_id !== id; });
+  storeJson('pda_photo_queue', S.photoQueue);
+}
 function renderDraft() {
   var el = $('draft'); if (!el) return;
   var d = S.draft;
@@ -638,6 +647,7 @@ function renderDraft() {
     '<div class="draft-part">' + esc(d.part_code || d.qr_raw) + '</div>' +
     itemLines(d, '<button class="qty-btn" id="dQty">' + (d.qty !== '' ? esc(fmtQty(d.qty, d.unit)) : 'ใส่ยอด') + ' ✏️</button>',
       S.location ? '<span class="loc-pill">' + esc(S.location) + '</span> <span class="muted small">(จะบันทึกที่นี่)</span>' : '<span class="muted">ยังไม่เลือก</span>') +
+    '<div class="draft-photo"><button type="button" class="btn small" id="dCam">📷 ถ่ายรูปแนบ</button> ' + (d.scan_id ? photoChip(d.scan_id, d) : '') + '</div>' +
     (dup
       ? '<div class="dup-box">⚠ QR นี้บันทึกแล้วที่ <b>' + esc(dup.location) + '</b>' +
           '<div class="small">' + (dup.status === 'pending' ? 'รายการรอส่งในเครื่องนี้' : esc(dup.scanned_by || '') + (dup.scanned_at ? ' · ' + esc(String(dup.scanned_at).replace('T', ' ').slice(0, 16)) : '')) + '</div></div>' +
@@ -672,6 +682,8 @@ function renderDraft() {
   };
   if ($('dReplace')) $('dReplace').onclick = function () { replaceSamePkg(pkgList[0]); };
   $('dQty').onclick = editDraftQty;
+  $('dCam').onclick = function () { if (!S.draft) return; if (!S.draft.scan_id) { S.draft.scan_id = uid(); setDraft(S.draft); } pickPhoto(S.draft.scan_id, true, S.draft); };
+  bindPhotoButtons(el, function () { return S.draft; });
   if ($('dPickLoc')) $('dPickLoc').onclick = openLocationPicker;
 }
 
@@ -700,7 +712,7 @@ function saveDraft() {
   var roundName = stMode && KD.count && KD.count.round && KD.count.round.name ? KD.count.round.name : '';
   var countPass = stMode ? kdCurrentPass(S.location) : 1;
   var item = {
-    scan_id: uid(), round_start: roundStart, round_name: roundName, count_pass: countPass,
+    scan_id: d.scan_id || uid(), photos: (d.photos || []).slice(), round_start: roundStart, round_name: roundName, count_pass: countPass,
     scanned_at: d.scanned_at || new Date().toISOString(), location: S.location,
     qr_raw: d.qr_raw, part_code: d.part_code, lot_no: d.lot_no, qty: d.qty, unit: d.unit, pkg_ref: d.pkg_ref,
     scanned_by: S.user, device: S.device, status: 'pending', note: [d.pkgNote, d.calcNote].filter(function (x) { return x && String(x).trim(); }).join(' · ')
@@ -3746,6 +3758,7 @@ function flushPhotos(manual) {
   // รอให้รายการสแกนขึ้นเซิร์ฟเวอร์ก่อน เพื่อให้ชื่อไฟล์มี Location / รหัสสินค้า
   var rec = findRecent(q.scan_id);
   if (rec && rec.status === 'pending') return;
+  if (S.draft && S.draft.scan_id === q.scan_id && !rec) return; // รูปแนบรายการที่ยังไม่กดบันทึก → รอก่อน
   S.photoSyncing = true; renderSync();
   PhotoStore.get(q.photo_id).then(function (dataUrl) {
     if (!dataUrl) return { lost: true };
