@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-1139'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-1142'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -164,6 +164,9 @@ function render() {
       }).join('') +
     '</nav></div>' +
     '<main id="main" class="view-' + (isKdView() ? 'map view-kd' + (S.view === 'stock' ? ' view-stock' : '') : S.view) + '"></main>';
+  var vkey = S.view + '|' + (isStockScan() ? 1 : 0); // เปลี่ยนหน้า (เช่น เลือกช่องจากผังนับสต๊อก → หน้าสแกน) → เลื่อนกลับบนสุด ไม่ค้างตำแหน่งเดิม
+  if (render.lastKey !== undefined && render.lastKey !== vkey) window.scrollTo(0, 0);
+  render.lastKey = vkey;
   $('btnUser').onclick = openUserModal;
   $('btnSettings').onclick = openSettings;
   $('btnMenu').onclick = function () { toggleDrawer(); };
