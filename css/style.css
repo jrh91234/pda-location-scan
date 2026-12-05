@@ -799,3 +799,11 @@ body.stk-help-on .stk-help{display:block}
 .stk-rd-chip { font-size: 13px; padding: 3px 10px; border-radius: 999px; color: #fff; font-weight: 600; }
 .stk-rd-chip b { font-weight: 800; }
 .stk-rd-chip.kd-rd1 { background: #2563eb; } .stk-rd-chip.kd-rd2 { background: #f08a1c; } .stk-rd-chip.kd-rd3 { background: #d63b3b; } .stk-rd-chip.kd-rd4 { background: #8a4fd6; }
+
+.stk-rd-row { display: block; }
+.stk-rd-line { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.stk-rd-line .stk-rd-chip { flex: 0 0 auto; min-width: 74px; text-align: center; }
+.stk-rd-bar { flex: 1; height: 12px; background: #e5e9f0; border-radius: 6px; overflow: hidden; }
+.stk-rd-bar i { display: block; height: 100%; }
+.stk-rd-bar i.kd-rd1 { background: #2563eb; } .stk-rd-bar i.kd-rd2 { background: #f08a1c; } .stk-rd-bar i.kd-rd3 { background: #d63b3b; } .stk-rd-bar i.kd-rd4 { background: #8a4fd6; }
+.stk-rd-pct { flex: 0 0 auto; min-width: 104px; font-size: 13px; text-align: right; }
