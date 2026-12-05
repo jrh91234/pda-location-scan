@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-0354'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-0626'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -11,8 +11,11 @@ var S = {
   device: store('pda_device') || '',
   location: store('pda_loc') || '',
   recent: storeJson('pda_recent') || [],
+  countRecent: storeJson('pda_count_recent') || [],
+  backTo: store('pda_back_to') || '',
   draft: storeJson('pda_draft'),
   syncing: false,
+  countSyncing: false,
   online: true,
   photoQueue: storeJson('pda_photo_queue') || [], // [{photo_id, scan_id}] รูปที่ยังไม่ได้อัปโหลด (ตัวรูปอยู่ใน IndexedDB)
   photoSyncing: false,
@@ -95,6 +98,19 @@ function saveRecent() {
   S.recent = keep;
   storeJson('pda_recent', S.recent);
 }
+function saveCountRecent() {
+  var keep = [], others = 0;
+  S.countRecent.forEach(function (r) {
+    if (r.status === 'pending') keep.push(r);
+    else if (others++ < MAX_RECENT) keep.push(r);
+  });
+  S.countRecent = keep;
+  storeJson('pda_count_recent', S.countRecent);
+}
+function isStockScan() { return S.view === 'scan' && S.backTo === 'stock'; }
+function setBackTo(v) { S.backTo = v || ''; store('pda_back_to', S.backTo); }
+function activeRecent() { return isStockScan() ? S.countRecent : S.recent; }
+function saveActiveRecent() { if (isStockScan()) saveCountRecent(); else saveRecent(); }
 
 function toast(text, ms) {
   var t = $('toast'); t.textContent = text; t.classList.remove('hidden');
@@ -123,7 +139,10 @@ function setMsg(type, text, camFor) { S.msg = { type: type, text: text, at: Date
 var VIEWS = [['scan', '📷', 'สแกน'], ['manual', '⌨️', 'กรอกเอง'], ['map', '🗺', 'ผัง'], ['kd', '📊', 'Kingdee'], ['stock', '📋', 'นับสต๊อก'],
   ['history', '🕘', 'ประวัติ / ลบ'], ['count', '🔢', 'นับรูป'], ['scrap', '♻️', 'Scrap']];
 function viewInfo(v) { return VIEWS.filter(function (x) { return x[0] === v; })[0] || VIEWS[0]; }
-function pendingCount() { return S.recent.filter(function (r) { return r.status === 'pending'; }).length; }
+function pendingCount() {
+  return S.recent.filter(function (r) { return r.status === 'pending'; }).length +
+    S.countRecent.filter(function (r) { return r.status === 'pending'; }).length;
+}
 
 function render() {
   store('pda_view', S.view);
@@ -151,7 +170,9 @@ function render() {
   Array.prototype.forEach.call(document.querySelectorAll('#drawer [data-view]'), function (b) {
     b.onclick = function () {
       toggleDrawer(false);
-      var v = b.getAttribute('data-view'); if (v === S.view) return;
+      var v = b.getAttribute('data-view');
+      if (v === 'scan') setBackTo('');
+      if (v === S.view) { if (v === 'scan') render(); return; }
       S.view = v; render(); if (S.view !== 'history' && S.view !== 'count' && S.view !== 'scrap' && !isMapView()) syncRecent();
     };
   });
@@ -180,9 +201,14 @@ function refreshHeader() {
 // ======================= หน้าสแกน =======================
 // ช่องสแกนสร้างครั้งเดียว ส่วนอื่นอัปเดตแยก — กันตัวอักษรหายระหว่าง DataWedge กำลังพิมพ์
 function renderScan() {
+  var stMode = isStockScan();
+  if (stMode) S.outMode = false;
   $('main').innerHTML =
-    '<div class="seg io-seg"><button type="button" data-io="in" class="' + (S.outMode ? '' : 'active') + '">📥 เก็บเข้า Location</button>' +
-      '<button type="button" data-io="out" class="' + (S.outMode ? 'active out' : '') + '">📤 เอาออก</button></div>' +
+    (stMode
+      ? '<div class="stock-mode-bar"><span>📋 <b>โหมดนับสต๊อก</b> · <b id="stockPassBadge">' + esc(kdPassText(kdCurrentPass(S.location))) + '</b> — <code>CountScans</code></span>' +
+          '<button type="button" class="btn small" id="exitStockMode">ออกจากโหมดนับ</button></div>'
+      : '<div class="seg io-seg"><button type="button" data-io="in" class="' + (S.outMode ? '' : 'active') + '">📥 เก็บเข้า Location</button>' +
+          '<button type="button" data-io="out" class="' + (S.outMode ? 'active out' : '') + '">📤 เอาออก</button></div>') +
     (S.outMode ? '<section class="out-card"><b>📤 โหมดเอาออก</b><div class="small">สแกน QR กล่องที่จะเอาออกจาก Location (เบิกไปผลิต / ย้ายไปคลังอื่น ฯลฯ) · ไม่ต้องเลือก Location</div></section>'
       : '<section id="locCard" class="loc-card"></section>') +
     '<div id="kdLoc"></div>' +
@@ -194,9 +220,10 @@ function renderScan() {
     '<div id="draft"></div>' +
     '<div id="msg"></div>' +
     '<div id="sync"></div>' +
-    '<section><div class="sec-title"><span>รายการล่าสุด (เครื่องนี้)</span><span id="count" class="muted"></span></div>' +
+    '<section><div class="sec-title"><span>' + (stMode ? 'รายการนับสต๊อกล่าสุด (เครื่องนี้)' : 'รายการล่าสุด (เครื่องนี้)') + '</span><span id="count" class="muted"></span></div>' +
     '<div id="recent"></div></section>';
 
+  if ($('exitStockMode')) $('exitStockMode').onclick = function () { setBackTo(''); setDraft(null); renderScan(); };
   var inp = $('scanInput');
   inp.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' || e.key === 'Tab' || e.keyCode === 13) {
@@ -225,6 +252,7 @@ function renderScan() {
     inp.blur(); setTimeout(function () { inp.focus(); }, 30);
     toast('พิมพ์รหัสแล้วกด Enter');
   };
+  if (stMode && !KD.countItemsLoadedAt && !KD.countItemsLoading) loadCountScans();
   renderLoc(); renderDraft(); renderMsg(); renderSync(); renderRecent();
   focusScan();
 }
@@ -268,17 +296,18 @@ function renderMsg() {
 
 function renderSync() {
   var el = $('sync'); if (!el) return;
-  var pending = S.recent.filter(function (r) { return r.status === 'pending'; }).length;
-  var pPhotos = S.photoQueue.length;
+  var stMode = isStockScan(), list = activeRecent(), syncing = stMode ? S.countSyncing : S.syncing;
+  var pending = list.filter(function (r) { return r.status === 'pending'; }).length;
+  var pPhotos = stMode ? 0 : S.photoQueue.length;
   var parts = [];
-  if (pending) parts.push((S.syncing ? '⏳ กำลังส่ง ' : '⏸ รอส่ง ') + pending + ' รายการ');
+  if (pending) parts.push((syncing ? '⏳ กำลังส่ง ' : '⏸ รอส่ง ') + pending + ' รายการ');
   if (pPhotos) parts.push((S.photoSyncing ? '📤 กำลังอัปโหลดรูปเบื้องหลัง ' : '🖼 รูปรออัปโหลด ') + pPhotos + ' รูป');
   el.innerHTML = pending || pPhotos
     ? '<div class="sync-bar"><span>' + parts.join(' · ') + (S.online ? '' : ' (ออฟไลน์)') +
         (pPhotos && !pending ? '<br><span class="muted small">สแกนต่อได้เลย รูปจะส่งเองเมื่อมีสัญญาณ</span>' : '') + '</span>' +
-      '<button class="btn small" id="btnSync"' + (S.syncing ? ' disabled' : '') + '>ส่งตอนนี้</button></div>'
+      '<button class="btn small" id="btnSync"' + (syncing ? ' disabled' : '') + '>ส่งตอนนี้</button></div>'
     : '';
-  if ($('btnSync')) $('btnSync').onclick = function () { flush(true); flushPhotos(true); };
+  if ($('btnSync')) $('btnSync').onclick = function () { if (stMode) flushCount(true); else { flush(true); flushPhotos(true); } };
   refreshHeader();
 }
 
@@ -286,15 +315,16 @@ var STATUS_TEXT = { pending: 'รอส่ง', saved: 'บันทึกแล
 
 function renderRecent() {
   var el = $('recent'); if (!el) return;
+  var stMode = isStockScan(), list = activeRecent();
   var t = today();
-  var savedToday = S.recent.filter(function (r) {
+  var savedToday = list.filter(function (r) {
     var d = new Date(r.scanned_at);
     return r.status === 'saved' && !isNaN(d) && d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) === t;
   }).length;
-  if ($('count')) $('count').textContent = 'วันนี้บันทึก ' + savedToday + ' รายการ';
+  if ($('count')) $('count').textContent = (stMode ? 'นับวันนี้ ' : 'วันนี้บันทึก ') + savedToday + ' รายการ';
   renderKdLoc();
   // รายการที่ลบแล้วไม่ต้องแสดงในหน้าสแกน (ดูได้ที่หน้าประวัติ → แสดงรายการที่ลบแล้ว)
-  var shown = S.recent.filter(function (r) { return r.status !== 'deleted' && r.status !== 'out'; });
+  var shown = list.filter(function (r) { return r.status !== 'deleted' && r.status !== 'out'; });
   if (!shown.length) { el.innerHTML = '<div class="empty-list muted">ยังไม่มีรายการ</div>'; return; }
   el.innerHTML = shown.slice(0, 60).map(function (r) {
     var extra = '';
@@ -307,21 +337,23 @@ function renderRecent() {
     } else if (r.status === 'error' && r.error) {
       extra = '<div class="dup">' + esc(r.error) + '</div>';
     }
-    if (r.pkgWarn && r.pkgWarn.length && r.status !== 'deleted') extra += '<div class="dup">⚠ Package เดียวกันมีอยู่แล้วที่ <b>' + esc(r.pkgWarn.join(', ')) + '</b> — ถ้าเป็นกล่องเดิม ให้ลบรายการใดรายการหนึ่ง</div>';
+    if (!stMode && r.pkgWarn && r.pkgWarn.length && r.status !== 'deleted') extra += '<div class="dup">⚠ Package เดียวกันมีอยู่แล้วที่ <b>' + esc(r.pkgWarn.join(', ')) + '</b> — ถ้าเป็นกล่องเดิม ให้ลบรายการใดรายการหนึ่ง</div>';
     if (r.note) extra += '<div class="small muted">📝 ' + esc(r.note) + '</div>';
     var canDelete = r.status !== 'deleted';
     var delLabel = r.status === 'saved' ? 'ลบ' : 'ลบออก';
     return '<div class="row st-' + r.status + '">' +
       '<div class="row-main">' +
-        '<div class="row-top">' + partLink(r, r.status === 'saved') + '<span class="tag ' + r.status + '">' + STATUS_TEXT[r.status] + '</span></div>' +
+        '<div class="row-top">' + partLink(r, !stMode && r.status === 'saved') +
+          (stMode ? '<span class="tag pass-tag">ครั้งที่ ' + (r.count_pass || 1) + '</span>' : '') +
+          '<span class="tag ' + r.status + '">' + STATUS_TEXT[r.status] + '</span></div>' +
         itemLines(r, qtyChip(r, r.status === 'pending' || r.status === 'saved', 'data-qty'), locChip(r, r.status === 'pending' || r.status === 'saved', 'data-loc-edit')) +
         '<div class="row-sub muted small">' +
           '<span>🕘 ' + hhmm(r.scanned_at) + '</span>' +
-          photoChip(r.scan_id, null) +
+          (stMode ? '' : photoChip(r.scan_id, null)) +
         '</div>' + extra +
       '</div>' +
       '<div class="row-actions">' +
-        (r.status === 'pending' || r.status === 'saved' ? '<button class="btn small" data-cam="' + esc(r.scan_id) + '" aria-label="ถ่ายรูป">📷</button>' : '') +
+        (!stMode && (r.status === 'pending' || r.status === 'saved') ? '<button class="btn small" data-cam="' + esc(r.scan_id) + '" aria-label="ถ่ายรูป">📷</button>' : '') +
         (canDelete ? '<button class="btn small danger" data-del="' + esc(r.scan_id) + '">' + delLabel + '</button>' : '') +
       '</div>' +
     '</div>';
@@ -459,6 +491,7 @@ function localSamePkg(d) {
 }
 // รวมผลในเครื่อง + ชีต (ไม่ซ้ำ scan_id · ตัดรายการที่ในเครื่องรู้ว่าถูกลบแล้ว)
 function draftSamePkg(d) {
+  if (isStockScan()) return [];
   if (!PKG_RULE_ON || !d || !pkgKey(d.pkg_ref)) return [];
   var out = localSamePkg(d), seen = {};
   out.forEach(function (r) { seen[r.scan_id] = 1; });
@@ -520,7 +553,17 @@ function lotPkgConfirm(loc, d, list, onOk) {
 }
 
 function findSavedDuplicate(qr) {
-  return S.recent.filter(function (r) { return r.qr_raw === qr && (r.status === 'pending' || r.status === 'saved'); })[0];
+  var stMode = isStockScan(), curPass = stMode ? kdCurrentPass(S.location) : 1;
+  var list = activeRecent();
+  var hit = list.filter(function (r) {
+    return r.qr_raw === qr && (r.status === 'pending' || r.status === 'saved') && (!stMode || (r.count_pass || 1) === curPass);
+  })[0];
+  if (hit) return hit;
+  if (stMode && KD.countItems && KD.countItems.length) {
+    var row = KD.countItems.filter(function (r) { return r[9] === qr && (r[10] || 1) === curPass; })[0];
+    if (row) return { scan_id: row[8] || '', location: row[0], part_code: row[1], lot_no: row[2], scanned_at: row[3], qty: row[4], unit: row[5], scanned_by: row[6], status: 'saved', qr_raw: row[9], count_pass: row[10] || 1 };
+  }
+  return null;
 }
 
 function setDraft(d) {
@@ -580,10 +623,11 @@ function saveDraft() {
   var d = S.draft; if (!d) return;
   if (!S.user) { beep(false); setMsg('err', 'กรุณาใส่ชื่อผู้สแกนก่อน'); openUserModal(); return; }
   if (!S.location) { beep(false); openLocationPicker(); return; }
+  var stMode = isStockScan();
   var dup = draftDup(d);
   if (dup) { beep(false); setMsg('err', dupMsg(dup)); return; }
-  if (!d.pkgChoice && draftSamePkg(d).length) { beep(false); setMsg('err', pkgDupMsg(draftSamePkg(d))); renderDraft(); return; }
-  if (!d.lotPkgChoice) {
+  if (!stMode && !d.pkgChoice && draftSamePkg(d).length) { beep(false); setMsg('err', pkgDupMsg(draftSamePkg(d))); renderDraft(); return; }
+  if (!stMode && !d.lotPkgChoice) {
     var loc0 = S.location;
     if (!(d._lp && d._lp.loc === loc0)) setMsg('idle', '🔎 ตรวจ Lot + Package ในช่อง ' + esc(loc0) + '…');
     draftLotPkg(d, loc0).then(function (list) {
@@ -595,19 +639,28 @@ function saveDraft() {
     });
     return;
   }
+  var roundStart = stMode && KD.count && KD.count.round && KD.count.round.start ? KD.count.round.start : '';
+  var roundName = stMode && KD.count && KD.count.round && KD.count.round.name ? KD.count.round.name : '';
+  var countPass = stMode ? kdCurrentPass(S.location) : 1;
   var item = {
-    scan_id: uid(), scanned_at: d.scanned_at || new Date().toISOString(), location: S.location,
+    scan_id: uid(), round_start: roundStart, round_name: roundName, count_pass: countPass,
+    scanned_at: d.scanned_at || new Date().toISOString(), location: S.location,
     qr_raw: d.qr_raw, part_code: d.part_code, lot_no: d.lot_no, qty: d.qty, unit: d.unit, pkg_ref: d.pkg_ref,
     scanned_by: S.user, device: S.device, status: 'pending', note: d.pkgNote || ''
   };
-  S.recent.unshift(item);
-  saveRecent();
+  if (stMode) {
+    S.countRecent.unshift(item);
+    saveCountRecent();
+  } else {
+    S.recent.unshift(item);
+    saveRecent();
+  }
   setDraft(null);
   beep(true);
-  setMsg('ok', '✔ บันทึก <b>' + esc(item.part_code) + '</b>' + (item.qty !== '' ? ' × ' + esc(fmtQty(item.qty, item.unit)) : '') +
-    ' → <b>' + esc(item.location) + '</b>', item.scan_id);
+  setMsg('ok', '✔ ' + (stMode ? 'นับ ' : 'บันทึก ') + '<b>' + esc(item.part_code) + '</b>' + (item.qty !== '' ? ' × ' + esc(fmtQty(item.qty, item.unit)) : '') +
+    ' → <b>' + esc(item.location) + '</b>', stMode ? '' : item.scan_id);
   refreshScanParts();
-  flush();
+  if (stMode) flushCount(); else flush();
   focusScan();
 }
 
@@ -674,7 +727,47 @@ function flush(manual) {
   });
 }
 
-function findRecent(id) { return S.recent.filter(function (r) { return r.scan_id === id; })[0]; }
+function flushCount(manual) {
+  if (S.countSyncing) return;
+  var pending = S.countRecent.filter(function (r) { return r.status === 'pending'; });
+  if (!pending.length) return;
+  if (!apiUrl()) { if (manual) toast('ยังไม่ได้ตั้งค่า API URL (กด ⚙)'); return; }
+  var batch = pending.slice(-SYNC_BATCH).reverse();
+  S.countSyncing = true; renderSync();
+  var roundStart = (KD.count && KD.count.round && KD.count.round.start) || '';
+  var roundName = (KD.count && KD.count.round && KD.count.round.name) || '';
+  var payload = batch.map(function (r) {
+    return { scan_id: r.scan_id, round_start: r.round_start != null ? r.round_start : roundStart,
+      round_name: r.round_name != null ? r.round_name : roundName, count_pass: r.count_pass || 1,
+      scanned_at: r.scanned_at, location: r.location, qr_raw: r.qr_raw, part_code: r.part_code,
+      lot_no: r.lot_no, qty: r.qty, unit: r.unit, pkg_ref: r.pkg_ref, scanned_by: r.scanned_by, device: r.device, note: r.note || '' };
+  });
+  api('saveCountScans', payload, roundStart, roundName).then(function (results) {
+    S.online = true;
+    var dupCount = 0;
+    results.forEach(function (res) {
+      var r = S.countRecent.filter(function (x) { return x.scan_id === res.scan_id; })[0]; if (!r) return;
+      if (res.result === 'saved' || res.result === 'exists') { r.status = 'saved'; delete r.error; }
+      else if (res.result === 'duplicate') { r.status = 'duplicate'; r.existing = res.existing; dupCount++; }
+      else { r.status = 'error'; r.error = res.error || 'บันทึกไม่ได้'; dupCount++; }
+    });
+    if (dupCount) {
+      beep(false);
+      setMsg('err', '⚠ มี ' + dupCount + ' รายการที่บันทึกไม่ได้ (QR ซ้ำในรอบนับนี้) — ดูในรายการด้านล่าง');
+    }
+    S.countSyncing = false; saveCountRecent(); kdCompute.key = null; refreshScanParts();
+    if (S.countRecent.some(function (r) { return r.status === 'pending'; })) setTimeout(flushCount, 200);
+    else loadCountScans(true);
+  }, function (err) {
+    S.countSyncing = false;
+    if (err.network) S.online = false;
+    else setMsg('err', 'ส่งข้อมูลนับสต๊อกไม่สำเร็จ: ' + esc(err.message));
+    if (manual) toast(err.message);
+    refreshScanParts();
+  });
+}
+
+function findRecent(id) { return activeRecent().filter(function (r) { return r.scan_id === id; })[0]; }
 
 // ---------- แก้ยอด ----------
 // ก่อนบันทึก (draft / รอส่ง) แก้ในเครื่องได้เลย · หลังบันทึก ส่งไปเซิร์ฟเวอร์พร้อมเหตุผล (เก็บยอดเดิมไว้ตรวจสอบ)
@@ -754,25 +847,30 @@ function editDraftQty() {
 
 function applyServerQty(rec) {
   var r = findRecent(rec.scan_id);
-  if (r) { r.qty = rec.qty; r.unit = rec.unit; r.qty_original = rec.qty_original; r.edited_by = rec.edited_by; r.edited_at = rec.edited_at; saveRecent(); }
+  if (r) { r.qty = rec.qty; r.unit = rec.unit; r.qty_original = rec.qty_original; r.edited_by = rec.edited_by; r.edited_at = rec.edited_at; saveActiveRecent(); }
   var rows = S.hist.data && S.hist.data.rows;
   if (rows) rows.forEach(function (x) { if (x.scan_id === rec.scan_id) Object.assign(x, rec, { photos: x.photos }); });
 }
 
 function editRecentQty(id) {
   var r = findRecent(id); if (!r) return;
+  var stMode = isStockScan(), syncing = stMode ? S.countSyncing : S.syncing;
   if (r.status === 'pending') {
-    if (S.syncing) { toast('กำลังส่งข้อมูล รอสักครู่แล้วลองใหม่'); return; }
+    if (syncing) { toast('กำลังส่งข้อมูล รอสักครู่แล้วลองใหม่'); return; }
     openQtyModal({ rec: r, onSave: function (q) {
       if (r.status !== 'pending') { toast('รายการนี้ส่งไปแล้ว กรุณาแก้อีกครั้ง'); return; }
-      r.qty = q; r.unit = unitFor(q, r.unit); saveRecent(); refreshScanParts();
+      r.qty = q; r.unit = unitFor(q, r.unit); saveActiveRecent(); kdCompute.key = null; refreshScanParts();
     } });
     return;
   }
   if (r.status !== 'saved') return;
   if (!S.user) { openUserModal(); return; }
   openQtyModal({ rec: r, needReason: true, onSave: function (q, note) {
-    return api('updateQty', r.scan_id, q, S.user, note).then(function (rec) { applyServerQty(rec); refreshScanParts(); });
+    return api(stMode ? 'updateCountQty' : 'updateQty', r.scan_id, q, S.user, note).then(function (rec) {
+      applyServerQty(rec);
+      if (stMode) loadCountScans(true);
+      refreshScanParts();
+    });
   } });
 }
 
@@ -819,7 +917,7 @@ function confirmMoveModal(rec, newLoc, onSave) {
 
 function applyServerLocation(rec) {
   var r = findRecent(rec.scan_id);
-  if (r) { r.location = rec.location; r.location_original = rec.location_original; r.edited_by = rec.edited_by; r.edited_at = rec.edited_at; saveRecent(); }
+  if (r) { r.location = rec.location; r.location_original = rec.location_original; r.edited_by = rec.edited_by; r.edited_at = rec.edited_at; saveActiveRecent(); }
   var rows = S.hist.data && S.hist.data.rows;
   if (rows) rows.forEach(function (x) { if (x.scan_id === rec.scan_id) Object.assign(x, rec, { photos: x.photos }); });
 }
@@ -833,11 +931,12 @@ function pickNewLocation(rec, then) {
 
 function editRecentLocation(id) {
   var r = findRecent(id); if (!r) return;
+  var stMode = isStockScan(), syncing = stMode ? S.countSyncing : S.syncing;
   if (r.status === 'pending') {
-    if (S.syncing) { toast('กำลังส่งข้อมูล รอสักครู่แล้วลองใหม่'); return; }
+    if (syncing) { toast('กำลังส่งข้อมูล รอสักครู่แล้วลองใหม่'); return; }
     pickNewLocation(r, function (code) {
       if (r.status !== 'pending') { toast('รายการนี้ส่งไปแล้ว กรุณาแก้อีกครั้ง'); return; }
-      r.location = code; saveRecent(); refreshScanParts(); toast('เปลี่ยนเป็น ' + code + ' แล้ว');
+      r.location = code; saveActiveRecent(); kdCompute.key = null; refreshScanParts(); toast('เปลี่ยนเป็น ' + code + ' แล้ว');
     });
     return;
   }
@@ -845,7 +944,11 @@ function editRecentLocation(id) {
   if (!S.user) { openUserModal(); return; }
   pickNewLocation(r, function (code) {
     confirmMoveModal(r, code, function (note) {
-      return api('updateLocation', r.scan_id, code, S.user, note).then(function (rec) { applyServerLocation(rec); refreshScanParts(); });
+      return api(stMode ? 'updateCountLocation' : 'updateLocation', r.scan_id, code, S.user, note).then(function (rec) {
+        applyServerLocation(rec);
+        if (stMode) loadCountScans(true);
+        refreshScanParts();
+      });
     });
   });
 }
@@ -867,9 +970,12 @@ function editHistoryLocation(row) {
 // รายการซ้ำของ draft: รายการ "รอส่ง" ในเครื่องมาก่อน (ยังไม่ถึงชีต) → ผลจากชีต → (ยังไม่ได้เช็ค) รายการในเครื่อง
 function draftDup(d) {
   if (!d) return null;
-  var localPending = S.recent.filter(function (r) { return r.qr_raw === d.qr_raw && r.status === 'pending'; })[0];
+  var stMode = isStockScan(), curPass = stMode ? kdCurrentPass(S.location) : 1;
+  var localPending = activeRecent().filter(function (r) {
+    return r.qr_raw === d.qr_raw && r.status === 'pending' && (!stMode || (r.count_pass || 1) === curPass);
+  })[0];
   if (localPending) return localPending;
-  if (d.dupChecked) return d.dup || null;
+  if (!stMode && d.dupChecked) return d.dup || null;
   return findSavedDuplicate(d.qr_raw) || null;
 }
 
@@ -922,7 +1028,7 @@ function syncRecent() {
 }
 
 function checkDraftDup() {
-  var d = S.draft; if (!d || !apiUrl()) return;
+  var d = S.draft; if (!d || !apiUrl() || isStockScan()) return;
   var qr = d.qr_raw;
   if (PKG_RULE_ON && pkgKey(d.pkg_ref)) {
     var before = draftSamePkg(d).length;
@@ -955,19 +1061,22 @@ function moveDraftDup() {
   var d = S.draft, dup = draftDup(d), target = S.location;
   if (!d || !dup || !target) return;
   if (!S.user) { openUserModal(); return; }
+  var stMode = isStockScan(), syncing = stMode ? S.countSyncing : S.syncing;
   if (dup.status === 'pending') {
-    if (S.syncing) { toast('กำลังส่งข้อมูล รอสักครู่แล้วลองใหม่'); return; }
-    dup.location = target; saveRecent(); setDraft(null);
+    if (syncing) { toast('กำลังส่งข้อมูล รอสักครู่แล้วลองใหม่'); return; }
+    dup.location = target; saveActiveRecent(); setDraft(null);
     setMsg('ok', '✔ ย้าย <b>' + esc(dup.part_code) + '</b> → <b>' + esc(target) + '</b>');
-    refreshScanParts(); focusScan();
+    kdCompute.key = null; refreshScanParts(); focusScan();
     return;
   }
   confirmMoveModal(dup, target, function (note) {
-    return api('updateLocation', dup.scan_id, target, S.user, note).then(function (rec) {
-      upsertRecent(rec, true); applyServerLocation(rec); saveRecent();
+    return api(stMode ? 'updateCountLocation' : 'updateLocation', dup.scan_id, target, S.user, note).then(function (rec) {
+      if (!stMode) upsertRecent(rec, true);
+      applyServerLocation(rec); saveActiveRecent();
+      if (stMode) loadCountScans(true);
       setDraft(null);
       beep(true);
-      setMsg('ok', '✔ ย้าย <b>' + esc(rec.part_code) + '</b> จาก ' + esc(dup.location) + ' → <b>' + esc(rec.location) + '</b>', rec.scan_id);
+      setMsg('ok', '✔ ย้าย <b>' + esc(rec.part_code) + '</b> จาก ' + esc(dup.location) + ' → <b>' + esc(rec.location) + '</b>', stMode ? '' : rec.scan_id);
       refreshScanParts();
     });
   });
@@ -977,8 +1086,14 @@ function moveDraftDup() {
 function moveDuplicate(id) {
   var r = findRecent(id); if (!r || !r.existing) return;
   if (!S.user) { openUserModal(); return; }
+  var stMode = isStockScan();
   confirmMoveModal(r.existing, r.location, function (note) {
-    return api('updateLocation', r.existing.scan_id, r.location, S.user, note).then(function (rec) {
+    return api(stMode ? 'updateCountLocation' : 'updateLocation', r.existing.scan_id, r.location, S.user, note).then(function (rec) {
+      if (stMode) {
+        S.countRecent = S.countRecent.filter(function (x) { return x.scan_id !== r.scan_id; });
+        saveCountRecent(); loadCountScans(true); refreshScanParts();
+        return;
+      }
       upsertRecent(rec, true); applyServerLocation(rec);
       var keep = findRecent(rec.scan_id);
       // ย้ายรูปที่แนบกับรายการซ้ำไปไว้กับรายการเดิม
@@ -992,6 +1107,11 @@ function moveDuplicate(id) {
 }
 
 function dropLocal(id) {
+  if (isStockScan()) {
+    S.countRecent = S.countRecent.filter(function (x) { return x.scan_id !== id; });
+    saveCountRecent(); refreshScanParts(); toast('ยกเลิกแล้ว');
+    return;
+  }
   S.recent = S.recent.filter(function (x) { return x.scan_id !== id; });
   S.photoQueue.filter(function (q) { return q.scan_id === id; }).forEach(function (q) { PhotoStore.del(q.photo_id); });
   S.photoQueue = S.photoQueue.filter(function (q) { return q.scan_id !== id; });
@@ -1143,14 +1263,20 @@ function openUndoOutModal(rec, onDone) {
 
 function deleteRecent(id) {
   var r = findRecent(id); if (!r) return;
+  var stMode = isStockScan(), syncing = stMode ? S.countSyncing : S.syncing;
   if (r.status === 'saved') {
-    openDeleteModal(r, function () { r.status = 'deleted'; saveRecent(); refreshScanParts(); });
+    openDeleteModal(r, function () { r.status = 'deleted'; saveActiveRecent(); if (stMode) loadCountScans(true); refreshScanParts(); }, stMode);
     return;
   }
-  if (r.status === 'pending' && S.syncing) { toast('กำลังส่งข้อมูล รอสักครู่แล้วลองใหม่'); return; }
+  if (r.status === 'pending' && syncing) { toast('กำลังส่งข้อมูล รอสักครู่แล้วลองใหม่'); return; }
   // รายการที่ยังไม่ถึงเซิร์ฟเวอร์ (รอส่ง / ซ้ำ / ผิดพลาด) — ลบจากเครื่องได้เลย
   confirmModal('ลบรายการนี้ออกจากเครื่อง?', esc(r.part_code || r.qr_raw) + ' @ ' + esc(r.location) +
     '<br><span class="muted">รายการนี้ยังไม่ได้บันทึกในระบบ</span>', 'ลบออก', function () {
+    if (stMode) {
+      S.countRecent = S.countRecent.filter(function (x) { return x.scan_id !== id; });
+      saveCountRecent(); refreshScanParts(); toast('ลบออกแล้ว');
+      return;
+    }
     S.recent = S.recent.filter(function (x) { return x.scan_id !== id; });
     S.photoQueue.filter(function (q) { return q.scan_id === id; }).forEach(function (q) { PhotoStore.del(q.photo_id); });
     S.photoQueue = S.photoQueue.filter(function (q) { return q.scan_id !== id; });
@@ -1161,7 +1287,7 @@ function deleteRecent(id) {
 
 var DELETE_REASONS = ['สแกนผิด Location', 'สแกนซ้ำ', 'สแกนผิดสินค้า', 'อื่นๆ'];
 
-function openDeleteModal(rec, onDone) {
+function openDeleteModal(rec, onDone, isCount) {
   if (!S.user) { openUserModal(); return; }
   openModal(
     '<h3>ลบรายการที่บันทึกแล้ว</h3>' +
@@ -1182,7 +1308,7 @@ function openDeleteModal(rec, onDone) {
     var reason = document.querySelector('input[name=reason]:checked').value;
     if (reason === 'อื่นๆ') { reason = $('reasonOther').value.trim(); if (!reason) { toast('กรุณาระบุเหตุผล'); return; } }
     var btn = $('mOk'); btn.disabled = true; btn.textContent = 'กำลังลบ…';
-    api('deleteScan', rec.scan_id, S.user, reason).then(function () {
+    api(isCount ? 'deleteCountScan' : 'deleteScan', rec.scan_id, S.user, reason).then(function () {
       closeModal(); toast('ลบแล้ว'); onDone && onDone();
     }, function (err) { btn.disabled = false; btn.textContent = 'ยืนยันลบ'; toast(err.message, 3500); });
   };
@@ -2343,7 +2469,7 @@ function renderMap() {
       store('pda_map_from', MAP.from); store('pda_map_to', MAP.to); renderMap();
     };
   });
-  $('mapReload').onclick = function () { loadMap(true); if (KDV) { loadKd(true); loadCount(); } };
+  $('mapReload').onclick = function () { loadMap(true); if (KDV) { loadKd(true); loadCount(); } if (STV) loadCountScans(true); };
   $('mapLive').onclick = function () {
     MAP.live = !MAP.live; store('pda_map_live', MAP.live ? '1' : '0');
     this.classList.toggle('active', MAP.live); mapAgeTick();
@@ -2351,7 +2477,7 @@ function renderMap() {
     toast(MAP.live ? 'เปิดอัปเดตอัตโนมัติ (ทุก 30 วินาที)' : 'ปิดอัปเดตอัตโนมัติ');
   };
   if ($('mapTrail')) $('mapTrail').onclick = function () { MAP.trail = !MAP.trail; store('pda_map_trail', MAP.trail ? '1' : '0'); renderMap(); };
-  if (STV) { renderKdSnap(); renderKdRound(); kdCheck(); loadCount(); } else if (KDV) { bindKdTop(); kdCheck(); loadCount(); }
+  if (STV) { renderKdSnap(); renderKdRound(); kdCheck(); loadCount(); loadCountScans(); } else if (KDV) { bindKdTop(); kdCheck(); loadCount(); }
   bindMapSearch();
   if ($('mapScanCam')) $('mapScanCam').onclick = function () { openCameraScanner(mapScanCheck); };
   bindMapScanOut();
@@ -3648,6 +3774,7 @@ var KD = {
   rows: storeJson('pda_kd_rows') || [], pub: storeJson('pda_kd_pub') || [], pubOk: !!storeJson('pda_kd_pub'), snapshotAt: store('pda_kd_snap') || '', loadedAt: 0, loading: false, err: '',
   mode: store('pda_kd_mode') === 'part' ? 'part' : 'lot', filter: 'diff', all: false,
   count: storeJson('pda_kd_count') || { round: null, marks: {} },
+  countItems: storeJson('pda_kd_count_items') || [], countItemsRound: store('pda_kd_count_round') || '', countItemsSig: '', countItemsLoadedAt: 0, countItemsLoading: false,
   lastMod: store('pda_kd_lm') || '', checkedAt: 0, checking: false
 };
 // ทุก 1 นาที ถามแค่ "ไฟล์ต้นทางแก้ไขล่าสุดเมื่อไร" (HEAD ~0.5 KB) → เปลี่ยนแล้วค่อยโหลดไฟล์จริง
@@ -3723,10 +3850,67 @@ function loadCount() {
   loadCount.busy = true;
   api('getCountState').then(function (d) {
     loadCount.busy = false;
+    var oldRound = (KD.count.round && KD.count.round.start) || '';
+    var newRound = (d.round && d.round.start) || '';
     var changed = JSON.stringify([d.round, d.marks, d.marks2 || {}]) !== JSON.stringify([KD.count.round, KD.count.marks, KD.count.marks2 || {}]);
     setKdCount(d);
+    if (oldRound !== newRound || !KD.countItemsLoadedAt) loadCountScans(true);
     if (changed) kdRefreshViews();
   }, function () { loadCount.busy = false; });
+}
+function loadCountScans(force) {
+  if (!apiUrl() || (KD.countItemsLoading && !force)) return;
+  var roundStart = (KD.count && KD.count.round && KD.count.round.start) || '';
+  KD.countItemsLoading = true;
+  api('getCountScans', roundStart).then(function (d) {
+    KD.countItemsLoading = false;
+    KD.countItems = (d && d.items) || [];
+    KD.countItemsRound = (d && d.roundStart) || '';
+    KD.countItemsSig = (d && d.sig) || '';
+    KD.countItemsLoadedAt = Date.now();
+    storeJson('pda_kd_count_items', KD.countItems);
+    store('pda_kd_count_round', KD.countItemsRound);
+    kdCompute.key = null;
+    kdRefreshViews();
+  }, function () { KD.countItemsLoading = false; });
+}
+function kdCurrentPass(loc) {
+  var cnt = KD.count || {}, marks = cnt.marks || {}, marks2 = cnt.marks2 || {};
+  if (!loc || !marks[loc]) return 1;
+  var m2 = marks2[loc];
+  return 2 + (Array.isArray(m2) ? m2.length : 0);
+}
+function kdPassText(pass) {
+  pass = Math.max(1, Number(pass) || 1);
+  return pass === 1 ? 'ครั้งที่ 1 (รอบแรก)' : 'ครั้งที่ ' + pass + ' (นับซ้ำรอบ ' + (pass - 1) + ')';
+}
+function stockAllRawItems() {
+  var roundStart = (KD.count && KD.count.round && KD.count.round.start) || '';
+  var seenId = {}, seenKey = {}, all = [];
+  var base = KD.countItemsRound === roundStart ? KD.countItems : [];
+  base.forEach(function (r) {
+    if (r[8]) seenId[r[8]] = 1;
+    var p = Math.max(1, Number(r[10]) || 1);
+    seenKey[r[0] + '|' + r[1] + '|' + r[2] + '|' + r[3] + '|' + p] = 1;
+    all.push({ loc: r[0], part: String(r[1] || ''), lot: String(r[2] || ''), at: r[3], qty: r[4], unit: r[5], by: String(r[6] || ''), ed: String(r[7] || ''), qr: String(r[9] || ''), pass: p });
+  });
+  S.countRecent.forEach(function (r) {
+    if (!r.location || (r.status !== 'pending' && r.status !== 'saved')) return;
+    if ((r.round_start || '') !== roundStart) return;
+    if (r.status === 'saved' && seenId[r.scan_id]) return;
+    var part = String(r.part_code || r.qr_raw || ''), lot = String(r.lot_no || ''), at = bkkMin(r.scanned_at);
+    var p = Math.max(1, Number(r.count_pass) || 1);
+    if (r.status === 'saved' && seenKey[r.location + '|' + part + '|' + lot + '|' + at + '|' + p]) return;
+    if (r.status === 'saved' && !KD.countItemsLoadedAt) return;
+    all.push({ loc: r.location, part: part, lot: lot, at: at, qty: r.qty, unit: r.unit, by: String(r.scanned_by || ''), qr: String(r.qr_raw || ''), pending: r.status === 'pending', pass: p });
+  });
+  return all;
+}
+function stockAllItems() {
+  var all = stockAllRawItems(), maxPass = {};
+  all.forEach(function (it) { if (!maxPass[it.loc] || it.pass > maxPass[it.loc]) maxPass[it.loc] = it.pass; });
+  // ต่อช่อง: ใช้ยอดของการนับครั้งล่าสุดที่มีการสแกนในช่องนั้น (รอบแรก = 1, นับซ้ำ = 2, 3, ...)
+  return all.filter(function (it) { return it.pass === (maxPass[it.loc] || 1); });
 }
 function kdRefreshViews() {
   if (isKdView()) { renderKdSnap(); renderKdRound(); if (MAP.data) renderMapGrid(); }
@@ -3744,9 +3928,11 @@ function kdFmt(n) { return n == null ? '—' : (Math.round(n * 1000) / 1000).toL
 
 // เทียบทั้งคลัง: ต่อช่อง → { st, keys:[{key, part, lot, k, a, eq}], nk, na, nd, marked }
 function kdCompute() {
-  // ไม่นับข้อมูลทดสอบ (ผู้บันทึกชื่อ ทดสอบ / test) — เหมือนตอน Export
-  var items = mapAllItems().filter(function (it) { return !isTestUser(it.by); }), cnt = S.view === 'kd' ? {} : KD.count || {}, round = cnt.round, marks = cnt.marks || {}, marks2 = cnt.marks2 || {}; // แท็บ Kingdee = เทียบยอดล้วน ไม่สนรอบนับ
-  var key = [KD.rows.length, KD.snapshotAt, KD.mode, MAP.itemsSig, items.length, JSON.stringify([round, marks, marks2]), MAP.loadedAt].join('|');
+  // นับสต๊อก (stock / โหมดนับ) ใช้ชีต CountScans แยกต่างหาก · แท็บ Kingdee ใช้ชีต Scans หลัก
+  var stockMode = S.view === 'stock' || isStockScan();
+  var items = (stockMode ? stockAllItems() : mapAllItems()).filter(function (it) { return !isTestUser(it.by); });
+  var cnt = S.view === 'kd' ? {} : KD.count || {}, round = cnt.round, marks = cnt.marks || {}, marks2 = cnt.marks2 || {}; // แท็บ Kingdee = เทียบยอดล้วน ไม่สนรอบนับ
+  var key = [stockMode ? 'S' : 'K', KD.rows.length, KD.snapshotAt, KD.mode, stockMode ? KD.countItemsSig : MAP.itemsSig, items.length, JSON.stringify([round, marks, marks2]), stockMode ? KD.countItemsLoadedAt : MAP.loadedAt].join('|');
   if (kdCompute.key === key && kdCompute.v) return kdCompute.v;
   var lot = KD.mode === 'lot', K = {}, A = {};
   function kk(part, l) { return lot ? part + '|' + l : part; }
@@ -3776,8 +3962,8 @@ function kdCompute() {
     });
     keys.sort(function (p, q) { return p.eq - q.eq || (p.part < q.part ? -1 : p.part > q.part ? 1 : p.lot < q.lot ? -1 : 1); });
     var nk = Object.keys(k).length, na = Object.keys(a).length, marked = marks[loc] || null;
-    var last = map[loc] && map[loc].last;
-    var counted = !round || !!marked || !!(last && last >= round.start) || keys.some(function (y) { return y.a && y.a.pending; });
+    var last = stockMode ? null : (map[loc] && map[loc].last);
+    var counted = stockMode ? (!round || !!marked || na > 0) : (!round || !!marked || !!(last && last >= round.start) || keys.some(function (y) { return y.a && y.a.pending; }));
     var st = !nk ? 'extra' : !na ? (marked ? 'missing' : 'todo') : nd ? 'diff' : 'match';
     if (round && !counted) st = 'todo';
     var marked2 = marks2[loc] && marks2[loc].length && Array.isArray(marks2[loc][0]) ? marks2[loc] : null, bad = st === 'diff' || st === 'missing' || st === 'extra';
@@ -3820,7 +4006,7 @@ function kdTopHtml() {
 function stockTopHtml() {
   return '<div id="kdSnap" class="small muted kd-snap"></div><div id="kdStale"></div>' +
     '<div id="kdRound" class="kd-round"></div>' +
-    '<div class="small muted stock-how">ขั้นตอน: <b>1</b> สแกนของในช่อง (หน้าสแกน) → <b>2</b> แตะช่องในผัง กด "✔ นับรอบแรกเสร็จ" → <b>3</b> ช่องที่ไม่ตรง Kingdee ไปอยู่ใน 🔁 ต้องนับซ้ำ ให้อีกคนนับจนกว่าจะตรง</div>' +
+    '<div class="small muted stock-how">ขั้นตอน: <b>1</b> แตะช่อง → กด "📍 ไปนับช่องนี้" แล้วสแกน (บันทึกลงชีท <code>CountScans</code> แยกต่างหาก ไม่กระทบยอดเก่า) → <b>2</b> กด "✔ นับรอบแรกเสร็จ" → <b>3</b> ช่องที่ไม่ตรงไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' +
     '<div class="map-legend small">' + ['todo', 'match', 'diff', 'missing', 'extra'].map(function (k) {
       return '<span title="' + esc(KD_ST[k][2]) + '"><i class="lg kd-' + k + '"></i>' + KD_ST[k][1] + '</span>';
     }).join('') + '<span title="' + esc(KD_STAGE.recount[2]) + '"><i class="lg kd-recount-lg"></i>ต้องนับซ้ำ</span>' +
@@ -3918,8 +4104,10 @@ function renderKdRound() {
     ? '<span>📋 รอบนับ' + (r.name ? ' <b>' + esc(r.name) + '</b>' : '') + ' เริ่ม <b>' + esc(fmtWhen(r.start)) + '</b>' + (r.by ? ' · ตั้งโดย ' + esc(r.by) : '') + '</span>'
     : '<span class="muted">ยังไม่ได้ตั้งรอบนับ — เทียบกับของทั้งหมดในแอปตอนนี้</span>') +
     '<button class="btn small" id="kdRoundBtn">' + (r ? 'เริ่มรอบใหม่' : '▶ เริ่มรอบนับ') + '</button>' +
+    '<button class="btn small primary" id="kdExportStock">⬇ Excel นับสต๊อก</button>' +
     '<button class="btn small" id="kdExport">⬇ Excel ผลต่าง</button>';
   $('kdRoundBtn').onclick = openKdRound;
+  $('kdExportStock').onclick = exportStockCount;
   $('kdExport').onclick = exportKdDiff;
 }
 function openKdRound() {
@@ -4406,9 +4594,9 @@ function openKdCell(code) {
       (!STV ? '' : b && b.stage === 'recount' ? '<button class="btn primary" id="kdMark2" data-done="1">✔ นับซ้ำเสร็จ' + (b.rc ? ' (ครั้งที่ ' + (b.rc + 1) + ')' : '') + '</button>' : '') +
       (STV && b && b.marked2 ? '<button class="btn" id="kdMark2u">ยกเลิกนับซ้ำครั้งล่าสุด</button>' : '') +
       (!STV || (b && b.marked2) ? '' : '<button class="btn ' + (b && b.marked ? '' : 'primary') + '" id="kdMark">' + (b && b.marked ? 'ยกเลิก "นับรอบแรก"' : '✔ นับรอบแรกเสร็จ') + '</button>') +
-      '<button class="btn" id="cellUse">📍 ไปนับช่องนี้</button><button class="btn" id="mCancel">ปิด</button></div>');
+      '<button class="btn" id="cellUse">' + (STV && b && b.stage === 'recount' ? '🔁 ไปนับซ้ำ (' + esc(kdPassText(kdCurrentPass(code))) + ')' : '📍 ไปนับช่องนี้') + '</button><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
-  $('cellUse').onclick = function () { S.location = code; store('pda_loc', code); S.backTo = STV ? 'stock' : ''; closeModal(); S.view = 'scan'; render(); toast('ตั้ง Location เป็น ' + code); };
+  $('cellUse').onclick = function () { S.location = code; store('pda_loc', code); setBackTo(STV ? 'stock' : ''); closeModal(); S.view = 'scan'; render(); toast('ตั้ง Location เป็น ' + code); };
   function mark(btn, done, pass) {
     btn.disabled = true;
     api('markBinCounted', code, done, S.user, pass).then(function (d) {
@@ -4440,6 +4628,7 @@ function openKdCell(code) {
 }
 // หน้าสแกน: Kingdee บอกว่าช่องนี้มีอะไร → ติ๊กเมื่อสแกนเจอ
 function renderKdLoc() {
+  if ($('stockPassBadge')) $('stockPassBadge').textContent = kdPassText(kdCurrentPass(S.location));
   var el = $('kdLoc'); if (!el) return;
   if (!S.location) { el.innerHTML = ''; return; }
   if (!KD.checkedAt && !KD.loading) kdCheck();
@@ -4447,7 +4636,7 @@ function renderKdLoc() {
     var bk = document.createElement('button'); bk.className = 'btn primary back-stock'; bk.id = 'kdBackStock'; bk.type = 'button';
     bk.textContent = '📋 สแกนครบแล้ว → กลับหน้านับสต๊อก (' + S.location + ')';
     el.parentNode.insertBefore(bk, el);
-    bk.onclick = function () { var loc = S.location; S.backTo = ''; S.view = 'stock'; render(); setTimeout(function () { mapGotoCell(loc); setTimeout(function () { openKdCell(loc); }, 350); }, 300); };
+    bk.onclick = function () { var loc = S.location; setBackTo(''); S.view = 'stock'; render(); setTimeout(function () { mapGotoCell(loc); setTimeout(function () { openKdCell(loc); }, 350); }, 300); };
   }
   if (!KD.rows.length) { el.innerHTML = ''; return; }
   if (Date.now() - KDM.loadedAt > 15 * 60000 && !KDM.loading) loadKdMoves(); // รู้ว่ายอด Kingdee ค้างหรือไม่
@@ -4495,6 +4684,108 @@ function exportKdDiff() {
     var d = new Date();
     XLSX.writeFile(wb, 'เทียบKingdee_' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.xlsx');
     toast('ดาวน์โหลด ' + rows.length + ' รายการ');
+  }, function () { toast('โหลดตัวสร้าง Excel ไม่ได้ (ต้องต่ออินเทอร์เน็ต)', 3000); });
+}
+
+// Excel นับสต๊อกเต็มรูปแบบ: รวมทุกรายการ + ยอดนับและชื่อคนนับแยกตามครั้งที่ 1, 2, 3...
+function exportStockCount() {
+  var x = kdCompute();
+  var raw = stockAllRawItems().filter(function (it) { return !isTestUser(it.by); });
+  loadScriptOnce(XLSX_URL).then(function () {
+    var lot = KD.mode === 'lot';
+    function kk(part, l) { return lot ? part + '|' + l : part; }
+    var passMap = {}, maxPass = 1;
+    raw.forEach(function (it) {
+      var p = it.pass || 1;
+      if (p > maxPass) maxPass = p;
+      var k = it.loc + '||' + kk(it.part, it.lot);
+      var m = passMap[k] || (passMap[k] = {});
+      var e = m[p] || (m[p] = { q: 0, hasQty: false, by: {} });
+      var q = kdNum(it.qty);
+      if (q != null) { e.q += q; e.hasQty = true; }
+      if (it.by) e.by[it.by] = 1;
+    });
+    Object.keys(x.bins).forEach(function (loc) {
+      var b = x.bins[loc], pMax = 1 + (b.rc || 0);
+      if (pMax > maxPass) maxPass = pMax;
+    });
+
+    var rows = [];
+    Object.keys(x.bins).sort().forEach(function (loc) {
+      var b = x.bins[loc];
+      b.keys.forEach(function (y) {
+        var info = bomInfo(y.part) || {};
+        var row = {
+          'Location': loc,
+          'สถานะช่อง': KD_ST[b.st][1],
+          'ผลเทียบ': b.st === 'todo' ? 'ยังไม่นับ' : y.eq ? 'ตรง' : !y.a ? 'ไม่เจอ' : !y.k ? 'เกิน (Kingdee ไม่มี)' : y.unitBad ? 'หน่วยต่างกัน' : y.a.noQty ? 'ไม่ระบุจำนวน' : 'จำนวนไม่ตรง',
+          'รหัสสินค้า': y.part,
+          'ชื่อ': (y.k && y.k.name) || info.name || '',
+          'Spec': (y.k && y.k.spec) || info.spec || '',
+          'Lot': KD.mode === 'lot' ? y.lot : Object.keys((y.k || y.a).lots).join(', '),
+          'Kingdee จำนวน': y.k ? y.k.q : '',
+          'หน่วย': y.k ? y.k.unit : (y.a ? y.a.unit : '')
+        };
+        var pm = passMap[loc + '||' + y.key] || {};
+        for (var p = 1; p <= maxPass; p++) {
+          var pe = pm[p];
+          var markBy = p === 1 ? (b.marked ? b.marked[1] : '') : (b.marked2 && b.marked2[p - 2] ? b.marked2[p - 2][1] : '');
+          var names = pe ? Object.keys(pe.by) : [];
+          if (markBy && names.indexOf(markBy) < 0) names.push(markBy + ' (กดเสร็จ)');
+          row['นับครั้งที่ ' + p + ' (จำนวน)'] = pe && pe.hasQty ? pe.q : '';
+          row['นับครั้งที่ ' + p + ' (คนนับ)'] = names.join(', ');
+        }
+        row['ยอดนับล่าสุด'] = y.a && !y.a.noQty ? y.a.q : '';
+        row['ผลต่าง (ล่าสุด − Kingdee)'] = y.k && y.a && !y.a.noQty && !y.unitBad ? y.a.q - y.k.q : '';
+        row['ผลสรุป'] = b.stage ? KD_STAGE[b.stage][1] : (b.st === 'diff' || b.st === 'missing' || b.st === 'extra') ? 'ยังไม่กดนับรอบแรก' : '';
+        rows.push(row);
+      });
+    });
+
+    var detailRows = raw.slice().sort(function (a, b) {
+      return a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : (a.pass - b.pass) || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
+    }).map(function (it) {
+      return {
+        'Location': it.loc,
+        'ครั้งที่นับ': it.pass || 1,
+        'รหัสสินค้า': it.part,
+        'Lot': it.lot,
+        'จำนวน': it.qty,
+        'หน่วย': it.unit,
+        'คนนับ': it.by,
+        'เวลานับ': it.at,
+        'QR': it.qr || '',
+        'สถานะส่ง': it.pending ? 'รอส่ง' : 'บันทึกแล้ว'
+      };
+    });
+
+    var s = x.sum, r = KD.count.round;
+    var wb = XLSX.utils.book_new();
+    var ws1 = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Location': '(ไม่มีข้อมูล)' }]);
+    var cols1 = [12, 10, 16, 14, 28, 18, 14, 12, 8];
+    for (var p = 1; p <= maxPass; p++) { cols1.push(14, 18); }
+    cols1.push(14, 16, 16);
+    ws1['!cols'] = cols1.map(function (w) { return { wch: w }; });
+    XLSX.utils.book_append_sheet(wb, ws1, 'ผลนับสต๊อก');
+
+    var ws2 = XLSX.utils.json_to_sheet(detailRows.length ? detailRows : [{ 'Location': '(ยังไม่มีรายการสแกน)' }]);
+    ws2['!cols'] = [12, 10, 14, 14, 10, 8, 16, 16, 28, 10].map(function (w) { return { wch: w }; });
+    XLSX.utils.book_append_sheet(wb, ws2, 'รายการสแกนทั้งหมด');
+
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+      ['ยอด Kingdee ณ', kdSnapText()],
+      ['รอบนับ', r ? (r.name || '') + ' เริ่ม ' + r.start : '(ไม่ได้ตั้ง)'],
+      ['เทียบระดับ', KD.mode === 'lot' ? 'รหัส + Lot' : 'รหัส'],
+      ['จำนวนครั้งที่นับสูงสุด', maxPass],
+      ['ช่องที่ Kingdee มีของ', s.kBins], ['นับแล้ว', s.counted], ['ตรง', s.match], ['ไม่ตรง', s.diff],
+      ['หาไม่เจอ', s.missing], ['เกิน', s.extra], ['ยังไม่นับ', s.todo],
+      ['ยังต้องนับซ้ำ', s.recount], ['นับซ้ำจนตรงแล้ว', s.fixed],
+      ['ส่งออกโดย', S.user || ''], ['เวลา', new Date().toLocaleString('th-TH')]
+    ]), 'สรุป');
+
+    var d = new Date();
+    XLSX.writeFile(wb, 'นับสต๊อก_' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.xlsx');
+    toast('ดาวน์โหลดผลนับสต๊อก ' + rows.length + ' รายการ');
   }, function () { toast('โหลดตัวสร้าง Excel ไม่ได้ (ต้องต่ออินเทอร์เน็ต)', 3000); });
 }
 

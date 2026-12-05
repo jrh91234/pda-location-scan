@@ -22,6 +22,7 @@ const MAX_BATCH = 50;
 const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, deletePhoto: deletePhoto,
   getCountState: getCountState, setCountRound: setCountRound, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  saveCountScans: saveCountScans, getCountScans: getCountScans, deleteCountScan: deleteCountScan, updateCountQty: updateCountQty, updateCountLocation: updateCountLocation,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
   scrapCreate: scrapCreate, scrapList: scrapList, scrapGet: scrapGet, scrapUpdate: scrapUpdate, scrapSetStatus: scrapSetStatus,
   scrapDelete: scrapDelete, scrapTimeline: scrapTimeline, scrapShipMany: scrapShipMany, scrapDepartments: scrapDepartments, scrapAddDepartment: scrapAddDepartment };
@@ -59,6 +60,7 @@ function setupFromMenu() {
   logSheet_();
   scrapSheet_();
   deptSheet_();
+  countScansSheet_();
   const folder = photoFolder_(); // ขอสิทธิ์ Google Drive สำหรับเก็บรูป
   SpreadsheetApp.getUi().alert('พร้อมใช้งาน: ชีต "' + SHEET_NAME + '", "' + PHOTO_SHEET + '" และโฟลเดอร์รูป "' + folder.getName() + '"');
 }
@@ -906,6 +908,239 @@ function markBinCounted(loc, done, by, pass) {
   const sh = markSheet_();
   sh.getRange(sh.getLastRow() + 1, 1, 1, MARK_HEADERS.length).setValues([[fmt_(new Date()), loc, done ? 1 : 0, clean_(by, 60), Number(pass) === 2 ? 2 : 1]]);
   return getCountState();
+}
+
+// ======================= ชีทนับสต๊อกแยกต่างหาก (CountScans) =======================
+// เก็บรายการสแกนนับสต๊อกแยกจากชีต Scans หลัก เพื่อไม่ให้กระทบหรือทับยอดเก่าในระบบ
+const COUNT_SCANS_SHEET = 'CountScans';
+const COUNT_SCANS_HEADERS = [
+  'scan_id', 'round_start', 'round_name', 'count_pass', 'scanned_at', 'saved_at', 'location', 'qr_raw',
+  'part_code', 'lot_no', 'qty', 'unit', 'pkg_ref', 'scanned_by', 'device',
+  'status', 'deleted_by', 'deleted_at', 'delete_reason',
+  'qty_original', 'edited_by', 'edited_at', 'edit_note', 'note'
+];
+const COUNT_TEXT_COLS = ['scan_id', 'round_start', 'round_name', 'location', 'qr_raw', 'part_code', 'lot_no', 'pkg_ref', 'scanned_by', 'device'];
+
+function countScansSheet_() {
+  const ss = book_();
+  let sh = ss.getSheetByName(COUNT_SCANS_SHEET);
+  if (!sh) sh = ss.insertSheet(COUNT_SCANS_SHEET);
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, COUNT_SCANS_HEADERS.length).setValues([COUNT_SCANS_HEADERS]);
+    sh.setFrozenRows(1);
+    COUNT_TEXT_COLS.forEach(function (name) {
+      const col = COUNT_SCANS_HEADERS.indexOf(name) + 1;
+      if (col > 0) sh.getRange(1, col, sh.getMaxRows(), 1).setNumberFormat('@');
+    });
+  }
+  return sh;
+}
+
+function readCountScans_(sh) {
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  const vals = sh.getRange(2, 1, last - 1, COUNT_SCANS_HEADERS.length).getValues();
+  return vals.map(function (row, idx) {
+    const o = { _row: idx + 2 };
+    COUNT_SCANS_HEADERS.forEach(function (h, i) { o[h] = row[i]; });
+    return o;
+  });
+}
+
+function toCountClient_(o) {
+  return {
+    scan_id: String(o.scan_id || ''),
+    round_start: String(o.round_start || ''),
+    round_name: String(o.round_name || ''),
+    count_pass: Math.max(1, Number(o.count_pass) || 1),
+    scanned_at: fmt_(o.scanned_at),
+    saved_at: fmt_(o.saved_at),
+    location: String(o.location || ''),
+    qr_raw: String(o.qr_raw || ''),
+    part_code: String(o.part_code || ''),
+    lot_no: String(o.lot_no || ''),
+    qty: o.qty === '' || o.qty == null ? '' : Number(o.qty),
+    unit: String(o.unit || ''),
+    pkg_ref: String(o.pkg_ref || ''),
+    scanned_by: String(o.scanned_by || ''),
+    device: String(o.device || ''),
+    status: String(o.status || 'active'),
+    deleted_by: String(o.deleted_by || ''),
+    deleted_at: fmt_(o.deleted_at),
+    delete_reason: String(o.delete_reason || ''),
+    qty_original: o.qty_original === '' || o.qty_original == null ? '' : Number(o.qty_original),
+    edited_by: String(o.edited_by || ''),
+    edited_at: fmt_(o.edited_at),
+    edit_note: String(o.edit_note || ''),
+    note: String(o.note || '')
+  };
+}
+
+/** บันทึกการสแกนนับสต๊อกลงชีต CountScans แยกตาม round_start และ count_pass (ไม่ยุ่งกับชีต Scans หลัก) */
+function saveCountScans(items, roundStart, roundName) {
+  if (!Array.isArray(items) || !items.length) return [];
+  if (items.length > MAX_BATCH) throw new Error('ส่งได้ครั้งละไม่เกิน ' + MAX_BATCH + ' รายการ');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = countScansSheet_();
+    const rows = readCountScans_(sh);
+    const round = countRound_();
+    const rs = clean_(roundStart != null ? roundStart : ((round && round.start) || ''), 30);
+    const rName = clean_(roundName != null ? roundName : ((round && round.name) || ''), 60);
+    const byId = {}, activeByQr = {};
+    rows.forEach(function (r) {
+      byId[String(r.scan_id)] = r;
+      if (String(r.status || '') !== 'deleted' && String(r.round_start || '') === rs) {
+        const p = Math.max(1, Number(r.count_pass) || 1);
+        activeByQr[String(r.qr_raw) + '|' + p] = r;
+      }
+    });
+    const allowDup = allowDuplicate_();
+    const now = new Date();
+    const results = [], toAppend = [];
+
+    items.forEach(function (it) {
+      const id = clean_(it.scan_id, 64);
+      const loc = clean_(it.location, 40).toUpperCase();
+      const chk = checkQr_(clean_(it.qr_raw, 500));
+      const qr = chk.text;
+      if (!id || !qr || !loc) { results.push({ scan_id: id, result: 'invalid', error: 'ข้อมูลไม่ครบ (QR / Location)' }); return; }
+      if (chk.error) { results.push({ scan_id: id, result: 'invalid', error: chk.error }); return; }
+      if (chk.fixed && chk.parsed) Object.assign(it, chk.parsed);
+      if (byId[id]) { results.push({ scan_id: id, result: 'exists' }); return; }
+      const itemRs = clean_(it.round_start != null ? it.round_start : rs, 30);
+      const itemRn = clean_(it.round_name != null ? it.round_name : rName, 60);
+      const pass = Math.max(1, Number(it.count_pass) || 1);
+      const dup = itemRs === rs ? activeByQr[qr + '|' + pass] : null;
+      if (dup && !allowDup) {
+        results.push({ scan_id: id, result: 'duplicate', existing: toCountClient_(dup) });
+        return;
+      }
+      const scannedAt = it.scanned_at ? new Date(it.scanned_at) : now;
+      const qty = it.qty === '' || it.qty == null || isNaN(Number(it.qty)) ? '' : Number(it.qty);
+      const rec = {
+        scan_id: id, round_start: itemRs, round_name: itemRn, count_pass: pass,
+        scanned_at: isNaN(scannedAt.getTime()) ? now : scannedAt, saved_at: now,
+        location: loc, qr_raw: qr, part_code: clean_(it.part_code, 80), lot_no: clean_(it.lot_no, 80),
+        qty: qty, unit: clean_(it.unit, 10), pkg_ref: clean_(it.pkg_ref, 80),
+        scanned_by: clean_(it.scanned_by, 60), device: clean_(it.device, 60),
+        status: 'active', deleted_by: '', deleted_at: '', delete_reason: '',
+        qty_original: '', edited_by: '', edited_at: '', edit_note: '', note: clean_(it.note, 200)
+      };
+      toAppend.push(COUNT_SCANS_HEADERS.map(function (h) { return rec[h]; }));
+      byId[id] = rec;
+      if (itemRs === rs) activeByQr[qr + '|' + pass] = rec;
+      results.push({ scan_id: id, result: 'saved', record: toCountClient_(rec) });
+    });
+
+    if (toAppend.length) {
+      sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, COUNT_SCANS_HEADERS.length).setValues(toAppend);
+    }
+    return results;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** ดึงรายการนับสต๊อกจากชีต CountScans สำหรับรอบนับที่ระบุ (ไม่ยุ่งกับชีต Scans หลัก) */
+function getCountScans(roundStart) {
+  const round = countRound_();
+  const rs = clean_(roundStart !== undefined ? roundStart : ((round && round.start) || ''), 30);
+  const sh = book_().getSheetByName(COUNT_SCANS_SHEET);
+  if (!sh || sh.getLastRow() < 2) return { items: [], roundStart: rs, sig: '0' };
+  const rows = readCountScans_(sh);
+  const items = [];
+  let maxAt = '';
+  rows.forEach(function (r) {
+    if (String(r.status || '') === 'deleted') return;
+    if (String(r.round_start || '') !== rs) return;
+    const at = fmt_(r.scanned_at);
+    const ed = fmt_(r.edited_at || r.saved_at);
+    if (ed > maxAt) maxAt = ed;
+    items.push([
+      String(r.location || ''),
+      String(r.part_code || r.qr_raw || ''),
+      String(r.lot_no || ''),
+      at ? at.slice(0, 16) : '',
+      r.qty === '' || r.qty == null ? '' : Number(r.qty),
+      String(r.unit || ''),
+      String(r.scanned_by || ''),
+      ed ? ed.slice(0, 16) : '',
+      String(r.scan_id || ''),
+      String(r.qr_raw || ''),
+      Math.max(1, Number(r.count_pass) || 1)
+    ]);
+  });
+  return { items: items, roundStart: rs, sig: items.length + ':' + maxAt };
+}
+
+function deleteCountScan(scanId, by, reason) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = countScansSheet_();
+    const rows = readCountScans_(sh);
+    const hit = rows.find(function (r) { return String(r.scan_id) === String(scanId); });
+    if (!hit) throw new Error('ไม่พบรายการนับนี้');
+    const now = new Date();
+    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('status') + 1).setValue('deleted');
+    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('deleted_by') + 1).setValue(clean_(by, 60));
+    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('deleted_at') + 1).setValue(now);
+    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('delete_reason') + 1).setValue(clean_(reason, 200));
+    hit.status = 'deleted'; hit.deleted_by = clean_(by, 60); hit.deleted_at = now; hit.delete_reason = clean_(reason, 200);
+    return toCountClient_(hit);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateCountQty(scanId, newQty, by, note) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const q = Number(newQty);
+    if (newQty === '' || newQty == null || isNaN(q) || q < 0) throw new Error('จำนวนไม่ถูกต้อง');
+    const sh = countScansSheet_();
+    const rows = readCountScans_(sh);
+    const hit = rows.find(function (r) { return String(r.scan_id) === String(scanId); });
+    if (!hit) throw new Error('ไม่พบรายการนับนี้');
+    const now = new Date();
+    if (hit.qty_original === '' || hit.qty_original == null) {
+      sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('qty_original') + 1).setValue(hit.qty);
+      hit.qty_original = hit.qty;
+    }
+    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('qty') + 1).setValue(q);
+    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('edited_by') + 1).setValue(clean_(by, 60));
+    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('edited_at') + 1).setValue(now);
+    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('edit_note') + 1).setValue(clean_(note, 200));
+    hit.qty = q; hit.edited_by = clean_(by, 60); hit.edited_at = now; hit.edit_note = clean_(note, 200);
+    return toCountClient_(hit);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateCountLocation(scanId, newLoc, by, note) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const loc = clean_(newLoc, 40).toUpperCase();
+    if (!loc) throw new Error('Location ไม่ถูกต้อง');
+    const sh = countScansSheet_();
+    const rows = readCountScans_(sh);
+    const hit = rows.find(function (r) { return String(r.scan_id) === String(scanId); });
+    if (!hit) throw new Error('ไม่พบรายการนับนี้');
+    const now = new Date();
+    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('location') + 1).setValue(loc);
+    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('edited_by') + 1).setValue(clean_(by, 60));
+    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('edited_at') + 1).setValue(now);
+    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('edit_note') + 1).setValue(clean_(note, 200));
+    hit.location = loc; hit.edited_by = clean_(by, 60); hit.edited_at = now; hit.edit_note = clean_(note, 200);
+    return toCountClient_(hit);
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 

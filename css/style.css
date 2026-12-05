@@ -729,3 +729,8 @@ main.view-kd > .map-top, .map-top.tall { position: static; }
 /* หน้านับสต๊อก */
 .stock-how { margin: 6px 0; line-height: 1.5; }
 .btn.back-stock { width: 100%; margin: 6px 0; }
+.stock-mode-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; margin-bottom: 10px; border-radius: 12px; background: var(--blue-soft); border: 1.5px solid var(--blue); font-size: 13px; }
+.stock-mode-bar code { font-size: 12px; background: rgba(255,255,255,.7); padding: 1px 4px; border-radius: 4px; }
+.tag.pass-tag { background: var(--blue-soft); color: var(--blue); margin-right: 4px; }
+
+
