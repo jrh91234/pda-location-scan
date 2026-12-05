@@ -776,3 +776,6 @@ main.view-kd > .map-top, .map-top.tall { position: static; }
 .qcalc { margin: 10px 0 4px; padding: 8px; border: 1px dashed var(--line); border-radius: 10px; }
 .qcalc-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .qcalc-row input { flex: 1; min-width: 0; width: 100%; font-size: 17px; padding: 10px 6px; text-align: center; border: 1px solid var(--line); border-radius: 8px; font-family: inherit; }
+
+.stk-pubbox { margin-top: 8px; }
+.stk-pubbox .kdf-bar { margin: 6px 0; }

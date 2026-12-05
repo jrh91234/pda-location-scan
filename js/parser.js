@@ -32,6 +32,7 @@ function checkScan(raw) {
 
 function asLocation(text) {
   var t = normalizeScan(text).toUpperCase();
+  if (/^PUB-[A-Z0-9][A-Z0-9_-]{0,30}$/.test(t)) return t; // Public area: ป้ายเลขงาน (PUB-<เลขงาน>) ใช้เป็นช่องเสมือน
   return LOCATION_SET[t] ? t : null;
 }
 
