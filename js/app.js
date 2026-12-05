@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-0647'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-0700'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -207,7 +207,7 @@ function renderScan() {
   $('main').innerHTML =
     (stMode
       ? '<div class="stock-mode-bar"><span>📋 <b>โหมดนับสต๊อก</b> · <b id="stockPassBadge">' + esc(kdPassText(kdCurrentPass(S.location))) + '</b> — <code>CountScans</code></span>' +
-          '<button type="button" class="btn small" id="exitStockMode">ออกจากโหมดนับ</button></div>'
+          '<button type="button" class="btn small" id="exitStockMode">← กลับผัง</button></div>'
       : '<div class="seg io-seg"><button type="button" data-io="in" class="' + (S.outMode ? '' : 'active') + '">📥 เก็บเข้า Location</button>' +
           '<button type="button" data-io="out" class="' + (S.outMode ? 'active out' : '') + '">📤 เอาออก</button></div>') +
     (S.outMode ? '<section class="out-card"><b>📤 โหมดเอาออก</b><div class="small">สแกน QR กล่องที่จะเอาออกจาก Location (เบิกไปผลิต / ย้ายไปคลังอื่น ฯลฯ) · ไม่ต้องเลือก Location</div></section>'
@@ -224,7 +224,7 @@ function renderScan() {
     '<section><div class="sec-title"><span>' + (stMode ? 'รายการนับสต๊อกล่าสุด (เครื่องนี้)' : 'รายการล่าสุด (เครื่องนี้)') + '</span><span id="count" class="muted"></span></div>' +
     '<div id="recent"></div></section>';
 
-  if ($('exitStockMode')) $('exitStockMode').onclick = function () { setBackTo(''); setDraft(null); renderScan(); };
+  if ($('exitStockMode')) $('exitStockMode').onclick = function () { var loc = S.location; setBackTo(''); setDraft(null); S.view = 'stock'; render(); if (loc) setTimeout(function () { mapGotoCell(loc); }, 300); };
   var inp = $('scanInput');
   inp.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' || e.key === 'Tab' || e.keyCode === 13) {
@@ -2478,7 +2478,7 @@ function renderMap() {
     toast(MAP.live ? 'เปิดอัปเดตอัตโนมัติ (ทุก 30 วินาที)' : 'ปิดอัปเดตอัตโนมัติ');
   };
   if ($('mapTrail')) $('mapTrail').onclick = function () { MAP.trail = !MAP.trail; store('pda_map_trail', MAP.trail ? '1' : '0'); renderMap(); };
-  if (STV) { renderKdSnap(); renderKdRound(); kdCheck(); loadCount(); loadCountScans(); } else if (KDV) { bindKdTop(); kdCheck(); loadCount(); }
+  if (STV) { renderKdSnap(); renderKdRound(); bindKdFind(); kdCheck(); loadCount(); loadCountScans(); } else if (KDV) { bindKdTop(); kdCheck(); loadCount(); }
   bindMapSearch();
   if ($('mapScanCam')) $('mapScanCam').onclick = function () { openCameraScanner(mapScanCheck); };
   bindMapScanOut();
@@ -4066,7 +4066,11 @@ function kdTopHtml() {
 function stockTopHtml() {
   return '<div id="kdSnap" class="small muted kd-snap"></div><div id="kdStale"></div>' +
     '<div id="kdRound" class="kd-round"></div>' +
-    '<div class="small muted stock-how">ขั้นตอน: <b>1</b> แตะช่อง → กด "📍 ไปนับช่องนี้" แล้วสแกน (บันทึกลงชีท <code>CountScans</code> แยกต่างหาก ไม่กระทบยอดเก่า) → <b>2</b> กด "✔ นับรอบแรกเสร็จ" → <b>3</b> ช่องที่ไม่ตรงไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' +
+    '<div class="small muted stock-how">ขั้นตอน: <b>1</b> แตะช่อง (หรือสแกน QR ช่อง / สแกน-พิมพ์ชื่อพาร์ทในช่องค้นหา) แล้วสแกนของได้เลย (บันทึกลงชีท <code>CountScans</code> แยกต่างหาก ไม่กระทบยอดเก่า) → <b>2</b> กด "✔ สแกนครบ นับช่องนี้เสร็จ" → <b>3</b> ช่องที่ไม่ตรงไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' +
+    '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="kdfQ" class="field" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="สแกน / พิมพ์ รหัส · Lot · ชื่อพาร์ท · Spec · ช่อง" value="' + esc(KDF.q) + '">' +
+      '<div id="kdfSug" class="ac-list hidden" role="listbox"></div></div>' +
+      '<button class="btn primary" id="kdfCam" title="เปิดกล้องสแกนป้าย">📸 สแกน</button></div>' +
+    '<div id="kdFind"></div>' +
     '<div class="map-legend small">' + ['todo', 'match', 'diff', 'missing', 'extra'].map(function (k) {
       return '<span title="' + esc(KD_ST[k][2]) + '"><i class="lg kd-' + k + '"></i>' + KD_ST[k][1] + '</span>';
     }).join('') + '<span title="' + esc(KD_STAGE.recount[2]) + '"><i class="lg kd-recount-lg"></i>ต้องนับซ้ำ</span>' +
@@ -4636,8 +4640,18 @@ function kdTableHtml(b, compact) {
       '</tr>';
     }).join('') + '</tbody></table>';
 }
+// หน้านับสต๊อก: แตะช่อง / สแกน QR ช่อง / เลือกจากผลค้นหา → เข้าโหมดสแกนนับช่องนั้นทันที (ไม่ผ่านหน้าต่างกลางทาง)
+function startCountCell(code) {
+  closeModal();
+  S.location = code; store('pda_loc', code); setBackTo('stock'); setDraft(null); S.view = 'scan'; render();
+  toast('นับช่อง ' + code + ' — สแกนของได้เลย');
+}
 function openKdCell(code) {
-  var x = kdCompute(), b = x.bins[code], st = b ? b.st : null, STV = S.view === 'stock';
+  if (S.view === 'stock') { startCountCell(code); return; }
+  openKdCellModal(code);
+}
+function openKdCellModal(code) {
+  var x = kdCompute(), b = x.bins[code], st = b ? b.st : null, STV = S.view === 'stock' || isStockScan();
   openModal('<h3>' + (STV ? 'นับสต๊อก' : 'เทียบ Kingdee') + ' <span class="loc-pill">' + esc(code) + '</span></h3>' +
     '<p class="small">' + (st ? KD_ST[st][0] + ' <b>' + KD_ST[st][1] + '</b> — ' + KD_ST[st][2] : 'ไม่มีข้อมูล') +
       (b && b.stage ? '<br>' + KD_STAGE[b.stage][0] + ' <b>' + kdLabel(b) + '</b> — ' + KD_STAGE[b.stage][2] + (b.stage === 'recount' && b.rc ? ' · นับซ้ำไปแล้ว ' + b.rc + ' ครั้งยังไม่ตรง ต้องนับซ้ำอีกจนกว่าจะตรง' : '') : '') +
@@ -4660,7 +4674,9 @@ function openKdCell(code) {
   function mark(btn, done, pass) {
     btn.disabled = true;
     api('markBinCounted', code, done, S.user, pass).then(function (d) {
+      var fromScan = isStockScan();
       setKdCount(d); closeModal(); kdRefreshViews();
+      if (fromScan && done) { setBackTo(''); setDraft(null); S.view = 'stock'; render(); setTimeout(function () { mapGotoCell(code); }, 300); }
       var nb = kdCompute().bins[code];
       toast(!done ? (pass === 2 ? 'ยกเลิกนับซ้ำ ' : 'ยกเลิกนับรอบแรก ') + code
         : pass === 2 ? (nb && nb.stage === 'fixed' ? '🟢 ' + code + ' นับซ้ำแล้วตรง Kingdee' : '🔁 ' + code + ' ยังไม่ตรง — ต้องนับซ้ำอีกครั้ง')
@@ -4694,9 +4710,9 @@ function renderKdLoc() {
   if (!KD.checkedAt && !KD.loading) kdCheck();
   if (S.backTo === 'stock' && !$('kdBackStock')) {
     var bk = document.createElement('button'); bk.className = 'btn primary back-stock'; bk.id = 'kdBackStock'; bk.type = 'button';
-    bk.textContent = '📋 สแกนครบแล้ว → กลับหน้านับสต๊อก (' + S.location + ')';
+    bk.textContent = '✔ สแกนครบ นับช่องนี้เสร็จ (' + S.location + ')';
     el.parentNode.insertBefore(bk, el);
-    bk.onclick = function () { var loc = S.location; setBackTo(''); S.view = 'stock'; render(); setTimeout(function () { mapGotoCell(loc); setTimeout(function () { openKdCell(loc); }, 350); }, 300); };
+    bk.onclick = function () { openKdCellModal(S.location); };
   }
   if (!KD.rows.length) { el.innerHTML = ''; return; }
   if (Date.now() - KDM.loadedAt > 15 * 60000 && !KDM.loading) loadKdMoves(); // รู้ว่ายอด Kingdee ค้างหรือไม่
@@ -5133,7 +5149,7 @@ function kdfRun(raw, jump) {
   KDF.list = Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return (a.kind === 'lot' ? 0 : 1) - (b.kind === 'lot' ? 0 : 1) || (a.loc < b.loc ? -1 : 1); });
   // แอปสแกนไว้ที่ไหน (ของชิ้นเดียวกัน) — เทียบกับที่ Kingdee บอก
   var app = {};
-  mapAllItems().forEach(function (it) {
+  (S.view === 'stock' ? stockAllItems() : mapAllItems()).forEach(function (it) {
     if (isTestUser(it.by)) return;
     if (partOk(it.part) && (!lot || String(it.lot).toUpperCase() === lot.toUpperCase())) app[it.loc] = 1;
   });
