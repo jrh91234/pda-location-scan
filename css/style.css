@@ -807,3 +807,7 @@ body.stk-help-on .stk-help{display:block}
 .stk-rd-bar i { display: block; height: 100%; }
 .stk-rd-bar i.kd-rd1 { background: #2563eb; } .stk-rd-bar i.kd-rd2 { background: #f08a1c; } .stk-rd-bar i.kd-rd3 { background: #d63b3b; } .stk-rd-bar i.kd-rd4 { background: #8a4fd6; }
 .stk-rd-pct { flex: 0 0 auto; min-width: 104px; font-size: 13px; text-align: right; }
+/* ป๊อบอัพขยายชั้น: ตรึงตัวอักษรระดับ (A, B …) ไว้ซ้าย และเลขช่องไว้บน ขณะเลื่อน */
+.rack-zoom-body .rack-grid th.lv { position: sticky; left: 0; z-index: 3; background: var(--card); box-shadow: 4px 0 6px -4px rgba(0,0,0,.25); }
+.rack-zoom-body .rack-grid thead th { position: sticky; top: 0; z-index: 2; background: var(--card); }
+.rack-zoom-body .rack-grid thead th:first-child { left: 0; z-index: 4; }
