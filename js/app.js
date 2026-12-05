@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-0717'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-0729'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -438,6 +438,7 @@ function camContinuous(raw) {
   if (chk.error) { beep(false); return { cls: 'err', html: '❌ ' + esc(chk.error) }; }
   if (!S.user) { beep(false); return { cls: 'err', html: '❌ ยังไม่ได้ใส่ชื่อผู้สแกน — ปิดกล้องแล้วใส่ชื่อก่อน' }; }
   if (!S.location) { beep(false); return { cls: 'err', html: '❌ ยังไม่ได้เลือก Location — <b>สแกน QR ของ Location ก่อน</b>' }; }
+  if (isStockScan() && kdSameCounter(S.location)) { beep(false); return { cls: 'err', html: kdSameMsg(S.location) }; }
   var p = parseQr(text);
   var d = { qr_raw: p.qr_raw, part_code: p.part_code, lot_no: p.lot_no, qty: p.qty, unit: p.unit, pkg_ref: p.pkg_ref,
             scanned_at: new Date().toISOString(), dupChecked: false, dup: null };
@@ -625,6 +626,7 @@ function saveDraft() {
   if (!S.user) { beep(false); setMsg('err', 'กรุณาใส่ชื่อผู้สแกนก่อน'); openUserModal(); return; }
   if (!S.location) { beep(false); openLocationPicker(); return; }
   var stMode = isStockScan();
+  if (stMode && kdSameCounter(S.location)) { beep(false); setMsg('err', kdSameMsg(S.location)); return; }
   var dup = draftDup(d);
   if (dup) { beep(false); setMsg('err', dupMsg(dup)); return; }
   if (!stMode && !d.pkgChoice && draftSamePkg(d).length) { beep(false); setMsg('err', pkgDupMsg(draftSamePkg(d))); renderDraft(); return; }
@@ -3940,6 +3942,16 @@ function kdCurrentPass(loc) {
   var m2 = marks2[loc];
   return 2 + (Array.isArray(m2) ? m2.length : 0);
 }
+// กติกา: ครั้งที่ 2 ขึ้นไป ต้องเป็นคนละคนกับคนที่นับครั้งก่อนหน้า (ห้ามนับ / ห้ามกดนับเสร็จ)
+function kdSameCounter(loc) {
+  if (!loc || !S.user || kdCurrentPass(loc) < 2) return null;
+  var x = kdCompute(), b = x.bins[loc], lb = b && kdLastBy(b);
+  return lb && String(lb[1]).trim().toLowerCase() === String(S.user).trim().toLowerCase() ? lb : null;
+}
+function kdSameMsg(loc) {
+  var pass = kdCurrentPass(loc);
+  return '⛔ ' + esc(loc) + ' ครั้งที่ ' + (pass - 1) + ' คุณ (' + esc(S.user) + ') เป็นคนนับ — ครั้งที่ ' + pass + ' ต้องเป็น<b>คนละคน</b> ให้คนอื่นมานับ';
+}
 function kdPassText(pass) {
   pass = Math.max(1, Number(pass) || 1);
   return pass === 1 ? 'ครั้งที่ 1 (รอบแรก)' : 'ครั้งที่ ' + pass + ' (นับซ้ำรอบ ' + (pass - 1) + ')';
@@ -4655,6 +4667,7 @@ function kdTableHtml(b, compact) {
 // หน้านับสต๊อก: แตะช่อง / สแกน QR ช่อง / เลือกจากผลค้นหา → เข้าโหมดสแกนนับช่องนั้นทันที (ไม่ผ่านหน้าต่างกลางทาง)
 function startCountCell(code) {
   closeModal();
+  if (kdSameCounter(code)) { beep(false); toast(kdSameMsg(code).replace(/<[^>]+>/g, ''), 4500); return; }
   S.location = code; store('pda_loc', code); setBackTo('stock'); setDraft(null); S.view = 'scan'; render();
   toast('นับช่อง ' + code + ' — สแกนของได้เลย');
 }
@@ -4682,7 +4695,7 @@ function openKdCellModal(code) {
       (!STV || (b && b.marked2) ? '' : '<button class="btn ' + (b && b.marked ? '' : 'primary') + '" id="kdMark">' + (b && b.marked ? 'ยกเลิก "นับรอบแรก"' : '✔ นับรอบแรกเสร็จ') + '</button>') +
       '<button class="btn" id="cellUse">' + (STV && b && b.stage === 'recount' ? '🔁 ไปนับซ้ำ (' + esc(kdPassText(kdCurrentPass(code))) + ')' : '📍 ไปนับช่องนี้') + '</button><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
-  $('cellUse').onclick = function () { S.location = code; store('pda_loc', code); setBackTo(STV ? 'stock' : ''); closeModal(); S.view = 'scan'; render(); toast('ตั้ง Location เป็น ' + code); };
+  $('cellUse').onclick = function () { if (kdSameCounter(code)) { beep(false); toast(kdSameMsg(code).replace(/<[^>]+>/g, ''), 4500); return; } S.location = code; store('pda_loc', code); setBackTo(STV ? 'stock' : ''); closeModal(); S.view = 'scan'; render(); toast('ตั้ง Location เป็น ' + code); };
   function mark(btn, done, pass) {
     btn.disabled = true;
     api('markBinCounted', code, done, S.user, pass).then(function (d) {
@@ -4702,12 +4715,12 @@ function openKdCellModal(code) {
   if ($('kdMark2')) $('kdMark2').onclick = function () {
     if (!S.user) { openUserModal(); return; }
     var btn = this, done = true, lastBy = kdLastBy(b);
-    // กติกา: คนนับซ้ำควรเป็นคนละคนกับคนที่นับครั้งก่อน
-    if (lastBy && String(lastBy[1]).trim().toLowerCase() === String(S.user).trim().toLowerCase()) {
-      var sh = $('modal').querySelector('.sheet'), w = document.createElement('div');
-      w.className = 'msg err'; w.id = 'kdSame';
-      w.innerHTML = 'คุณ (' + esc(S.user) + ') เป็นคนนับครั้งก่อนของช่องนี้ — ควรให้<b>คนอื่น</b>นับซ้ำ<div class="actions"><button class="btn warn" id="kdSameOk">บันทึกเองอยู่ดี</button></div>';
-      if (!$('kdSame')) { sh.insertBefore(w, sh.querySelector('.actions')); $('kdSameOk').onclick = function () { this.disabled = true; mark(btn, true, 2); }; }
+    // กติกา: คนนับซ้ำต้องเป็นคนละคนกับคนที่นับครั้งก่อน (บล็อกเลย ไม่มีปุ่มยืนยันข้าม)
+    if (kdSameCounter(code)) {
+      beep(false);
+      var sh = $('modal').querySelector('.sheet'), w = $('kdSame') || document.createElement('div');
+      w.className = 'msg err'; w.id = 'kdSame'; w.innerHTML = kdSameMsg(code).replace(/^⛔ [^ ]+ /, '⛔ ');
+      if (!w.parentNode) sh.insertBefore(w, sh.querySelector('.actions'));
       return;
     }
     mark(btn, done, 2);
