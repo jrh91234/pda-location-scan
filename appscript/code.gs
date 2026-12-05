@@ -672,9 +672,10 @@ function uploadPhoto(p) {
     if (existing) return { photo_id: id, scan_id: String(existing.scan_id), result: 'exists' };
 
     const scan = readAll_(sheet_()).filter(function (r) { return String(r.scan_id) === scanId; })[0];
-    const pallet = scan ? null : scrapFind_(scanId); // รูปของพาเลท Scrap ใช้ระบบรูปเดียวกัน (scan_id = เลขพาเลท)
-    const loc = scan ? String(scan.location) : pallet ? 'SCRAP' : '';
-    const part = scan ? String(scan.part_code) : pallet ? scanId : '';
+    const cscan = scan ? null : readCountScans_(countScansSheet_()).filter(function (r) { return String(r.scan_id) === scanId; })[0];
+    const pallet = (scan || cscan) ? null : scrapFind_(scanId); // รูปของพาเลท Scrap ใช้ระบบรูปเดียวกัน (scan_id = เลขพาเลท)
+    const loc = scan ? String(scan.location) : cscan ? String(cscan.location) : pallet ? 'SCRAP' : '';
+    const part = scan ? String(scan.part_code) : cscan ? String(cscan.part_code) : pallet ? scanId : '';
     const now = new Date();
     const name = [loc || 'NOLOC', (part || 'item').replace(/[\/:*?"<>|]/g, '_').slice(0, 40),
                   Utilities.formatDate(now, TZ, 'yyyyMMdd-HHmmss'), id.slice(0, 6)].join('_') + (mime === 'image/png' ? '.png' : '.jpg');

@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-0951'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-0954'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -341,7 +341,7 @@ function renderSync() {
   var el = $('sync'); if (!el) return;
   var stMode = isStockScan(), list = activeRecent(), syncing = stMode ? S.countSyncing : S.syncing;
   var pending = list.filter(function (r) { return r.status === 'pending'; }).length;
-  var pPhotos = stMode ? 0 : S.photoQueue.length;
+  var pPhotos = S.photoQueue.length;
   var parts = [];
   if (pending) parts.push((syncing ? '⏳ กำลังส่ง ' : '⏸ รอส่ง ') + pending + ' รายการ');
   if (pPhotos) parts.push((S.photoSyncing ? '📤 กำลังอัปโหลดรูปเบื้องหลัง ' : '🖼 รูปรออัปโหลด ') + pPhotos + ' รูป');
@@ -350,7 +350,7 @@ function renderSync() {
         (pPhotos && !pending ? '<br><span class="muted small">สแกนต่อได้เลย รูปจะส่งเองเมื่อมีสัญญาณ</span>' : '') + '</span>' +
       '<button class="btn small" id="btnSync"' + (syncing ? ' disabled' : '') + '>ส่งตอนนี้</button></div>'
     : '';
-  if ($('btnSync')) $('btnSync').onclick = function () { if (stMode) flushCount(true); else { flush(true); flushPhotos(true); } };
+  if ($('btnSync')) $('btnSync').onclick = function () { if (stMode) { flushCount(true); flushPhotos(true); } else { flush(true); flushPhotos(true); } };
   refreshHeader();
 }
 
@@ -393,11 +393,11 @@ function renderRecent() {
         '<div class="row-sub muted small">' +
           '<span>🕘 ' + hhmm(r.scanned_at) + '</span>' +
           (stMode && r.scanned_by ? '<span>👤 ' + esc(r.scanned_by) + '</span>' : '') +
-          (stMode ? '' : photoChip(r.scan_id, null)) +
+          photoChip(r.scan_id, null) +
         '</div>' + extra +
       '</div>' +
       '<div class="row-actions">' +
-        (!stMode && (r.status === 'pending' || r.status === 'saved') ? '<button class="btn small" data-cam="' + esc(r.scan_id) + '" aria-label="ถ่ายรูป">📷</button>' : '') +
+        ((r.status === 'pending' || r.status === 'saved') ? '<button class="btn small" data-cam="' + esc(r.scan_id) + '" aria-label="ถ่ายรูป">📷</button>' : '') +
         (canDelete ? '<button class="btn small danger" data-del="' + esc(r.scan_id) + '">' + delLabel + '</button>' : '') +
       '</div>' +
     '</div>';
@@ -813,7 +813,7 @@ function flushCount(manual) {
   });
 }
 
-function findRecent(id) { return activeRecent().filter(function (r) { return r.scan_id === id; })[0]; }
+function findRecent(id) { return activeRecent().concat(isStockScan() ? [] : S.countRecent).filter(function (r) { return r.scan_id === id; })[0]; }
 
 // ---------- แก้ยอด ----------
 // ก่อนบันทึก (draft / รอส่ง) แก้ในเครื่องได้เลย · หลังบันทึก ส่งไปเซิร์ฟเวอร์พร้อมเหตุผล (เก็บยอดเดิมไว้ตรวจสอบ)
@@ -3682,7 +3682,7 @@ function addPhoto(scanId, file, row) {
       S.photoQueue.push({ photo_id: id, scan_id: scanId });
       storeJson('pda_photo_queue', S.photoQueue);
       var r = findRecent(scanId);
-      if (r) { r.photos = (r.photos || []).concat(id); saveRecent(); }
+      if (r) { r.photos = (r.photos || []).concat(id); if (S.countRecent.indexOf(r) >= 0) saveCountRecent(); else saveRecent(); }
       if (row) row.photos = (row.photos || []).concat(id);
       afterPhotoChange(scanId, row);
     });
