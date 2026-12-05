@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-1051'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-1100'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -226,7 +226,7 @@ function renderScan() {
     '<section><div class="sec-title"><span>' + (stMode ? 'รายการนับสต๊อกล่าสุด (เครื่องนี้)' : 'รายการล่าสุด (เครื่องนี้)') + '</span><span id="count" class="muted"></span></div>' +
     '<div id="recent"></div></section>';
 
-  if ($('exitStockMode')) $('exitStockMode').onclick = function () { var loc = S.location; setBackTo(''); setDraft(null); S.view = 'stock'; render(); if (loc) setTimeout(function () { mapGotoCell(loc); }, 300); };
+  if ($('exitStockMode')) $('exitStockMode').onclick = function () { leaveCellGuard(function () { var loc = S.location; setBackTo(''); setDraft(null); S.view = 'stock'; render(); if (loc) setTimeout(function () { mapGotoCell(loc); }, 300); }); };
   var inp = $('scanInput');
   inp.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' || e.key === 'Tab' || e.keyCode === 13) {
@@ -731,7 +731,30 @@ function replaceSamePkg(old) {
     });
 }
 
+// กันลืมกด "นับเสร็จ": ในโหมดนับสต๊อก ถ้าช่องปัจจุบันมีรายการที่นับในรอบนี้แล้วแต่ยังไม่กดนับเสร็จ → ถามก่อนออกจากช่อง
+function cellUnfinished() {
+  if (!isStockScan() || !S.location) return 0;
+  var loc = S.location, pass = kdCurrentPass(loc), rs = (KD.count && KD.count.round && KD.count.round.start) || '';
+  return S.countRecent.filter(function (r) {
+    return r.location === loc && (r.status === 'pending' || r.status === 'saved') && (r.round_start || '') === rs && (Number(r.count_pass) || 1) === pass;
+  }).length;
+}
+function leaveCellGuard(proceed) {
+  var n = cellUnfinished();
+  if (!n) { proceed(); return; }
+  var loc = S.location, label = isPubLoc(loc) ? 'งาน ' + loc.replace(/^PUB-/, '') : loc;
+  openModal('<h3>⚠ ' + esc(label) + ' นับเสร็จแล้วหรือยัง?</h3>' +
+    '<p>ช่องนี้นับ <b>' + esc(kdPassText(kdCurrentPass(loc))) + '</b> ไปแล้ว <b>' + n + '</b> รายการ แต่ยัง<b>ไม่ได้กด "นับเสร็จ"</b> — ถ้าออกตอนนี้ช่องนี้จะยังไม่ถูกบันทึกว่านับเสร็จ</p>' +
+    '<div class="actions"><button class="btn primary" id="lvDone">✔ นับช่องนี้เสร็จ</button><button class="btn" id="lvGo">ไปต่อ (ยังไม่เสร็จ)</button><button class="btn" id="lvStay">อยู่ช่องนี้ต่อ</button></div>');
+  $('lvStay').onclick = closeModal;
+  $('lvGo').onclick = function () { closeModal(); proceed(); };
+  $('lvDone').onclick = function () { closeModal(); var b = $('kdBackStock'); if (b) b.click(); else openKdCellModal(loc); };
+}
 function setLocation(loc) {
+  if (loc !== S.location && cellUnfinished()) { leaveCellGuard(function () { setLocation2(loc); }); return; }
+  setLocation2(loc);
+}
+function setLocation2(loc) {
   S.location = loc; store('pda_loc', loc);
   renderLoc(); renderDraft(); renderManualLoc();
 }
@@ -1856,7 +1879,7 @@ function openLocationPicker(opts) {
 
   function choose(code) {
     if (opts) { closeModal(); opts.onPick(code); return; }
-    setLocation(code); closeModal(); beep(true); setMsg('ok', '📍 Location: <b>' + esc(code) + '</b>');
+    closeModal(); setLocation(code); beep(true); setMsg('ok', '📍 Location: <b>' + esc(code) + '</b>');
   }
 
   function draw() {
@@ -4838,7 +4861,7 @@ function openKdCellModal(code) {
       })() + '</div>' +
     '<p class="muted small">ยอด Kingdee ณ ' + esc(fmtWhen(kdSnapText())) + ' · ระดับ ' + (KD.mode === 'lot' ? 'รหัส + Lot' : 'รหัส') + '</p>' +
     '<div class="actions">' +
-      (!STV ? '' : b && b.stage === 'recount' ? '<button class="btn primary" id="kdMark2" data-done="1">✔ นับซ้ำเสร็จ' + (b.rc ? ' (ครั้งที่ ' + (b.rc + 1) + ')' : '') + '</button>' : '') +
+      (!STV ? '' : b && b.marked && (b.stage === 'recount' || !b.marked2) ? '<button class="btn primary" id="kdMark2" data-done="1">✔ นับซ้ำเสร็จ (' + esc(kdPassText(kdCurrentPass(code))) + ')</button>' : '') +
       (STV && b && b.marked2 ? '<button class="btn" id="kdMark2u">ยกเลิกนับซ้ำครั้งล่าสุด</button>' : '') +
       (!STV || (b && b.marked2) ? '' : '<button class="btn ' + (b && b.marked ? '' : 'primary') + '" id="kdMark">' + (b && b.marked ? 'ยกเลิก "นับรอบแรก"' : '✔ นับรอบแรกเสร็จ') + '</button>') +
       '<button class="btn" id="cellUse">' + (STV && b && b.stage === 'recount' ? '🔁 ไปนับซ้ำ (' + esc(kdPassText(kdCurrentPass(code))) + ')' : '📍 ไปนับช่องนี้') + '</button><button class="btn" id="mCancel">ปิด</button></div>');
@@ -4884,7 +4907,7 @@ function renderKdLoc() {
   if (S.backTo === 'stock' && !$('kdBackStock')) {
     var bk = document.createElement('button'); bk.className = 'btn primary back-stock'; bk.id = 'kdBackStock'; bk.type = 'button';
     var pubJob = isPubLoc(S.location);
-    bk.textContent = pubJob ? '✔ สแกนครบงานนี้ นับเสร็จ (' + S.location.replace(/^PUB-/, '') + ' · ' + kdPassText(kdCurrentPass(S.location)) + ')' : '✔ สแกนครบ นับช่องนี้เสร็จ (' + S.location + ')';
+    bk.textContent = pubJob ? '✔ สแกนครบงานนี้ นับเสร็จ (' + S.location.replace(/^PUB-/, '') + ' · ' + kdPassText(kdCurrentPass(S.location)) + ')' : '✔ สแกนครบ นับช่องนี้เสร็จ (' + S.location + ' · ' + kdPassText(kdCurrentPass(S.location)) + ')';
     el.parentNode.insertBefore(bk, el);
     bk.onclick = function () {
       if (!isPubLoc(S.location)) { openKdCellModal(S.location); return; }
