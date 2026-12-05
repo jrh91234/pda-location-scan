@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-0931'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-0932'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -859,17 +859,17 @@ function openQtyModal(opts) {
     '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="mOk">บันทึกยอด</button></div>');
   var inp = $('qIn');
   setTimeout(function () { inp.focus(); inp.select(); }, 50);
-  function step(d) { var n = parseQtyInput(inp.value) || 0; inp.value = String(Math.max(0, Math.round((n + d) * 1000) / 1000)); }
+  function step(d) { formula = ''; manual = true; var n = parseQtyInput(inp.value) || 0; inp.value = String(Math.max(0, Math.round((n + d) * 1000) / 1000)); }
   var formula = '', manual = false; // manual = ผู้ใช้พิมพ์ยอดเองหลังคำนวณ → ยึดยอดที่พิมพ์
   function recalc() {
-    manual = false;
+    if (manual) return; // พิมพ์ยอดเองแล้ว → ยึดยอดที่พิมพ์เป็นหลัก ไม่ให้ช่องคำนวณทับ (ล้างช่องยอดเพื่อกลับไปใช้ช่องคำนวณ)
     var bx = Number($('qcBox').value), pr = Number($('qcPer').value), rm = Number($('qcRem').value);
     if (!bx && !pr && !rm) { formula = ''; return; }
     inp.value = String(Math.round(((bx || 0) * (pr || 0) + (rm || 0)) * 1000) / 1000);
     formula = (bx && pr ? bx + '×' + pr : '') + (rm ? (bx && pr ? '+' : '') + rm : '');
   }
   if (opts.calc) ['qcBox', 'qcPer', 'qcRem'].forEach(function (id) { $(id).oninput = recalc; });
-  inp.addEventListener('input', function () { formula = ''; manual = true; });
+  inp.addEventListener('input', function () { formula = ''; manual = inp.value.trim() !== ''; if (!manual && opts.calc) recalc(); });
   $('qMinus').onclick = function () { step(-1); };
   $('qPlus').onclick = function () { step(1); };
   inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('mOk').click(); } });
