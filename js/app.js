@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-0958'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-1003'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -860,6 +860,7 @@ function openQtyModal(opts) {
   var inp = $('qIn');
   setTimeout(function () { inp.focus(); inp.select(); }, 50);
   function step(d) { formula = ''; manual = true; var n = parseQtyInput(inp.value) || 0; inp.value = String(Math.max(0, Math.round((n + d) * 1000) / 1000)); }
+  var confirmSig = ''; // ยอด+เหตุผลที่ผู้ใช้เห็นหน้ายืนยันแล้ว
   var formula = '', manual = false; // manual = ผู้ใช้พิมพ์ยอดเองหลังคำนวณ → ยึดยอดที่พิมพ์
   function recalc() {
     manual = false; // ใช้ช่องคำนวณทีหลังการพิมพ์แก้ → ช่องใหญ่ตามช่องคำนวณ (ทำล่าสุดชนะ)
@@ -888,6 +889,17 @@ function openQtyModal(opts) {
     }
     if (cur !== '' && q === Number(cur)) { closeModal(); return; }
     var btn = $('mOk');
+    // ยืนยันยอดก่อนบันทึกจริง (กดครั้งแรก = ขอยืนยัน, กดอีกครั้ง = บันทึก)
+    var sig = q + '|' + note;
+    if (confirmSig !== sig) {
+      confirmSig = sig;
+      var cb = $('qConfirm');
+      if (!cb) { cb = document.createElement('div'); cb.id = 'qConfirm'; cb.className = 'msg warn'; var ac = $('mOk').parentNode; ac.parentNode.insertBefore(cb, ac); }
+      var unit = rec.unit || unitFor(q, '');
+      cb.innerHTML = '⚠ ยืนยันยอด <b>' + esc(fmtQty(q, unit)) + '</b>' + (cur !== '' ? ' <span class="muted">(เดิม ' + esc(fmtQty(rec.qty, rec.unit)) + ')</span>' : '') + ' ใช่หรือไม่?' + (formula ? '<br><span class="small">คำนวณ ' + esc(formula) + '</span>' : '');
+      btn.textContent = '✔ ยืนยัน บันทึกยอด';
+      return;
+    }
     var p = opts.onSave(q, note, formula);
     if (!p || !p.then) { closeModal(); return; }
     btn.disabled = true; btn.textContent = 'กำลังบันทึก…';
