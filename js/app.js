@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-0131'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-0138'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2309,10 +2309,6 @@ function renderMap() {
         '<button class="btn small" id="mapReload">🔄</button>' +
       '</div>' +
       (KDV ? kdTopHtml() :
-      '<div class="map-legend small"><span><i class="lg empty"></i>ว่าง</span><span><i class="lg used"></i>มีของ</span>' +
-        '<span><i class="lg today"></i>สแกน/แก้ ' + esc(mapRangeLabel()) + '</span><span><i class="lg cur"></i>Location ปัจจุบัน</span>' +
-        '<span><i class="lg hot"></i>เคลื่อนไหวใน 1 ชม.</span><span><i class="lg latest"></i>ล่าสุด</span>' +
-        (MAP.trail ? '<span><i class="lg-trail"></i><i class="trail-badge">1</i>' + TRAIL_N + ' Action ล่าสุด เรียงตามเวลา (1 = ล่าสุด, จาง = เก่ากว่า)</span><span><i class="lg-move"></i>ย้ายของ: ต้นทาง → ปลายทาง</span>' : '') + '</div>' +
       '<div class="map-search ac-wrap"><input id="mapQ" class="field" placeholder="🔍 ค้นหาของ: Lot / รหัส / ชื่อ / Location (พิมพ์บางส่วนได้)" autocomplete="off" value="' + esc(MAP.q) + '">' +
         '<button type="button" id="mapQx" class="map-qx' + (MAP.q ? '' : ' hidden') + '" title="ล้างการค้นหา">✕</button>' +
         '<div id="mapQSug" class="ac-list hidden"></div></div>' +
@@ -2321,7 +2317,13 @@ function renderMap() {
       '<div id="mapFind"></div>' +
       '<div id="rpPanel"></div>') +
     '</section>' +
-    (KDV ? '<div id="mapOut"></div>' : '<div id="mapRecent"></div><div id="mapOut"></div><div id="rpDock" class="rp-dock"></div>');
+    // คำอธิบายสีช่อง (legend) อยู่ใต้การ์ดความเคลื่อนไหวล่าสุด ติดกับผัง
+    (KDV ? '<div id="mapOut"></div>' : '<div id="mapRecent"></div>' +
+      '<div id="mapLegend" class="map-legend small"><span><i class="lg empty"></i>ว่าง</span><span><i class="lg used"></i>มีของ</span>' +
+        '<span><i class="lg today"></i>สแกน/แก้ ' + esc(mapRangeLabel()) + '</span><span><i class="lg cur"></i>Location ปัจจุบัน</span>' +
+        '<span><i class="lg hot"></i>เคลื่อนไหวใน 1 ชม.</span><span><i class="lg latest"></i>ล่าสุด</span>' +
+        (MAP.trail ? '<span><i class="lg-trail"></i><i class="trail-badge">1</i>' + TRAIL_N + ' Action ล่าสุด เรียงตามเวลา (1 = ล่าสุด, จาง = เก่ากว่า)</span><span><i class="lg-move"></i>ย้ายของ: ต้นทาง → ปลายทาง</span>' : '') + '</div>' +
+      '<div id="mapOut"></div><div id="rpDock" class="rp-dock"></div>');
   Array.prototype.forEach.call(document.querySelectorAll('[data-zone]'), function (b) {
     b.onclick = function () { MAP.zone = b.getAttribute('data-zone'); renderMap(); };
   });
