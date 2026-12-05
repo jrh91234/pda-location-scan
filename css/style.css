@@ -294,7 +294,7 @@ button.loc-pill { border: 1px solid var(--blue); font-family: inherit; font-size
 .rp-path { fill: none; stroke: #7a3db8; stroke-width: 2; stroke-opacity: .7; stroke-linejoin: round; }
 .rp-move { stroke: #c62f2f; stroke-width: 2.5; stroke-dasharray: 5 3; }
 .map-top.rp-on { position: static; }
-.map-top.rp-on .map-legend { display: none; }
+.map-top.rp-on .map-legend, .map-top.rp-on ~ #mapLegend { display: none; }
 .rp-legend { display: flex; flex-wrap: wrap; gap: 3px 14px; border-top: 1px dashed var(--line); padding-top: 6px; margin-top: 6px; }
 .rp-legend-h, .rp-legend > div { flex-basis: 100%; }
 .rp-legend-h { font-weight: 700; color: var(--ink); }
@@ -334,10 +334,11 @@ button.loc-pill { border: 1px solid var(--blue); font-family: inherit; font-size
 @media (min-width: 1000px) {
   main.view-scan, main.view-manual { max-width: 1180px; }
   main.view-history { max-width: 1500px; }
-  main.view-map { max-width: none; padding: 14px 20px; display: grid; grid-template-columns: 380px minmax(0, 1fr); grid-template-rows: auto 1fr auto; column-gap: 18px; align-items: start; }
+  main.view-map { max-width: none; padding: 14px 20px; display: grid; grid-template-columns: 380px minmax(0, 1fr); grid-template-rows: auto auto auto 1fr auto; column-gap: 18px; align-items: start; }
   main.view-map > .map-top { grid-column: 1; grid-row: 1; position: sticky; top: 58px; padding: 0; max-height: calc(100vh - 68px); overflow-y: auto; }
   main.view-map > #mapRecent { grid-column: 1; grid-row: 2; }
-  main.view-map > #mapOut { grid-column: 2; grid-row: 1 / span 2; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(480px, 1fr)); gap: 10px; align-content: start; }
+  main.view-map > #mapLegend { grid-column: 1; grid-row: 3; align-self: start; }
+  main.view-map > #mapOut { grid-column: 2; grid-row: 1 / span 4; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(480px, 1fr)); gap: 10px; align-content: start; }
   main.view-map > #mapOut > p { grid-column: 1 / -1; }
   main.view-map > #mapOut.pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   main.view-map > #mapOut.stack { display: flex; flex-direction: column-reverse; justify-content: flex-end; max-width: 860px; } /* CP-01 อยู่ชั้นล่างสุด */
@@ -345,7 +346,7 @@ button.loc-pill { border: 1px solid var(--blue); font-family: inherit; font-size
   main.view-map .zone-col { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 10px; min-width: 0; }
   main.view-map .zone-head { position: sticky; top: 0; z-index: 4; background: var(--blue); color: #fff; font-weight: 700; border-radius: 8px; padding: 6px 12px; }
   main.view-map .zone-col > .zone-head { order: 1; } /* หัวโซนอยู่บน · ชั้น 01 อยู่ล่างสุดเหมือนชั้นวางจริง */
-  main.view-map > #rpDock { grid-column: 2; grid-row: 3; border-radius: 10px 10px 0 0; }
+  main.view-map > #rpDock { grid-column: 2; grid-row: 5; border-radius: 10px 10px 0 0; }
   main.view-map .rack { margin-bottom: 0; padding: 10px; }
   main.view-map .cell { height: 34px; font-size: 13px; }
   main.view-map .rack-grid th { font-size: 12px; }
@@ -721,3 +722,4 @@ main.view-kd > .map-top, .map-top.tall { position: static; }
 /* หน้าผัง: สแกนเช็ค */
 .map-scan-btn { width: 100%; margin-top: 8px; }
 #mapScanOut .msg { margin: 8px 0 0; }
+#mapLegend { margin: 0 4px 10px; }
