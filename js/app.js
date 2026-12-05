@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-1107'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-1111'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -283,7 +283,18 @@ function scanSuggestShow(q) {
     b.onmousedown = function (e) { e.preventDefault(); };
     b.onclick = function () { pickScanPart(b.getAttribute('data-code')); };
   });
+  scanSuggestReveal(box);
 }
+// แป้นพิมพ์มือถือบังรายการค้นหา → เลื่อนช่องพิมพ์ขึ้นใต้แถบหัว และจำกัดความสูงรายการให้พอดีพื้นที่เหนือแป้นพิมพ์
+function scanSuggestReveal(box) {
+  var inp = $('scanInput'); if (!inp) return;
+  var vv = window.visualViewport, vh = vv ? vv.height : window.innerHeight;
+  var r = inp.getBoundingClientRect(), top = 60; // เผื่อแถบหัวที่ติดบนจอ
+  if (r.top > top + 4 || r.top < top - 4) window.scrollBy({ top: r.top - top, behavior: 'auto' });
+  var free = vh - (top + r.height) - 12;
+  box.style.maxHeight = Math.max(120, Math.min(free, vh * 0.5)) + 'px';
+}
+if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { var b = $('scanSug'); if (b && !b.classList.contains('hidden')) scanSuggestReveal(b); });
 function pickScanPart(code) {
   var inp = $('scanInput'); scanSuggestHide();
   if (inp) { inp.value = ''; inp.setAttribute('inputmode', 'none'); inp.blur(); }
