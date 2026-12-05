@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-1114'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-1119'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5854,6 +5854,7 @@ window.addEventListener('resize', function () { if (S.view === 'count' && CNT.sr
   window.addEventListener('online', function () { S.online = true; flush(); refreshHeader(); });
   window.addEventListener('offline', function () { S.online = false; refreshScanParts(); });
   setInterval(function () { flush(); flushPhotos(); }, 8000);
+  hintInit();
   flush(); flushPhotos();
   setInterval(checkUpdate, 60000);
   setInterval(syncRecent, 60000);
@@ -5878,6 +5879,32 @@ function checkUpdate() {
 function updateBusy() {
   var inp = $('scanInput');
   return manualDirty() || S.syncing || S.photoSyncing || !$('modal').classList.contains('hidden') || !!$('rackZoom') || (inp && inp.value);
+}
+// ===== ใบ้ขั้นตอนต่อไป: ปล่อยจอไว้นาน (ไม่แตะ ~12 วิ) → ปุ่มที่ควรกดต่อมีวงเรืองแสงกะพริบ =====
+var HINT_IDLE_MS = 12000, hintTimer = null;
+function hintTarget() {
+  if (S.view !== 'scan' || !$('modal').classList.contains('hidden')) return null;
+  var d = S.draft;
+  if (d) {
+    if (d.qty === '' || d.qty == null) return $('dQty');
+    return $('dSave') || $('dPickLoc') || $('dMove') || $('dSplit') || null;
+  }
+  if (!S.location) return $('btnLoc');
+  if (isStockScan() && cellUnfinished()) return $('kdBackStock');
+  return $('scanInput');
+}
+function hintClear() { Array.prototype.forEach.call(document.querySelectorAll('.hint-pulse'), function (e) { e.classList.remove('hint-pulse'); }); }
+function hintArm() {
+  hintClear(); clearTimeout(hintTimer);
+  hintTimer = setTimeout(function () {
+    var t = hintTarget();
+    if (t) { t.classList.add('hint-pulse'); try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} }
+    hintTimer = setTimeout(hintArm, HINT_IDLE_MS); // ยังไม่ทำอะไร → ประเมินใบ้ซ้ำ
+  }, HINT_IDLE_MS);
+}
+function hintInit() {
+  ['pointerdown', 'keydown', 'input', 'touchstart'].forEach(function (ev) { document.addEventListener(ev, hintArm, true); });
+  hintArm();
 }
 function doUpdateReload() { location.replace(location.pathname + '?v=' + encodeURIComponent(updateReady)); }
 function tryReload() {
