@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-0729'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-0905'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -151,7 +151,7 @@ function render() {
   $('app').innerHTML =
     '<header class="top">' +
       '<button class="icon burger" id="btnMenu" aria-label="เมนู" aria-expanded="false">☰' + (pending ? '<b class="badge burger-badge">' + pending + '</b>' : '') + '</button>' +
-      '<div class="brand"><span class="view-title">' + esc(cur[2]) + '</span> <span class="ver">v' + esc(APP_VERSION) + '</span></div>' +
+      '<div class="brand"><span class="view-title">' + esc(isStockScan() ? viewInfo('stock')[2] : cur[2]) + '</span> <span class="ver">v' + esc(APP_VERSION) + '</span></div>' +
       '<button class="chip" id="btnUser">' + (S.user ? '👤 ' + esc(S.user) : '👤 ใส่ชื่อ') + '</button>' +
       '<span id="net" class="dot ' + (S.online ? 'on' : 'off') + '" title="สถานะเครือข่าย"></span>' +
       '<button class="icon" id="btnSettings" aria-label="ตั้งค่า">⚙</button>' +
@@ -159,7 +159,7 @@ function render() {
     '<div id="drawer" class="drawer hidden" aria-hidden="true"><nav class="drawer-panel" aria-label="เมนู">' +
       '<div class="drawer-head">PDA Scan <span class="ver">v' + esc(APP_VERSION) + '</span></div>' +
       VIEWS.map(function (v) {
-        return '<button data-view="' + v[0] + '" class="' + (S.view === v[0] ? 'active' : '') + '"><span class="dv-ico">' + v[1] + '</span>' + esc(v[2]) +
+        return '<button data-view="' + v[0] + '" class="' + ((isStockScan() ? 'stock' : S.view) === v[0] ? 'active' : '') + '"><span class="dv-ico">' + v[1] + '</span>' + esc(v[2]) +
           (v[0] === 'scan' && pending ? ' <b class="badge">' + pending + '</b>' : '') + '</button>';
       }).join('') +
     '</nav></div>' +
@@ -2480,7 +2480,7 @@ function renderMap() {
     toast(MAP.live ? 'เปิดอัปเดตอัตโนมัติ (ทุก 30 วินาที)' : 'ปิดอัปเดตอัตโนมัติ');
   };
   if ($('mapTrail')) $('mapTrail').onclick = function () { MAP.trail = !MAP.trail; store('pda_map_trail', MAP.trail ? '1' : '0'); renderMap(); };
-  if (STV) { renderKdSnap(); renderKdRound(); bindKdFind(); kdCheck(); loadCount(); loadCountScans(); } else if (KDV) { bindKdTop(); kdCheck(); loadCount(); }
+  if (STV) { renderKdSnap(); renderKdRound(); bindKdFind(); $('stkPick').onclick = function () { openLocationPicker({ title: 'เลือกช่องที่จะนับ', current: S.location, onPick: startCountCell }); }; kdCheck(); loadCount(); loadCountScans(); } else if (KDV) { bindKdTop(); kdCheck(); loadCount(); }
   bindMapSearch();
   if ($('mapScanCam')) $('mapScanCam').onclick = function () { openCameraScanner(mapScanCheck); };
   bindMapScanOut();
@@ -4079,6 +4079,7 @@ function stockTopHtml() {
   return '<div id="kdSnap" class="small muted kd-snap"></div><div id="kdStale"></div>' +
     '<div id="kdRound" class="kd-round"></div>' +
     '<div class="small muted stock-how">ขั้นตอน: <b>1</b> แตะช่อง (หรือสแกน QR ช่อง / สแกน-พิมพ์ชื่อพาร์ทในช่องค้นหา) แล้วสแกนของได้เลย (บันทึกลงชีท <code>CountScans</code> แยกต่างหาก ไม่กระทบยอดเก่า) → <b>2</b> กด "✔ สแกนครบ นับช่องนี้เสร็จ" → <b>3</b> ช่องที่ไม่ตรงไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' +
+    '<button type="button" class="btn primary stk-pick" id="stkPick">📍 เลือก Location ที่จะนับ' + (S.location ? ' <span class="muted small">(ล่าสุด ' + esc(S.location) + ')</span>' : '') + '</button>' +
     '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="kdfQ" class="field" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="สแกน / พิมพ์ รหัส · Lot · ชื่อพาร์ท · Spec · ช่อง" value="' + esc(KDF.q) + '">' +
       '<div id="kdfSug" class="ac-list hidden" role="listbox"></div></div>' +
       '<button class="btn primary" id="kdfCam" title="เปิดกล้องสแกนป้าย">📸 สแกน</button></div>' +
