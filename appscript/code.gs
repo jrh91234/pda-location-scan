@@ -905,7 +905,7 @@ function setCountRound(opt, by) {
 /** กด / ยกเลิก "นับช่องนี้เสร็จ" · pass 2 = นับซ้ำ */
 function markBinCounted(loc, done, by, pass) {
   loc = clean_(loc, 30);
-  if (!/^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/.test(loc)) throw new Error('Location ไม่ถูกต้อง');
+  if (!/^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/.test(loc) && !/^PUB-[A-Z0-9][A-Z0-9_-]{0,30}$/.test(loc)) throw new Error('Location ไม่ถูกต้อง');
   const sh = markSheet_();
   sh.getRange(sh.getLastRow() + 1, 1, 1, MARK_HEADERS.length).setValues([[fmt_(new Date()), loc, done ? 1 : 0, clean_(by, 60), Number(pass) === 2 ? 2 : 1]]);
   return getCountState();
