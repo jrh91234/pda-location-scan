@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-0626'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-0647'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -146,6 +146,7 @@ function pendingCount() {
 
 function render() {
   store('pda_view', S.view);
+  if (!isMapView()) closeRackZoom();
   var pending = pendingCount(), cur = viewInfo(S.view);
   $('app').innerHTML =
     '<header class="top">' +
@@ -2851,7 +2852,7 @@ function renderMapGrid() {
           (fc ? (fc.n > 1 ? fc.n : '') + (fc.rank <= 20 && !find.locMode ? '<i class="fifo-badge' + (fc.rank === 1 ? ' first' : '') + '">' + fc.rank + '</i>' : '') : (show > 1 ? show : '')) + '</button></td>';
       }).join('') + '</tr>';
     }).join('');
-    return '<div class="rack"><div class="rack-head"><b>' + esc(zone + '-' + rk) + '</b><span class="muted small">' + rUsed + ' / ' + rAll + '</span></div>' +
+    return '<div class="rack" data-rack="' + esc(zone + '-' + rk) + '"><div class="rack-head"><b>' + esc(zone + '-' + rk) + '</b><span class="muted small">' + rUsed + ' / ' + rAll + '</span></div>' +
       '<div class="rack-scroll"><table class="rack-grid"><thead><tr><th></th>' +
       bays.map(function (b) { return '<th>' + Number(b) + '</th>'; }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
   }).join('');
@@ -2867,9 +2868,68 @@ function renderMapGrid() {
     : '<p class="muted small center">ตัวเลขในช่อง = จำนวนกล่อง (ถ้ามากกว่า 1) · แตะช่องเพื่อดูของในช่องนั้น</p>');
   Array.prototype.forEach.call(out.querySelectorAll('.rack-scroll'), function (el, i) { if (keepScroll[i]) el.scrollLeft = keepScroll[i]; });
   Array.prototype.forEach.call(out.querySelectorAll('[data-cell]'), function (b) {
-    b.onclick = function () { (KDV ? openKdCell : openMapCell)(b.getAttribute('data-cell')); };
+    b.onclick = function () {
+      var code = b.getAttribute('data-cell');
+      if (window.innerWidth < 1000 && !RP.open) {
+        var rk = b.closest('.rack');
+        if (rk) { openRackZoom(rk, code); return; }
+      }
+      (KDV ? openKdCell : openMapCell)(code);
+    };
   });
+  refreshRackZoom();
   rpPaint();
+}
+
+function closeRackZoom() {
+  var rz = $('rackZoom'); if (rz) rz.remove();
+}
+function refreshRackZoom() {
+  var rz = $('rackZoom'); if (!rz) return;
+  var name = rz.getAttribute('data-rack');
+  var src = document.querySelector('#mapGrid .rack[data-rack="' + name + '"]');
+  if (!src) { closeRackZoom(); return; }
+  var body = rz.querySelector('.rack-zoom-body');
+  if (body) {
+    var prevScroll = body.querySelector('.rack-scroll');
+    var sl = prevScroll ? prevScroll.scrollLeft : 0;
+    body.innerHTML = src.innerHTML;
+    var ns = body.querySelector('.rack-scroll');
+    if (ns && sl) ns.scrollLeft = sl;
+    bindRackZoomCells(rz);
+  }
+}
+function bindRackZoomCells(rz) {
+  Array.prototype.forEach.call(rz.querySelectorAll('[data-cell]'), function (b) {
+    b.onclick = function () {
+      var code = b.getAttribute('data-cell');
+      (isKdView() ? openKdCell : openMapCell)(code);
+    };
+  });
+}
+function openRackZoom(rackEl, focusCode) {
+  closeRackZoom();
+  var name = rackEl.getAttribute('data-rack') || '';
+  var rz = document.createElement('div');
+  rz.id = 'rackZoom';
+  rz.className = 'rack-zoom';
+  rz.setAttribute('data-rack', name);
+  rz.innerHTML = '<div class="rack-zoom-card">' +
+    '<div class="rack-zoom-head"><span>🔍 <b>' + esc(name) + '</b> — แตะช่องที่ต้องการ</span>' +
+      '<button type="button" class="btn small" id="rzClose">✕ ปิด</button></div>' +
+    '<div class="rack-zoom-body">' + rackEl.innerHTML + '</div>' +
+  '</div>';
+  document.body.appendChild(rz);
+  $('rzClose').onclick = closeRackZoom;
+  rz.onclick = function (e) { if (e.target === rz) closeRackZoom(); };
+  bindRackZoomCells(rz);
+  if (focusCode) {
+    var fc = rz.querySelector('[data-cell="' + focusCode + '"]');
+    if (fc) {
+      fc.classList.add('rz-focus');
+      setTimeout(function () { fc.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'center' }); }, 40);
+    }
+  }
 }
 
 // ลูกศร 10 Action ล่าสุด (บันทึก / ย้าย / แก้ยอด / ลบ · นับย้อนหลังไม่จำกัดวัน · แสดงตลอดเมื่อไม่ได้เล่นย้อนหลัง)

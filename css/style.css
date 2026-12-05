@@ -732,5 +732,17 @@ main.view-kd > .map-top, .map-top.tall { position: static; }
 .stock-mode-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; margin-bottom: 10px; border-radius: 12px; background: var(--blue-soft); border: 1.5px solid var(--blue); font-size: 13px; }
 .stock-mode-bar code { font-size: 12px; background: rgba(255,255,255,.7); padding: 1px 4px; border-radius: 4px; }
 .tag.pass-tag { background: var(--blue-soft); color: var(--blue); margin-right: 4px; }
+/* ขยายแร็คเต็มจอบนมือถือเพื่อจิ้มช่องแม่นยำ */
+.rack-zoom { position: fixed; inset: 0; z-index: 15; background: rgba(15,22,35,.65); display: flex; align-items: stretch; justify-content: center; padding: 8px; }
+.rack-zoom-card { background: var(--card); border-radius: 14px; width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.35); }
+.rack-zoom-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--bg); font-size: 15px; }
+.rack-zoom-body { flex: 1; overflow: auto; padding: 10px; display: flex; flex-direction: column; }
+.rack-zoom-body .rack-head { display: none; }
+.rack-zoom-body .rack-scroll { flex: 1; overflow: auto; }
+.rack-zoom-body .rack-grid { border-spacing: 5px; width: max-content; min-width: 100%; }
+.rack-zoom-body .rack-grid th { font-size: 13px; padding: 4px; }
+.rack-zoom-body .cell { height: 48px; min-width: 44px; font-size: 15px; border-radius: 8px; }
+.rack-zoom-body .cell.rz-focus { outline: 3px solid var(--amber); outline-offset: 2px; box-shadow: 0 0 0 5px rgba(245,158,11,.35); }
+
 
 
