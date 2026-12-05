@@ -726,3 +726,6 @@ main.view-kd > .map-top, .map-top.tall { position: static; }
 /* นับซ้ำ: ช่องที่นับรอบแรกแล้วไม่ตรง Kingdee */
 .cell.kd-recount { outline: 3px solid #e11d48; outline-offset: 1px; z-index: 2; }
 .lg.kd-recount-lg { background: #fff; border: 3px solid #e11d48; }
+/* หน้านับสต๊อก */
+.stock-how { margin: 6px 0; line-height: 1.5; }
+.btn.back-stock { width: 100%; margin: 6px 0; }
