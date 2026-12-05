@@ -757,3 +757,13 @@ main.view-kd > .map-top, .map-top.tall { position: static; }
 .stk-bar i.done { background: #22a35a; } .stk-bar i.prog { background: #3b82f6; }
 .stk-nums { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 13px; }
 .stk-n-prog { color: #2563eb; } .stk-n-todo { color: #6b7280; }
+
+/* สีตามรอบนับ (เหมือน H9) */
+.cell.kd-prog, .lg.kd-prog { background: #dbeafe; border: 2px dashed #3b82f6; color: #1d4ed8; }
+.cell.kd-rd, .lg.kd-rd-ok, .lg.kd-rd1, .lg.kd-rd2, .lg.kd-rd3, .lg.kd-rd4 { color: #fff; font-weight: 800; }
+.cell.kd-rd { font-size: 14px; }
+.cell.kd-rd-ok, .lg.kd-rd-ok { background: #22a35a; border-color: #1b8a4b; }
+.cell.kd-rd1, .lg.kd-rd1 { background: #2563eb; border-color: #1d4ed8; }
+.cell.kd-rd2, .lg.kd-rd2 { background: #e67e22; border-color: #cf6d17; }
+.cell.kd-rd3, .lg.kd-rd3 { background: #dc3545; border-color: #c02a39; }
+.cell.kd-rd4, .lg.kd-rd4 { background: #8a4fd6; border-color: #7740c0; }

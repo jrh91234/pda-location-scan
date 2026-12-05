@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-0709'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-0715'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2864,7 +2864,7 @@ function renderMapGrid() {
   Array.prototype.forEach.call(out.querySelectorAll('.rack-scroll'), function (el, i) { if (el.scrollLeft) keepScroll[i] = el.scrollLeft; });
   out.innerHTML = (shown.length > 1 ? shown.map(function (z) {
     return '<div class="zone-col"><div class="zone-head">โซน ' + esc(z) + '</div>' + zoneHtml(z) + '</div>';
-  }).join('') : zoneHtml(MAP.zone)) + (S.view === 'stock' ? '<p class="muted small center">ตัวเลขในช่อง: ⚪ = จำนวนรายการใน Kingdee · 🟡 = จำนวนรายการที่ไม่ตรง · กรอบแดง = ต้องนับซ้ำ · แตะช่องเพื่อกดนับเสร็จ / นับซ้ำ</p>' : KDV ? '<p class="muted small center">ตัวเลขในช่อง: ⚪ = จำนวนรายการใน Kingdee · 🟡 = จำนวนรายการที่ไม่ตรง · 🟣 = จำนวนรายการที่เกิน · แตะช่องเพื่อดูตารางเทียบ</p>'
+  }).join('') : zoneHtml(MAP.zone)) + (S.view === 'stock' ? '<p class="muted small center">ตัวเลขในช่อง = นับไปแล้วกี่ครั้ง · เขียว = ตรง Kingdee (จบ) · แตะช่องเพื่อเริ่มสแกนนับ</p>' : KDV ? '<p class="muted small center">ตัวเลขในช่อง: ⚪ = จำนวนรายการใน Kingdee · 🟡 = จำนวนรายการที่ไม่ตรง · 🟣 = จำนวนรายการที่เกิน · แตะช่องเพื่อดูตารางเทียบ</p>'
     : '<p class="muted small center">ตัวเลขในช่อง = จำนวนกล่อง (ถ้ามากกว่า 1) · แตะช่องเพื่อดูของในช่องนั้น</p>');
   Array.prototype.forEach.call(out.querySelectorAll('.rack-scroll'), function (el, i) { if (keepScroll[i]) el.scrollLeft = keepScroll[i]; });
   Array.prototype.forEach.call(out.querySelectorAll('[data-cell]'), function (b) {
@@ -4071,10 +4071,10 @@ function stockTopHtml() {
       '<div id="kdfSug" class="ac-list hidden" role="listbox"></div></div>' +
       '<button class="btn primary" id="kdfCam" title="เปิดกล้องสแกนป้าย">📸 สแกน</button></div>' +
     '<div id="kdFind"></div>' +
-    '<div class="map-legend small"><span><i class="lg empty"></i>ไม่มีของ (ไม่ต้องนับ)</span><span><i class="lg kd-todo"></i>ยังไม่นับ</span><span><i class="lg kd-prog"></i>กำลังสแกน (ยังไม่กดเสร็จ)</span></div>' +
-    '<div class="map-legend small"><b>✔ กดนับเสร็จแล้ว:</b>' + ['match', 'diff', 'missing', 'extra'].map(function (k) {
-      return '<span title="' + esc(KD_ST[k][2]) + '"><i class="lg kd-' + k + '"></i>' + KD_ST[k][1] + '</span>';
-    }).join('') + '<span title="' + esc(KD_STAGE.recount[2]) + '"><i class="lg kd-recount-lg"></i>ต้องนับซ้ำ</span></div>' +
+    '<div class="map-legend small"><span><i class="lg empty"></i>ไม่มีของ</span><span><i class="lg kd-todo"></i>ยังไม่นับ</span><span><i class="lg kd-prog"></i>กำลังสแกน</span></div>' +
+    '<div class="map-legend small"><b>ตัวเลข = นับไปแล้วกี่ครั้ง:</b><span><i class="lg kd-rd-ok"></i>ตรง Kingdee (จบ)</span><span><i class="lg kd-rd1"></i>ครั้งที่ 1 ไม่ตรง</span>' +
+      '<span><i class="lg kd-rd2"></i>ครั้งที่ 2 ไม่ตรง</span><span><i class="lg kd-rd3"></i>ครั้งที่ 3 ไม่ตรง</span><span><i class="lg kd-rd4"></i>ครั้งที่ 4+</span></div>' +
+    '<div class="small muted">กติกา: นับครั้งที่ 1 → กดนับเสร็จ → ถ้าไม่ตรง Kingdee ให้<b>อีกคน</b>นับซ้ำ (ครั้งที่ 2, 3, 4…) จนกว่าจะตรง</div>' +
     '<div id="kdList"></div>';
 }
 function kdOptsSummary() {
@@ -4219,15 +4219,18 @@ function kdCellHtml(code, x) {
   if (kdColor() === 'age') cls = 'cell ' + (ag ? 'kd-age kd-age' + kdAgeBand(ag.days) : b ? 'kd-age-none' : 'empty');
   var stk = S.view === 'stock' && kdColor() !== 'age';
   // หน้านับสต๊อก (แบบเดียวกับ H9): ยังไม่กดนับเสร็จ = เทา/ฟ้า · กดนับเสร็จแล้ว = สีผลลัพธ์ + ✔
-  if (stk && b && !b.marked) cls = 'cell ' + (b.na ? 'kd-prog' : 'kd-todo');
-  if (b && b.marked && S.view === 'stock') cls += ' kd-done';
-  if (b && b.stage === 'recount' && S.view === 'stock') cls += ' kd-recount';
+  // กฎรอบนับ (เหมือน H9): ตัวเลขในช่อง = นับไปแล้วกี่ครั้ง · ตรง Kingdee = เขียว (จบ) · ยังไม่ตรง = ฟ้า(1) ส้ม(2) แดง(3) ม่วง(4+) → ต้องนับครั้งถัดไป
+  var rd = b && b.marked ? 1 + (b.marked2 ? b.marked2.length : 0) : 0;
+  if (stk && b) {
+    if (!rd) cls = 'cell ' + (b.na ? 'kd-prog' : 'kd-todo');
+    else cls = 'cell kd-rd ' + (b.st === 'match' ? 'kd-rd-ok' : 'kd-rd' + Math.min(rd, 4));
+  }
   if (x.moved && x.moved[code]) cls += ' kd-moved';
   if (KDF.hits && KDF.hits[code]) cls += KDF.hits[code] === 'lot' ? ' kdf-hit' : ' kdf-hit2';
   if (KDF.pkgState === 'found' && KDF.pkgRecs.some(function (x) { return x.location === code; })) cls += ' kdf-pkg-cell';
   if (code === S.location) cls += ' cur';
   var txt = !b ? '' : b.st === 'todo' ? (b.nk > 1 ? b.nk : '') : b.st === 'diff' ? b.nd : b.st === 'extra' ? (b.na > 1 ? b.na : '') : '';
-  if (stk && b) txt = b.marked ? (b.stage === 'fixed' ? '✔✔' : '✔') : b.na ? b.na : b.nk;
+  if (stk && b) txt = rd ? rd : b.na ? '…' : '';
   if (kdColor() === 'age') txt = ag ? ag.days : '';
   return '<td><button class="' + cls + '" data-cell="' + code + '" title="' + code + (ag ? ' · อยู่ช่องนี้ ' + kdAgeText(ag) : '') + (b ? ' · ' + kdLabel(b) + ' · Kingdee ' + b.nk + ' รายการ · นับได้ ' + b.na + ' รายการ' : '') + '">' + txt + '</button></td>';
 }
