@@ -794,3 +794,8 @@ body.stk-help-on .stk-help{display:block}
 .stk-pct small { font-size: 20px; font-weight: 700; }
 .stk-pct-t { font-size: 14px; line-height: 1.4; }
 .stk-bar { height: 16px !important; }
+
+.stk-rd-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 6px; }
+.stk-rd-chip { font-size: 13px; padding: 3px 10px; border-radius: 999px; color: #fff; font-weight: 600; }
+.stk-rd-chip b { font-weight: 800; }
+.stk-rd-chip.kd-rd1 { background: #2563eb; } .stk-rd-chip.kd-rd2 { background: #f08a1c; } .stk-rd-chip.kd-rd3 { background: #d63b3b; } .stk-rd-chip.kd-rd4 { background: #8a4fd6; }
