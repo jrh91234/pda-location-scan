@@ -22,7 +22,7 @@ const MAX_BATCH = 50;
 const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, deletePhoto: deletePhoto,
   getCountState: getCountState, setCountRound: setCountRound, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
-  saveCountScans: saveCountScans, getCountScans: getCountScans, deleteCountScan: deleteCountScan, updateCountQty: updateCountQty, updateCountLocation: updateCountLocation,
+  saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, updateCountQty: updateCountQty, updateCountLocation: updateCountLocation,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
   scrapCreate: scrapCreate, scrapList: scrapList, scrapGet: scrapGet, scrapUpdate: scrapUpdate, scrapSetStatus: scrapSetStatus,
   scrapDelete: scrapDelete, scrapTimeline: scrapTimeline, scrapShipMany: scrapShipMany, scrapDepartments: scrapDepartments, scrapAddDepartment: scrapAddDepartment };
@@ -1074,6 +1074,59 @@ function getCountScans(roundStart) {
     ]);
   });
   return { items: items, roundStart: rs, sig: items.length + ':' + maxAt };
+}
+
+// ===== รอบนับที่ผ่านมา: รายการรอบ + ลบทั้งรอบ (ต้องใส่รหัสแอดมิน) =====
+const COUNT_ADMIN_PIN = '4321';
+/** สรุปทุกรอบที่มีข้อมูลในชีต CountScans (ไม่รวมรายการที่ลบแล้ว) · เรียงใหม่สุดก่อน */
+function listCountRounds() {
+  const cur = countRound_(), curStart = (cur && cur.start) || '';
+  const sh = book_().getSheetByName(COUNT_SCANS_SHEET), map = {};
+  if (sh && sh.getLastRow() > 1) {
+    readCountScans_(sh).forEach(function (r) {
+      if (String(r.status || '') === 'deleted') return;
+      const k = String(r.round_start || '');
+      const g = map[k] || (map[k] = { start: k, name: String(r.round_name || ''), items: 0, locs: {}, by: {}, first: '', last: '' });
+      g.items++; g.locs[String(r.location || '')] = 1; if (r.scanned_by) g.by[String(r.scanned_by)] = 1;
+      if (r.round_name) g.name = String(r.round_name);
+      const at = fmt_(r.scanned_at);
+      if (at && (!g.first || at < g.first)) g.first = at;
+      if (at && at > g.last) g.last = at;
+    });
+  }
+  const rounds = Object.keys(map).map(function (k) {
+    const g = map[k];
+    return { start: g.start, name: g.name, items: g.items, locs: Object.keys(g.locs).length, by: Object.keys(g.by), first: g.first, last: g.last, current: g.start === curStart };
+  }).sort(function (a, b) { return a.start < b.start ? 1 : -1; });
+  return { rounds: rounds, current: curStart };
+}
+/** ลบทั้งรอบ (soft delete: status = deleted เก็บผู้ลบ/เวลา) · ต้องใส่รหัสแอดมินที่ถูกต้อง
+ *  ถ้าลบรอบปัจจุบัน → เลื่อนเวลาเริ่มรอบเป็นตอนนี้ (ผล "นับเสร็จ" เก่าจะไม่ถูกนับ) */
+function deleteCountRound(roundStart, by, pin) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  const rs = clean_(roundStart, 30);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = countScansSheet_();
+    const rows = readCountScans_(sh);
+    const ci = COUNT_SCANS_HEADERS.indexOf('status') + 1;
+    const now = new Date(), who = clean_(by, 60);
+    let n = 0;
+    rows.forEach(function (r) {
+      if (String(r.round_start || '') !== rs || String(r.status || '') === 'deleted') return;
+      sh.getRange(r._row, ci, 1, 4).setValues([['deleted', who, now, 'ลบทั้งรอบ ' + rs]]);
+      n++;
+    });
+    const cur = countRound_();
+    if (cur && String(cur.start || '') === rs) {
+      cur.start = fmt_(new Date()).slice(0, 19); cur.at = fmt_(new Date()); cur.by = who;
+      PropertiesService.getScriptProperties().setProperty('COUNT_ROUND', JSON.stringify(cur));
+    }
+    return { deleted: n, state: getCountState() };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function deleteCountScan(scanId, by, reason) {
