@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-1131'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-1132'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4414,12 +4414,23 @@ function renderKdSummary(x) {
   var nOk = 0;
   Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (b.nk && b.marked && b.st === 'match') nOk++; }); // นับเสร็จและตรง Kingdee = จบ
   var okPct = s.kBins ? Math.round(nOk / s.kBins * 100) : 0;
-  var byRd = {}, maxRd = 1; // แยกตามจำนวนรอบที่ช่องนับเสร็จแล้ว: 1 = รอบแรกเท่านั้น, 2 = นับซ้ำแล้ว 1 ครั้ง …
-  Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.nk || !b.marked) return; var r = 1 + (b.marked2 ? b.marked2.length : 0); byRd[r] = (byRd[r] || 0) + 1; if (r > maxRd) maxRd = r; });
+  // ความคืบหน้าแยกรอบ: รอบ 1 = ทุกช่องที่ Kingdee มีของ · รอบ k≥2 = เฉพาะช่องที่ต้องนับซ้ำถึงรอบนั้น (นับรอบก่อนหน้าแล้วไม่ตรง)
+  var rdTot = {}, rdDone = {}, maxRd = 1;
+  Object.keys(x.bins).forEach(function (c) {
+    var b = x.bins[c]; if (!b.nk) return;
+    var rc = b.marked2 ? b.marked2.length : 0, need = b.marked ? 1 + rc + (b.stage === 'recount' ? 1 : 0) : 1, doneN = b.marked ? 1 + rc : 0;
+    for (var k = 1; k <= need; k++) { rdTot[k] = (rdTot[k] || 0) + 1; if (k <= doneN) rdDone[k] = (rdDone[k] || 0) + 1; }
+    if (need > maxRd) maxRd = need;
+  });
   var rdHtml = '';
-  for (var ri = 1; ri <= maxRd; ri++) { var rn = byRd[ri] || 0; rdHtml += '<span class="stk-rd-chip kd-rd' + Math.min(ri, 4) + '"><b>รอบที่ ' + ri + '</b> ' + rn.toLocaleString() + ' ช่อง</span>'; }
+  for (var ri = 1; ri <= maxRd; ri++) {
+    var rt = rdTot[ri] || 0, rn = rdDone[ri] || 0, rp = rt ? Math.round(rn * 100 / rt) : 0;
+    rdHtml += '<div class="stk-rd-line"><span class="stk-rd-chip kd-rd' + Math.min(ri, 4) + '">รอบที่ ' + ri + '</span>' +
+      '<div class="stk-rd-bar"><i class="kd-rd' + Math.min(ri, 4) + '" style="width:' + rp + '%"></i></div>' +
+      '<span class="stk-rd-pct"><b>' + rp + '%</b> <span class="muted small">' + rn.toLocaleString() + '/' + rt.toLocaleString() + ' ช่อง</span></span></div>';
+  }
   el.innerHTML = '<div class="stk-big"><div class="stk-pct">' + dPct + '<small>%</small></div><div class="stk-pct-t"><b>คืบหน้าการนับสต๊อก</b><br>นับเสร็จ ' + nDone.toLocaleString() + ' / ' + s.kBins.toLocaleString() + ' ช่อง<br><span class="muted small">ตรง Kingdee (จบ) ' + nOk.toLocaleString() + ' ช่อง · ' + okPct + '%</span></div></div>' +
-    '<div class="stk-rd-row"><span class="small muted">นับเสร็จแยกตามรอบ (จำนวนรอบที่ช่องนับเสร็จไปแล้ว):</span>' + (nDone ? rdHtml : '<span class="small muted">ยังไม่มีช่องที่นับเสร็จ</span>') + '</div>' +
+    '<div class="stk-rd-row"><div class="small muted">ความคืบหน้าแยกตามรอบ (รอบที่ 2 ขึ้นไป = เฉพาะช่องที่ไม่ตรงและต้องนับซ้ำ)</div>' + rdHtml + '</div>' +
     '<div class="stk-prog"><div class="stk-bar"><i class="done" style="width:' + (s.kBins ? nDone * 100 / s.kBins : 0) + '%"></i><i class="prog" style="width:' + (s.kBins ? nProg * 100 / s.kBins : 0) + '%"></i></div>' +
       '<div class="stk-nums"><span>✔ นับเสร็จ <b>' + nDone.toLocaleString() + '</b> / ' + s.kBins.toLocaleString() + ' ช่อง (' + dPct + '%)</span><span class="stk-n-prog">กำลังนับ <b>' + nProg + '</b></span><span class="stk-n-todo">ยังไม่นับ <b>' + Math.max(0, s.kBins - nDone - nProg).toLocaleString() + '</b></span></div></div>' +
     'ช่องที่ Kingdee มีของ: นับแล้ว <b>' + s.counted.toLocaleString() + '</b> / ' + s.kBins.toLocaleString() + ' (' + pct + '%)' +
