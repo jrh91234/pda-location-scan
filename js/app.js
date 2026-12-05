@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-1100'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-1107'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -59,7 +59,7 @@ function itemLines(r, qtyHtml, locHtml) {
   function line(k, v, cls) { return '<div class="il' + (cls ? ' ' + cls : '') + '"><span class="il-k">' + k + '</span><span class="il-v">' + (v || '<span class="muted">-</span>') + '</span></div>'; }
   return '<div class="ilines">' +
     line('ชื่อ', b.name ? esc(b.name) : '', 'il-name') +
-    line('Spec', b.spec ? esc(b.spec) : '', 'il-spec') +
+    line('Spec', (b.spec || kdSpecOf(r.part_code)) ? esc(b.spec || kdSpecOf(r.part_code)) : '', 'il-spec') + // BOM ก่อน ไม่มี → ใช้ Spec จาก Kingdee
     line('จำนวน', qtyHtml !== undefined ? qtyHtml : esc(fmtQty(r.qty, r.unit))) +
     line('Lot', (r.lot_no ? esc(r.lot_no) : '') + (r.pkg_ref ? ' <span class="muted small">· Pkg ' + esc(r.pkg_ref) + '</span>' : '')) +
     line('Location', locHtml !== undefined ? locHtml : (r.location ? '<span class="loc-pill">' + esc(r.location) + '</span>' : '')) +
