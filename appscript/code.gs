@@ -852,7 +852,7 @@ function getPartPackages(partCode) {
 // รอบนับ (เวลาเริ่ม) เก็บใน Script Properties · เครื่องหมาย "นับช่องนี้เสร็จ" เก็บในชีต CountMarks
 // ยอด Kingdee หน้าเว็บดึงเองจาก OnHand-Inventory-Planner (อัปเดตทุก 10 นาที) — ฝั่งนี้ไม่ต้องใช้สิทธิ์ดึง URL ภายนอก
 const MARK_SHEET = 'CountMarks';
-const MARK_HEADERS = ['at', 'location', 'done', 'by'];
+const MARK_HEADERS = ['at', 'location', 'done', 'by', 'pass']; // pass: 1 = นับรอบแรก · 2 = นับซ้ำ (ช่องที่ไม่ตรง)
 
 function markSheet_() {
   const ss = book_();
@@ -863,24 +863,32 @@ function markSheet_() {
     sh.setFrozenRows(1);
     sh.getRange(1, 2, sh.getMaxRows(), 1).setNumberFormat('@');
     sh.getRange(1, 4, sh.getMaxRows(), 1).setNumberFormat('@');
+  } else if (sh.getLastColumn() < MARK_HEADERS.length) {
+    sh.getRange(1, MARK_HEADERS.length).setValue('pass'); // ชีตเดิมมี 4 คอลัมน์ → เพิ่มหัว pass
   }
   return sh;
 }
 function countRound_() {
   try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('COUNT_ROUND') || 'null'); } catch (e) { return null; }
 }
-/** รอบนับปัจจุบัน + ช่องที่กด "นับเสร็จ" ในรอบนี้ { loc: [at, by] } */
+/** รอบนับปัจจุบัน + ช่องที่กด "นับเสร็จ" ในรอบนี้ · marks = รอบแรก { loc: [at, by] }
+ *  marks2 = นับซ้ำ (ช่องที่ไม่ตรงนับซ้ำได้หลายครั้งจนกว่าจะตรง) { loc: [[at, by], ...] } — ยกเลิก = ลบครั้งล่าสุด */
 function getCountState() {
-  const round = countRound_(), marks = {};
+  const round = countRound_(), marks = {}, marks2 = {};
   const sh = book_().getSheetByName(MARK_SHEET);
   if (sh && sh.getLastRow() > 1) {
-    sh.getRange(2, 1, sh.getLastRow() - 1, MARK_HEADERS.length).getValues().forEach(function (r) {
-      const at = fmt_(r[0]), loc = String(r[1] || '');
+    sh.getRange(2, 1, sh.getLastRow() - 1, Math.min(MARK_HEADERS.length, sh.getLastColumn())).getValues().forEach(function (r) {
+      const at = fmt_(r[0]), loc = String(r[1] || ''), done = String(r[2]) === '1' || r[2] === true || r[2] === 1;
       if (!loc || (round && round.start && at < round.start)) return;
-      if (String(r[2]) === '1' || r[2] === true || r[2] === 1) marks[loc] = [at, String(r[3] || '')]; else delete marks[loc];
+      if (String(r[4]) === '2') {
+        const l = marks2[loc] || (marks2[loc] = []);
+        if (done) l.push([at, String(r[3] || '')]); else l.pop();
+        if (!l.length) delete marks2[loc];
+      } else if (done) marks[loc] = [at, String(r[3] || '')];
+      else { delete marks[loc]; delete marks2[loc]; } // ยกเลิกรอบแรก → ล้างการนับซ้ำของช่องนั้นด้วย
     });
   }
-  return { round: round, marks: marks, now: fmt_(new Date()) };
+  return { round: round, marks: marks, marks2: marks2, now: fmt_(new Date()) };
 }
 /** เริ่มรอบนับใหม่: start = 'yyyy-MM-dd HH:mm' (ว่าง = ตอนนี้) */
 function setCountRound(opt, by) {
@@ -891,12 +899,12 @@ function setCountRound(opt, by) {
   PropertiesService.getScriptProperties().setProperty('COUNT_ROUND', JSON.stringify(round));
   return getCountState();
 }
-/** กด / ยกเลิก "นับช่องนี้เสร็จ" */
-function markBinCounted(loc, done, by) {
+/** กด / ยกเลิก "นับช่องนี้เสร็จ" · pass 2 = นับซ้ำ */
+function markBinCounted(loc, done, by, pass) {
   loc = clean_(loc, 30);
   if (!/^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/.test(loc)) throw new Error('Location ไม่ถูกต้อง');
   const sh = markSheet_();
-  sh.getRange(sh.getLastRow() + 1, 1, 1, MARK_HEADERS.length).setValues([[fmt_(new Date()), loc, done ? 1 : 0, clean_(by, 60)]]);
+  sh.getRange(sh.getLastRow() + 1, 1, 1, MARK_HEADERS.length).setValues([[fmt_(new Date()), loc, done ? 1 : 0, clean_(by, 60), Number(pass) === 2 ? 2 : 1]]);
   return getCountState();
 }
 
