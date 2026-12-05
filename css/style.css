@@ -748,9 +748,8 @@ main.view-kd > .map-top, .map-top.tall { position: static; }
 
 
 /* หน้านับสต๊อก: ยังไม่นับ = เทาเข้ม · กำลังสแกน = ฟ้า · นับเสร็จ = สีผลลัพธ์ + ✔ */
-.cell.kd-todo, .lg.kd-todo { background: #cfd6e2; border-color: #9aa6b8; color: #374151; }
+.cell.kd-stk-todo, .lg.kd-stk-todo { background: #cfd6e2; border-color: #9aa6b8; color: #374151; }
 .cell.kd-prog, .lg.kd-prog { background: #3b82f6; border-color: #2563eb; color: #fff; }
-.cell.kd-done { font-size: 14px; box-shadow: none; border-width: 2px; border-color: #0b6; }
 .stk-prog { margin-bottom: 6px; }
 .stk-bar { display: flex; height: 12px; border-radius: 6px; background: #e5e9f0; overflow: hidden; }
 .stk-bar i { display: block; height: 100%; }
