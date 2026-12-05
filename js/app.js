@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-0138'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-0330'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3674,6 +3674,17 @@ var KD_ST = {
   missing: ['🔴', 'หาไม่เจอ', 'Kingdee มี แต่นับเสร็จแล้วไม่เจอของ'],
   extra: ['🟣', 'เกิน', 'นับเจอ แต่ Kingdee ไม่มีในช่องนี้']
 };
+// นับซ้ำ: รอบแรกกด "นับเสร็จ" แล้วไม่ตรง → ให้อีกคนนับซ้ำ · ยังไม่ตรงก็นับซ้ำอีกจนกว่าจะตรง
+var KD_STAGE = {
+  recount: ['🔁', 'ต้องนับซ้ำ', 'นับรอบแรกแล้วไม่ตรง Kingdee — ให้อีกคนไปนับซ้ำ'],
+  fixed: ['🟢', 'ตรงหลังนับซ้ำ', 'นับซ้ำแล้วตรงกับ Kingdee']
+};
+function kdIco(b) { return b.stage === 'recount' ? KD_STAGE.recount[0] : KD_ST[b.st][0]; }
+function kdLabel(b) { return b.stage === 'recount' ? 'ต้องนับซ้ำ' + (b.rc ? ' (ครั้งที่ ' + (b.rc + 1) + ')' : '') : b.stage ? KD_STAGE[b.stage][1] : KD_ST[b.st][1]; }
+function kdLastBy(b) { return b.marked2 ? b.marked2[b.marked2.length - 1] : b.marked; } // คนนับล่าสุด [at, by]
+function setKdCount(d) {
+  KD.count = { round: d.round, marks: d.marks || {}, marks2: d.marks2 || {} }; storeJson('pda_kd_count', KD.count); kdCompute.key = null;
+}
 
 function loadKd(force) {
   if (KD.loading) return;
@@ -3709,9 +3720,9 @@ function loadCount() {
   loadCount.busy = true;
   api('getCountState').then(function (d) {
     loadCount.busy = false;
-    var changed = JSON.stringify(d.round) + JSON.stringify(d.marks) !== JSON.stringify(KD.count.round) + JSON.stringify(KD.count.marks);
-    KD.count = { round: d.round, marks: d.marks || {} }; storeJson('pda_kd_count', KD.count);
-    if (changed) { kdCompute.key = null; kdRefreshViews(); }
+    var changed = JSON.stringify([d.round, d.marks, d.marks2 || {}]) !== JSON.stringify([KD.count.round, KD.count.marks, KD.count.marks2 || {}]);
+    setKdCount(d);
+    if (changed) kdRefreshViews();
   }, function () { loadCount.busy = false; });
 }
 function kdRefreshViews() {
@@ -3731,8 +3742,8 @@ function kdFmt(n) { return n == null ? '—' : (Math.round(n * 1000) / 1000).toL
 // เทียบทั้งคลัง: ต่อช่อง → { st, keys:[{key, part, lot, k, a, eq}], nk, na, nd, marked }
 function kdCompute() {
   // ไม่นับข้อมูลทดสอบ (ผู้บันทึกชื่อ ทดสอบ / test) — เหมือนตอน Export
-  var items = mapAllItems().filter(function (it) { return !isTestUser(it.by); }), cnt = KD.count || {}, round = cnt.round, marks = cnt.marks || {};
-  var key = [KD.rows.length, KD.snapshotAt, KD.mode, MAP.itemsSig, items.length, JSON.stringify(round), Object.keys(marks).length, MAP.loadedAt].join('|');
+  var items = mapAllItems().filter(function (it) { return !isTestUser(it.by); }), cnt = KD.count || {}, round = cnt.round, marks = cnt.marks || {}, marks2 = cnt.marks2 || {};
+  var key = [KD.rows.length, KD.snapshotAt, KD.mode, MAP.itemsSig, items.length, JSON.stringify([round, marks, marks2]), MAP.loadedAt].join('|');
   if (kdCompute.key === key && kdCompute.v) return kdCompute.v;
   var lot = KD.mode === 'lot', K = {}, A = {};
   function kk(part, l) { return lot ? part + '|' + l : part; }
@@ -3748,7 +3759,7 @@ function kdCompute() {
     e.n++; if (it.pending) e.pending++; e.lots[it.lot] = 1;
     if (it.at) { if (!e.at || it.at > e.at) { e.at = it.at; e.by = it.by; } if (!e.at0 || it.at < e.at0) e.at0 = it.at; }
   });
-  var map = (MAP.data && MAP.data.map) || {}, out = {}, sum = { todo: 0, match: 0, diff: 0, missing: 0, extra: 0, kBins: 0, counted: 0 };
+  var map = (MAP.data && MAP.data.map) || {}, out = {}, sum = { todo: 0, match: 0, diff: 0, missing: 0, extra: 0, kBins: 0, counted: 0, recount: 0, fixed: 0, check: 0 };
   Object.keys(K).concat(Object.keys(A)).forEach(function (loc) {
     if (out[loc]) return;
     var k = K[loc] || {}, a = A[loc] || {}, keys = [], nd = 0;
@@ -3766,8 +3777,11 @@ function kdCompute() {
     var counted = !round || !!marked || !!(last && last >= round.start) || keys.some(function (y) { return y.a && y.a.pending; });
     var st = !nk ? 'extra' : !na ? (marked ? 'missing' : 'todo') : nd ? 'diff' : 'match';
     if (round && !counted) st = 'todo';
-    out[loc] = { loc: loc, st: st, keys: keys, nk: nk, na: na, nd: nd, marked: marked, counted: counted, last: last };
-    sum[st]++;
+    var marked2 = marks2[loc] && marks2[loc].length && Array.isArray(marks2[loc][0]) ? marks2[loc] : null, bad = st === 'diff' || st === 'missing' || st === 'extra';
+    // ขั้นนับซ้ำ: ไม่ตรง + กดนับรอบแรกแล้ว → ต้องนับซ้ำ (ไม่ตรงอีกก็นับซ้ำต่อจนกว่าจะตรง) · ตรงหลังนับซ้ำ = เสร็จ
+    var stage = bad ? (marked ? 'recount' : null) : (st === 'match' && marked2 ? 'fixed' : null);
+    out[loc] = { loc: loc, st: st, keys: keys, nk: nk, na: na, nd: nd, marked: marked, marked2: marked2, rc: marked2 ? marked2.length : 0, stage: stage, counted: counted, last: last };
+    sum[st]++; if (stage) sum[stage]++; else if (bad) sum.check++;
     if (nk) { sum.kBins++; if (st !== 'todo') sum.counted++; }
   });
   kdCompute.key = key;
@@ -3796,7 +3810,8 @@ function kdTopHtml() {
         '<span>เลขในช่อง = จำนวนวันของที่อยู่นานสุดในช่อง</span></div>'
       : '<div class="map-legend small">' + Object.keys(KD_ST).map(function (k) {
       return '<span title="' + esc(KD_ST[k][2]) + '"><i class="lg kd-' + k + '"></i>' + KD_ST[k][1] + '</span>';
-    }).join('') + '<span><i class="lg kd-done-lg">✔</i>กดนับเสร็จแล้ว</span><span><i class="lg kd-moved-lg"></i>Kingdee เปลี่ยน (ช่วงที่เลือก)</span></div>') +
+    }).join('') + '<span title="' + esc(KD_STAGE.recount[2]) + '"><i class="lg kd-recount-lg"></i>ต้องนับซ้ำ</span>' +
+      '<span><i class="lg kd-done-lg">✔</i>กดนับเสร็จแล้ว</span><span><i class="lg kd-moved-lg"></i>Kingdee เปลี่ยน (ช่วงที่เลือก)</span></div>') +
     '<div id="kdList"></div><div id="kdMoves"></div>';
 }
 function kdOptsSummary() {
@@ -3907,7 +3922,7 @@ function openKdRound() {
     var st = $('kdrStart').value.replace('T', ' ');
     this.disabled = true;
     api('setCountRound', { start: st, name: $('kdrName').value }, S.user).then(function (d) {
-      KD.count = { round: d.round, marks: d.marks || {} }; storeJson('pda_kd_count', KD.count); kdCompute.key = null;
+      setKdCount(d);
       closeModal(); toast('เริ่มรอบนับแล้ว'); kdRefreshViews();
     }, function (err) { toast(err.message, 3000); $('kdrOk').disabled = false; });
   };
@@ -3917,6 +3932,7 @@ function renderKdSummary(x) {
   var s = x.sum, pct = s.kBins ? Math.round(s.counted / s.kBins * 100) : 0;
   el.innerHTML = 'ช่องที่ Kingdee มีของ: นับแล้ว <b>' + s.counted.toLocaleString() + '</b> / ' + s.kBins.toLocaleString() + ' (' + pct + '%)' +
     ' · 🟢 ' + s.match + ' · 🟡 ' + s.diff + ' · 🔴 ' + s.missing + ' · 🟣 ' + s.extra + ' · ⚪ ' + s.todo +
+    (s.recount || s.fixed ? '<br>นับซ้ำ: 🔁 ยังต้องนับซ้ำ <b>' + s.recount + '</b> ช่อง · 🟢 นับซ้ำจนตรงแล้ว <b>' + s.fixed + '</b> ช่อง' : '') +
     (MAP.err ? ' <span class="err-text">(อัปเดตผังไม่ได้: ' + esc(MAP.err) + ')</span>' : '') +
     (!KD.rows.length && !KD.loading ? ' <span class="err-text">· ยังไม่มียอด Kingdee</span>' : '');
   renderKdList(x);
@@ -3926,13 +3942,14 @@ function kdCellHtml(code, x) {
   var ag = KD.color === 'age' && b ? kdBinAge().bins[code] : null;
   if (KD.color === 'age') cls = 'cell ' + (ag ? 'kd-age kd-age' + kdAgeBand(ag.days) : b ? 'kd-age-none' : 'empty');
   if (b && b.marked) cls += ' kd-done';
+  if (b && b.stage === 'recount' && KD.color !== 'age') cls += ' kd-recount';
   if (x.moved && x.moved[code]) cls += ' kd-moved';
   if (KDF.hits && KDF.hits[code]) cls += KDF.hits[code] === 'lot' ? ' kdf-hit' : ' kdf-hit2';
   if (KDF.pkgState === 'found' && KDF.pkgRecs.some(function (x) { return x.location === code; })) cls += ' kdf-pkg-cell';
   if (code === S.location) cls += ' cur';
   var txt = !b ? '' : b.st === 'todo' ? (b.nk > 1 ? b.nk : '') : b.st === 'diff' ? b.nd : b.st === 'extra' ? (b.na > 1 ? b.na : '') : '';
   if (KD.color === 'age') txt = ag ? ag.days : '';
-  return '<td><button class="' + cls + '" data-cell="' + code + '" title="' + code + (ag ? ' · อยู่ช่องนี้ ' + kdAgeText(ag) : '') + (b ? ' · ' + KD_ST[b.st][1] + ' · Kingdee ' + b.nk + ' รายการ · นับได้ ' + b.na + ' รายการ' : '') + '">' + txt + '</button></td>';
+  return '<td><button class="' + cls + '" data-cell="' + code + '" title="' + code + (ag ? ' · อยู่ช่องนี้ ' + kdAgeText(ag) : '') + (b ? ' · ' + kdLabel(b) + ' · Kingdee ' + b.nk + ' รายการ · นับได้ ' + b.na + ' รายการ' : '') + '">' + txt + '</button></td>';
 }
 // รายการช่องที่ต้องดู (กรองตามสถานะ)
 function renderKdList(x) {
@@ -3952,19 +3969,25 @@ function renderKdList(x) {
     return;
   }
   var f = KD.filter, list = Object.keys(x.bins).filter(function (loc) {
-    var st = x.bins[loc].st; return f === 'diff' ? (st === 'diff' || st === 'missing' || st === 'extra') : st === f;
+    var b = x.bins[loc], st = b.st;
+    if (f === 'recount') return b.stage === f;
+    return f === 'diff' ? (st === 'diff' || st === 'missing' || st === 'extra') && !b.stage : st === f;
   }).sort();
-  var chips = [['diff', 'ต้องตรวจ (' + (x.sum.diff + x.sum.missing + x.sum.extra) + ')'], ['todo', '⚪ ยังไม่นับ (' + x.sum.todo + ')'], ['match', '🟢 ตรง (' + x.sum.match + ')']];
+  var chips = [['diff', 'ต้องตรวจ (' + x.sum.check + ')'], ['recount', '🔁 ต้องนับซ้ำ (' + x.sum.recount + ')'],
+    ['todo', '⚪ ยังไม่นับ (' + x.sum.todo + ')'], ['match', '🟢 ตรง (' + x.sum.match + ')']];
+  var hint = f === 'recount' ? '<div class="small muted">ช่องที่นับรอบแรกแล้วไม่ตรง Kingdee — ให้<b>อีกคน</b>ไปนับซ้ำ แก้ในแอปให้ตรงของจริง แล้วกด "✔ นับซ้ำเสร็จ" · ถ้ายังไม่ตรงต้องนับซ้ำอีกจนกว่าจะตรง</div>'
+    : f === 'diff' && list.length ? '<div class="small muted">ไม่ตรง แต่ยังไม่กด "นับรอบแรกเสร็จ" — นับให้ครบแล้วกดนับเสร็จ ช่องจะไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' : '';
   var lim = (mapWide() ? 30 : 5) + (KD.more || 0); // มือถือ: แสดงน้อยก่อน ไม่ทำกล่องเลื่อนซ้อนในหน้า · กดดูเพิ่มทีละ 30
   var shown = list.slice(0, lim);
   var html = '<div class="find-box"><div class="kd-chips">' + chips.map(function (c) {
       return '<button type="button" class="find-zone' + (f === c[0] ? ' on' : '') + '" data-kdf="' + c[0] + '">' + c[1] + '</button>';
-    }).join('') + '</div>' +
+    }).join('') + '</div>' + hint +
     (list.length ? '<div class="find-list">' + shown.map(function (loc) {
       var b = x.bins[loc], first = b.keys[0];
-      return '<button type="button" class="find-item" data-kdc="' + loc + '"><span class="kd-ico">' + KD_ST[b.st][0] + '</span>' +
-        '<span class="find-main"><span class="find-top"><span class="loc-pill">' + loc + '</span> ' + KD_ST[b.st][1] + (b.marked ? ' ✔' : '') + '</span>' +
-        '<span class="find-sub muted">Kingdee ' + b.nk + ' รายการ · นับได้ ' + b.na + ' รายการ' + (b.nd && b.st === 'diff' ? ' · ต่าง ' + b.nd : '') + '</span>' +
+      return '<button type="button" class="find-item" data-kdc="' + loc + '"><span class="kd-ico">' + kdIco(b) + '</span>' +
+        '<span class="find-main"><span class="find-top"><span class="loc-pill">' + loc + '</span> ' + kdLabel(b) + (b.stage === 'recount' ? ' · ' + KD_ST[b.st][1] : '') + (b.marked ? ' ✔' : '') + '</span>' +
+        '<span class="find-sub muted">Kingdee ' + b.nk + ' รายการ · นับได้ ' + b.na + ' รายการ' + (b.nd && b.st === 'diff' ? ' · ต่าง ' + b.nd : '') +
+          (b.marked ? ' · รอบแรก ' + esc(b.marked[1]) : '') + (b.marked2 ? ' · นับซ้ำล่าสุด ' + esc(kdLastBy(b)[1]) : '') + '</span>' +
         (first ? '<span class="find-sub">' + esc(first.part) + (first.lot ? ' · ' + esc(first.lot) : '') + (b.keys.length > 1 ? ' +' + (b.keys.length - 1) : '') + (kdSpecOf(first.part) ? ' · ' + kdSpecHtml(first.part) : '') + '</span>' : '') +
         '</span></button>';
     }).join('') + '</div>' + (list.length > lim ? '<button type="button" class="btn small" id="kdMore">ดูเพิ่ม (อีก ' + (list.length - lim) + ' ช่อง)</button>' : '') +
@@ -4345,7 +4368,9 @@ function openKdCell(code) {
   var x = kdCompute(), b = x.bins[code], st = b ? b.st : null;
   openModal('<h3>เทียบ Kingdee <span class="loc-pill">' + esc(code) + '</span></h3>' +
     '<p class="small">' + (st ? KD_ST[st][0] + ' <b>' + KD_ST[st][1] + '</b> — ' + KD_ST[st][2] : 'ไม่มีข้อมูล') +
-      (b && b.marked ? '<br>✔ กดนับเสร็จโดย ' + esc(b.marked[1]) + ' · ' + esc(fmtWhen(b.marked[0])) : '') +
+      (b && b.stage ? '<br>' + KD_STAGE[b.stage][0] + ' <b>' + kdLabel(b) + '</b> — ' + KD_STAGE[b.stage][2] + (b.stage === 'recount' && b.rc ? ' · นับซ้ำไปแล้ว ' + b.rc + ' ครั้งยังไม่ตรง ต้องนับซ้ำอีกจนกว่าจะตรง' : '') : '') +
+      (b && b.marked ? '<br>✔ นับรอบแรกโดย <b>' + esc(b.marked[1]) + '</b> · ' + esc(fmtWhen(b.marked[0])) : '') +
+      (b && b.marked2 ? b.marked2.map(function (m, i) { return '<br>✔ นับซ้ำครั้งที่ ' + (i + 1) + ' โดย <b>' + esc(m[1]) + '</b> · ' + esc(fmtWhen(m[0])); }).join('') : '') +
       (b && b.last ? '<br><span class="muted">เคลื่อนไหวล่าสุดในแอป ' + esc(agoText(b.last)) + '</span>' : '') + '</p>' +
     '<div class="kd-scroll">' + kdTableHtml(b) +
       (function () {
@@ -4354,18 +4379,40 @@ function openKdCell(code) {
       })() + '</div>' +
     '<p class="muted small">ยอด Kingdee ณ ' + esc(fmtWhen(kdSnapText())) + ' · ระดับ ' + (KD.mode === 'lot' ? 'รหัส + Lot' : 'รหัส') + '</p>' +
     '<div class="actions">' +
-      '<button class="btn ' + (b && b.marked ? '' : 'primary') + '" id="kdMark">' + (b && b.marked ? 'ยกเลิก "นับเสร็จ"' : '✔ นับช่องนี้เสร็จ') + '</button>' +
+      (b && b.stage === 'recount' ? '<button class="btn primary" id="kdMark2" data-done="1">✔ นับซ้ำเสร็จ' + (b.rc ? ' (ครั้งที่ ' + (b.rc + 1) + ')' : '') + '</button>' : '') +
+      (b && b.marked2 ? '<button class="btn" id="kdMark2u">ยกเลิกนับซ้ำครั้งล่าสุด</button>' : '') +
+      (b && b.marked2 ? '' : '<button class="btn ' + (b && b.marked ? '' : 'primary') + '" id="kdMark">' + (b && b.marked ? 'ยกเลิก "นับรอบแรก"' : '✔ นับรอบแรกเสร็จ') + '</button>') +
       '<button class="btn" id="cellUse">📍 ไปนับช่องนี้</button><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
   $('cellUse').onclick = function () { S.location = code; store('pda_loc', code); closeModal(); S.view = 'scan'; render(); toast('ตั้ง Location เป็น ' + code); };
-  $('kdMark').onclick = function () {
-    if (!S.user) { openUserModal(); return; }
-    var done = !(b && b.marked), btn = this; btn.disabled = true;
-    api('markBinCounted', code, done, S.user).then(function (d) {
-      KD.count = { round: d.round, marks: d.marks || {} }; storeJson('pda_kd_count', KD.count); kdCompute.key = null;
-      closeModal(); toast(done ? 'บันทึก ' + code + ' นับเสร็จแล้ว' : 'ยกเลิกนับเสร็จ ' + code); kdRefreshViews();
+  function mark(btn, done, pass) {
+    btn.disabled = true;
+    api('markBinCounted', code, done, S.user, pass).then(function (d) {
+      setKdCount(d); closeModal(); kdRefreshViews();
+      var nb = kdCompute().bins[code];
+      toast(!done ? (pass === 2 ? 'ยกเลิกนับซ้ำ ' : 'ยกเลิกนับรอบแรก ') + code
+        : pass === 2 ? (nb && nb.stage === 'fixed' ? '🟢 ' + code + ' นับซ้ำแล้วตรง Kingdee' : '🔁 ' + code + ' ยังไม่ตรง — ต้องนับซ้ำอีกครั้ง')
+        : nb && nb.stage === 'recount' ? '🔁 ' + code + ' ไม่ตรง Kingdee — ส่งให้อีกคนนับซ้ำ' : 'บันทึก ' + code + ' นับเสร็จแล้ว', 3000);
     }, function (err) { btn.disabled = false; toast(err.message, 3000); });
+  }
+  if ($('kdMark')) $('kdMark').onclick = function () {
+    if (!S.user) { openUserModal(); return; }
+    mark(this, !(b && b.marked), 1);
   };
+  if ($('kdMark2')) $('kdMark2').onclick = function () {
+    if (!S.user) { openUserModal(); return; }
+    var btn = this, done = true, lastBy = kdLastBy(b);
+    // กติกา: คนนับซ้ำควรเป็นคนละคนกับคนที่นับครั้งก่อน
+    if (lastBy && String(lastBy[1]).trim().toLowerCase() === String(S.user).trim().toLowerCase()) {
+      var sh = $('modal').querySelector('.sheet'), w = document.createElement('div');
+      w.className = 'msg err'; w.id = 'kdSame';
+      w.innerHTML = 'คุณ (' + esc(S.user) + ') เป็นคนนับครั้งก่อนของช่องนี้ — ควรให้<b>คนอื่น</b>นับซ้ำ<div class="actions"><button class="btn warn" id="kdSameOk">บันทึกเองอยู่ดี</button></div>';
+      if (!$('kdSame')) { sh.insertBefore(w, sh.querySelector('.actions')); $('kdSameOk').onclick = function () { this.disabled = true; mark(btn, true, 2); }; }
+      return;
+    }
+    mark(btn, done, 2);
+  };
+  if ($('kdMark2u')) $('kdMark2u').onclick = function () { if (!S.user) { openUserModal(); return; } mark(this, false, 2); };
 }
 // หน้าสแกน: Kingdee บอกว่าช่องนี้มีอะไร → ติ๊กเมื่อสแกนเจอ
 function renderKdLoc() {
@@ -4399,18 +4446,20 @@ function exportKdDiff() {
           'Kingdee จำนวน': y.k ? y.k.q : '', 'Kingdee หน่วย': y.k ? y.k.unit : '',
           'นับได้ จำนวน': y.a && !y.a.noQty ? y.a.q : '', 'นับได้ หน่วย': y.a ? y.a.unit : '', 'กล่อง': y.a ? y.a.n : '',
           'ผลต่าง (นับ − Kingdee)': y.k && y.a && !y.a.noQty && !y.unitBad ? y.a.q - y.k.q : '',
-          'คลัง (Kingdee)': y.k ? y.k.wh : '', 'นับเสร็จโดย': b.marked ? b.marked[1] : ''
+          'คลัง (Kingdee)': y.k ? y.k.wh : '', 'นับรอบแรกโดย': b.marked ? b.marked[1] : '', 'นับซ้ำ (ครั้ง)': b.rc || '', 'นับซ้ำล่าสุดโดย': b.marked2 ? kdLastBy(b)[1] : '',
+          'ผลสรุป': b.stage ? KD_STAGE[b.stage][1] : (b.st === 'diff' || b.st === 'missing' || b.st === 'extra') ? 'ยังไม่กดนับรอบแรก' : ''
         });
       });
     });
     var s = x.sum, r = KD.count.round;
     var wb = XLSX.utils.book_new();
     var ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Location': '(ไม่มีผลต่าง)' }]);
-    ws['!cols'] = [12, 10, 16, 14, 30, 18, 14, 12, 8, 12, 8, 6, 14, 30, 14].map(function (w) { return { wch: w }; });
+    ws['!cols'] = [12, 10, 16, 14, 30, 18, 14, 12, 8, 12, 8, 6, 14, 30, 14, 14, 10, 16, 16].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws, 'ผลต่าง');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
       ['ยอด Kingdee ณ', kdSnapText()], ['รอบนับ', r ? (r.name || '') + ' เริ่ม ' + r.start : '(ไม่ได้ตั้ง)'], ['เทียบระดับ', KD.mode === 'lot' ? 'รหัส + Lot' : 'รหัส'],
       ['ช่องที่ Kingdee มีของ', s.kBins], ['นับแล้ว', s.counted], ['ตรง', s.match], ['ไม่ตรง', s.diff], ['หาไม่เจอ', s.missing], ['เกิน', s.extra], ['ยังไม่นับ', s.todo],
+      ['ยังต้องนับซ้ำ', s.recount], ['นับซ้ำจนตรงแล้ว', s.fixed],
       ['ส่งออกโดย', S.user || ''], ['เวลา', new Date().toLocaleString('th-TH')]
     ]), 'สรุป');
     var d = new Date();
