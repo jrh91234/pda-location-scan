@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-1159'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261205-1204'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4379,9 +4379,65 @@ function renderKdRound() {
     ? '<span>📋 รอบนับ' + (r.name ? ' <b>' + esc(r.name) + '</b>' : '') + ' เริ่ม <b>' + esc(fmtWhen(r.start)) + '</b>' + (r.by ? ' · ตั้งโดย ' + esc(r.by) : '') + '</span>'
     : '<span class="muted">ยังไม่ได้ตั้งรอบนับ — เทียบกับของทั้งหมดในแอปตอนนี้</span>') +
     '<button class="btn small" id="kdRoundBtn">' + (r ? 'เริ่มรอบใหม่' : '▶ เริ่มรอบนับ') + '</button>' +
+    '<button class="btn small" id="kdRoundsHist">🗂 รอบที่ผ่านมา</button>' +
     '<button class="btn small primary" id="kdExportStock">⬇ Excel นับสต๊อก</button>';
   $('kdRoundBtn').onclick = openKdRound;
+  $('kdRoundsHist').onclick = openCountRounds;
   $('kdExportStock').onclick = exportStockCount;
+}
+// ===== รอบนับที่ผ่านมา: ดูรายการ / ส่งออก Excel / ลบทั้งรอบ (ต้องใส่รหัสแอดมิน) =====
+function openCountRounds() {
+  openModal('<h3>🗂 รอบนับที่ผ่านมา</h3><div id="crBody" class="center muted pad">กำลังโหลด…</div>' +
+    '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
+  $('mCancel').onclick = closeModal;
+  api('listCountRounds').then(function (d) {
+    var el = $('crBody'); if (!el) return;
+    if (!d.rounds.length) { el.innerHTML = '<div class="muted">ยังไม่มีข้อมูลการนับในรอบไหนเลย</div>'; return; }
+    el.className = '';
+    el.innerHTML = '<div class="find-list cr-list">' + d.rounds.map(function (r, i) {
+      return '<div class="cr-item' + (r.current ? ' cur' : '') + '"><div><b>' + esc(r.name || '(ไม่ได้ตั้งชื่อรอบ)') + '</b>' + (r.current ? ' <span class="tag">รอบปัจจุบัน</span>' : '') +
+        '<br><span class="small muted">เริ่ม ' + esc(fmtWhen(r.start)) + ' · ' + r.items.toLocaleString() + ' รายการ · ' + r.locs.toLocaleString() + ' ช่อง' +
+        (r.by.length ? '<br>👤 ' + esc(r.by.join(', ')) : '') + '</span></div>' +
+        '<div class="cr-act"><button class="btn small" data-crx="' + i + '">⬇ Excel</button><button class="btn small danger" data-crd="' + i + '">🗑 ลบ</button></div></div>';
+    }).join('') + '</div>';
+    Array.prototype.forEach.call(el.querySelectorAll('[data-crx]'), function (b) { b.onclick = function () { exportCountRound(d.rounds[Number(b.getAttribute('data-crx'))], b); }; });
+    Array.prototype.forEach.call(el.querySelectorAll('[data-crd]'), function (b) { b.onclick = function () { deleteCountRoundUi(d.rounds[Number(b.getAttribute('data-crd'))]); }; });
+  }, function (err) { var el = $('crBody'); if (el) el.innerHTML = '<div class="err-text">' + esc(err.message) + '</div>'; });
+}
+function exportCountRound(r, btn) {
+  btn.disabled = true;
+  Promise.all([loadScriptOnce(XLSX_URL), api('getCountScans', r.start)]).then(function (res) {
+    btn.disabled = false;
+    var rows = res[1].items.map(function (it) {
+      return { 'Location': it[0], 'ครั้งที่นับ': it[10], 'รหัสสินค้า': it[1], 'Lot': it[2], 'จำนวน': it[4], 'หน่วย': it[5], 'คนนับ': it[6], 'เวลานับ': it[3], 'QR': it[9] };
+    }).sort(function (a, b) { return a.Location < b.Location ? -1 : a.Location > b.Location ? 1 : a['ครั้งที่นับ'] - b['ครั้งที่นับ']; });
+    var wb = XLSX.utils.book_new(), ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Location': '(ไม่มีรายการ)' }]);
+    ws['!cols'] = [12, 10, 16, 14, 10, 8, 16, 16, 28].map(function (w) { return { wch: w }; });
+    XLSX.utils.book_append_sheet(wb, ws, 'รายการนับ');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['รอบ', r.name || ''], ['เริ่ม', r.start], ['รายการ', r.items], ['ช่อง', r.locs], ['คนนับ', r.by.join(', ')], ['ส่งออกโดย', S.user || ''], ['เวลา', new Date().toLocaleString('th-TH')]]), 'สรุป');
+    XLSX.writeFile(wb, 'นับสต๊อก_รอบ_' + String(r.start).replace(/[^0-9]/g, '').slice(0, 12) + '.xlsx');
+    toast('ดาวน์โหลด ' + rows.length + ' รายการ');
+  }, function (err) { btn.disabled = false; toast(err.message === 'load failed' ? 'โหลดตัวสร้าง Excel ไม่ได้' : err.message, 3000); });
+}
+function deleteCountRoundUi(r) {
+  if (!S.user) { openUserModal(); return; }
+  openModal('<h3>🗑 ลบรอบนับ</h3>' +
+    '<p>ลบทั้งรอบ <b>' + esc(r.name || '(ไม่ได้ตั้งชื่อ)') + '</b> เริ่ม ' + esc(fmtWhen(r.start)) + '<br><b>' + r.items.toLocaleString() + ' รายการ · ' + r.locs.toLocaleString() + ' ช่อง</b></p>' +
+    (r.current ? '<div class="msg warn">นี่คือ<b>รอบปัจจุบัน</b> — ลบแล้วผังจะเริ่มนับใหม่ว่างเปล่า ทุกเครื่องจะเห็นผลทันที</div>' : '') +
+    '<p class="small muted">ระบบไม่ลบแถวออกจากชีต แต่ทำเครื่องหมายว่า "ลบ" พร้อมชื่อผู้ลบและเวลา (กู้คืนได้จากชีต CountScans)</p>' +
+    '<label>🔒 รหัสแอดมิน</label><input id="crPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
+    '<div class="actions"><button class="btn danger" id="crOk">🗑 ยืนยันลบทั้งรอบ</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
+  $('mCancel').onclick = function () { openCountRounds(); };
+  $('crOk').onclick = function () {
+    var pin = $('crPin').value.trim();
+    if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); $('crPin').focus(); return; }
+    this.disabled = true;
+    api('deleteCountRound', r.start, S.user, pin).then(function (d) {
+      if (d && d.state) setKdCount(d.state);
+      kdCompute.key = null; loadCountScans(true); kdRefreshViews();
+      toast('ลบรอบแล้ว ' + (d.deleted || 0) + ' รายการ', 3000); openCountRounds();
+    }, function (err) { $('crOk').disabled = false; beep(false); toast(err.message, 3000); $('crPin').value = ''; });
+  };
 }
 var ADMIN_PIN = '4321'; // รหัสแอดมินสำหรับเริ่มรอบนับใหม่ (ตรวจฝั่งเครื่อง)
 function openKdRound() {

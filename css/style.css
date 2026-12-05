@@ -811,3 +811,9 @@ body.stk-help-on .stk-help{display:block}
 .rack-zoom-body .rack-grid th.lv { position: sticky; left: 0; z-index: 3; background: var(--card); box-shadow: 4px 0 6px -4px rgba(0,0,0,.25); }
 .rack-zoom-body .rack-grid thead th { position: sticky; top: 0; z-index: 2; background: var(--card); }
 .rack-zoom-body .rack-grid thead th:first-child { left: 0; z-index: 4; }
+
+.cr-list { max-height: 55vh; overflow-y: auto; }
+.cr-item { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.cr-item.cur { background: #eef6ff; }
+.cr-act { display: flex; flex-direction: column; gap: 4px; }
+.btn.danger { background: #fdecec; color: #b42318; border-color: #f3b4b0; }
