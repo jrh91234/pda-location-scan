@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-1041'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-1050'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4558,11 +4558,16 @@ function renderKdRound() {
     '<button class="btn small" id="kdRoundBtn">' + (r ? 'เริ่มรอบใหม่' : '▶ เริ่มรอบนับ') + '</button>' +
     '<button class="btn small" id="kdBaseBtn">⚖ เทียบกับ: <b>' + (kdBase() === 'first' ? 'รอบแรก' : 'Kingdee') + '</b></button>' +
     '<button class="btn small" id="kdRoundsHist">🗂 รอบที่ผ่านมา</button>' +
-    (S.view === 'stock' ? '<button class="btn small" id="kdStkReport">📊 รายงานการนับ</button>' : '') +
+    (S.view === 'stock' ? '<button class="btn small" id="kdStkReport">📊 รายงานการนับ</button><button class="btn small" id="kdTagBtn">🏷️ กอง / พาเลท</button><button class="btn small" id="kdTagPrint">🖨️ พิมพ์ป้ายกอง</button>' : '') +
     '<button class="btn small primary" id="kdExportStock">⬇ Excel นับสต๊อก</button>';
   $('kdRoundBtn').onclick = openKdRound;
   $('kdRoundsHist').onclick = openCountRounds;
   if ($('kdStkReport')) $('kdStkReport').onclick = function () { openStkReport(); };
+  if ($('kdTagPrint')) $('kdTagPrint').onclick = openTagPrint;
+  if ($('kdTagBtn')) $('kdTagBtn').onclick = function () { // เปิดการ์ดกอง/พาเลท แล้วเลื่อนไปหา (อยู่ล่างแผงซ้าย)
+    store('pda_stk_tag', '1'); renderStockTags();
+    var c = $('stkTagCard'); if (c) { c.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(function () { if ($('tagNo')) $('tagNo').focus(); }, 400); }
+  };
   $('kdBaseBtn').onclick = openKdBase;
   $('kdExportStock').onclick = exportStockCount;
 }
