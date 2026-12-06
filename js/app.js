@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0206'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0213'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5086,6 +5086,16 @@ function renderKdLoc() {
       }, function (err) { bk.disabled = false; toast(err.message, 3000); });
     };
   }
+  // มีคนสแกนครั้งนี้ไว้แล้วแต่ยังไม่กด "นับช่องนี้เสร็จ" → บอกชัดๆ ว่าครั้งนี้ยังไม่ปิด (ไม่ใช่รอบ 2) เพื่อไม่ให้ปนกัน
+  var openNote = $('kdOpenNote');
+  if (S.backTo === 'stock' && !isPubLoc(S.location)) {
+    var curPass = kdCurrentPass(S.location), who = {};
+    stockAllRawItems().forEach(function (it) { if (it.loc === S.location && (it.pass || 1) === curPass && !isTestUser(it.by) && it.by) who[it.by] = 1; });
+    var names = Object.keys(who), others = names.filter(function (n) { return String(n).trim().toLowerCase() !== String(S.user || '').trim().toLowerCase(); });
+    if (!openNote) { openNote = document.createElement('div'); openNote.id = 'kdOpenNote'; openNote.className = 'msg warn small'; el.parentNode.insertBefore(openNote, el); }
+    openNote.style.display = others.length ? '' : 'none';
+    if (others.length) openNote.innerHTML = '⚠️ <b>' + esc(others.join(', ')) + '</b> สแกน' + esc(kdPassText(curPass)) + 'ช่องนี้ไว้แล้ว แต่<b>ยังไม่ได้กดปิด</b> "นับช่องนี้เสร็จ" — ระบบจึงยังเป็น' + esc(kdPassText(curPass)) + ' (ยังไม่ใช่ครั้งถัดไป) ถ้านับครบแล้ว ให้กดปุ่มสีน้ำเงินด้านบนเพื่อปิดครั้งนี้ก่อน จึงจะเริ่มครั้งต่อไปได้';
+  } else if (openNote) openNote.style.display = 'none';
   if (isPubLoc(S.location)) {
     var px = pubCompute(), jb = px.jobs[S.location], pr = {};
     el.innerHTML = '<div class="kd-loc"><div class="kd-loc-head"><span>📥 <b>Public area · งาน ' + esc(S.location.replace(/^PUB-/, '')) + '</b> · นับแล้ว <b>' + (jb ? jb.n : 0) + '</b> รายการ</span></div>' +
