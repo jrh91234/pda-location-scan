@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0831'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0914'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5476,9 +5476,10 @@ function exportStockCount() {
       if (p > maxPass) maxPass = p;
       var k = it.loc + '||' + kk(it.part, it.lot);
       var m = passMap[k] || (passMap[k] = {});
-      var e = m[p] || (m[p] = { q: 0, hasQty: false, by: {} });
+      var e = m[p] || (m[p] = { q: 0, hasQty: false, by: {}, qs: [], fs: [], n: 0 });
       var q = kdNum(it.qty);
-      if (q != null) { e.q += q; e.hasQty = true; }
+      e.n++;
+      if (q != null) { e.q += q; e.hasQty = true; if (it.f) e.fs.push(it.f); else e.qs.push(q); }
       if (it.by) e.by[it.by] = 1;
     });
     Object.keys(x.bins).forEach(function (loc) {
@@ -5500,6 +5501,13 @@ function exportStockCount() {
       var same = lotPref ? l.filter(function (o) { return o.lot === lotPref; }) : [];
       var seen = {}, out = (same.length ? same : l).map(function (o) { return o.loc; }).filter(function (v) { if (seen[v]) return false; seen[v] = 1; return true; });
       return out.length ? out.slice(0, 3).join(', ') + (out.length > 3 ? ' +' + (out.length - 3) : '') : '';
+    }
+    // วิธีคำนวณของแต่ละครั้ง (แบบเดียวกับที่แสดงในแอป): สูตรที่พิมพ์เอง + กล่องที่สแกน จัดกลุ่ม เช่น 43×20+293 หรือ 3×100+50
+    function passFormula(pe) {
+      var g = {}; pe.qs.forEach(function (q) { g[q] = (g[q] || 0) + 1; });
+      var ks = Object.keys(g).map(Number).sort(function (a, b) { return g[b] - g[a] || b - a; });
+      var nf = function (q) { return String(Math.round(q * 1000) / 1000); };
+      return pe.fs.concat(ks.map(function (q) { return g[q] > 1 ? g[q] + '×' + nf(q) : nf(q); })).join('+');
     }
     var reasonCount = {};
     // สาเหตุที่ไม่ตรง (ภาษาคน) + ประเภท สำหรับชีตสรุป
@@ -5567,6 +5575,8 @@ function exportStockCount() {
           var names = pe ? Object.keys(pe.by) : [];
           if (markBy && names.indexOf(markBy) < 0) names.push(markBy + ' (กดเสร็จ)');
           row['นับครั้งที่ ' + p + ' (จำนวน)'] = pe && pe.hasQty ? pe.q : '';
+          row['นับครั้งที่ ' + p + ' (รายการที่สแกน)'] = pe ? pe.n : '';
+          row['นับครั้งที่ ' + p + ' (วิธีคำนวณ)'] = pe ? passFormula(pe) : '';
           row['นับครั้งที่ ' + p + ' (คนนับ)'] = names.join(', ');
         }
         row['ยอดนับล่าสุด'] = y.a && !y.a.noQty ? y.a.q : '';
@@ -5586,6 +5596,7 @@ function exportStockCount() {
         'Lot': it.lot,
         'จำนวน': it.qty,
         'หน่วย': it.unit,
+        'สูตรที่พิมพ์': it.f || '',
         'คนนับ': it.by,
         'เวลานับ': it.at,
         'QR': it.qr || '',
@@ -5619,13 +5630,13 @@ function exportStockCount() {
     }
     var ws1 = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Location': '(ไม่มีข้อมูล)' }]);
     var cols1 = [12, 10, 16, 48, 20, 14, 28, 18, 14, 12, 8];
-    for (var p = 1; p <= maxPass; p++) { cols1.push(14, 18); }
+    for (var p = 1; p <= maxPass; p++) { cols1.push(14, 12, 18, 18); }
     cols1.push(14, 16, 16);
     ws1['!cols'] = cols1.map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws1, 'ผลนับสต๊อก');
 
     var ws2 = XLSX.utils.json_to_sheet(detailRows.length ? detailRows : [{ 'Location': '(ยังไม่มีรายการสแกน)' }]);
-    ws2['!cols'] = [12, 10, 14, 14, 10, 8, 16, 16, 28, 10].map(function (w) { return { wch: w }; });
+    ws2['!cols'] = [12, 10, 14, 14, 10, 8, 14, 16, 16, 28, 10].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws2, 'รายการสแกนทั้งหมด');
     pubSheets.forEach(function (ps) { XLSX.utils.book_append_sheet(wb, ps[0], ps[1]); });
 
