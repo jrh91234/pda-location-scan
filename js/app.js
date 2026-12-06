@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0529'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0532'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4098,6 +4098,12 @@ function kdPassText(pass) {
   pass = Math.max(1, Number(pass) || 1);
   return pass === 1 ? 'ครั้งที่ 1 (รอบแรก)' : 'ครั้งที่ ' + pass + ' (นับซ้ำรอบ ' + (pass - 1) + ')';
 }
+// สูตรกล่องที่พิมพ์เองจากหมายเหตุ "นับ 14×1000+964" (ตรงกับ countFormula_ ฝั่งเซิร์ฟเวอร์)
+function kdNoteFormula(note) {
+  var re = /นับ\s*([0-9.]+(?:\s*[×x*+]\s*[0-9.]+)+)/g, m, last = '';
+  while ((m = re.exec(String(note || '')))) last = m[1].replace(/\s+/g, '');
+  return last;
+}
 function stockAllRawItems() {
   var roundStart = (KD.count && KD.count.round && KD.count.round.start) || '';
   var seenId = {}, seenKey = {}, all = [];
@@ -4106,7 +4112,7 @@ function stockAllRawItems() {
     if (r[8]) seenId[r[8]] = 1;
     var p = Math.max(1, Number(r[10]) || 1);
     seenKey[r[0] + '|' + r[1] + '|' + r[2] + '|' + r[3] + '|' + p] = 1;
-    all.push({ loc: r[0], part: String(r[1] || ''), lot: String(r[2] || ''), at: r[3], qty: r[4], unit: r[5], by: String(r[6] || ''), ed: String(r[7] || ''), qr: String(r[9] || ''), pass: p, id: String(r[8] || ''), nph: r[11] == null ? null : Number(r[11]) || 0 });
+    all.push({ loc: r[0], part: String(r[1] || ''), lot: String(r[2] || ''), at: r[3], qty: r[4], unit: r[5], by: String(r[6] || ''), ed: String(r[7] || ''), qr: String(r[9] || ''), pass: p, id: String(r[8] || ''), nph: r[11] == null ? null : Number(r[11]) || 0, f: String(r[12] || '') });
   });
   S.countRecent.forEach(function (r) {
     if (!r.location || (r.status !== 'pending' && r.status !== 'saved')) return;
@@ -4116,7 +4122,7 @@ function stockAllRawItems() {
     var p = Math.max(1, Number(r.count_pass) || 1);
     if (r.status === 'saved' && seenKey[r.location + '|' + part + '|' + lot + '|' + at + '|' + p]) return;
     if (r.status === 'saved' && !KD.countItemsLoadedAt) return;
-    all.push({ loc: r.location, part: part, lot: lot, at: at, qty: r.qty, unit: r.unit, by: String(r.scanned_by || ''), qr: String(r.qr_raw || ''), pending: r.status === 'pending', pass: p, id: String(r.scan_id || ''), nph: (r.photos || []).length });
+    all.push({ loc: r.location, part: part, lot: lot, at: at, qty: r.qty, unit: r.unit, by: String(r.scanned_by || ''), qr: String(r.qr_raw || ''), pending: r.status === 'pending', pass: p, id: String(r.scan_id || ''), nph: (r.photos || []).length, f: kdNoteFormula(r.note) });
   });
   return all;
 }
@@ -5213,11 +5219,12 @@ function openKdCellModal(code) {
 // หน้าสแกนนับสต๊อก: ตารางยอดแยกตาม "ครั้งที่นับ" (1, 2, 3 ...) ของช่องนี้ + ใครนับ / ใครกดปิด
 // สูตรกล่อง เช่น 3 กล่อง 1000 + 1 กล่อง 741 → "(3×1000+741)" (แบบเดียวกับ H9: กล่อง × ชิ้น + เศษ)
 function kdBoxFormula(c) {
-  var qs = c.qs || []; if (!qs.length) return '';
+  var qs = c.qs || [], fs = c.fs || []; if (!qs.length && !fs.length) return '';
   var g = {}; qs.forEach(function (q) { g[q] = (g[q] || 0) + 1; });
   var ks = Object.keys(g).map(Number).sort(function (a, b) { return g[b] - g[a] || b - a; });
-  var f = ks.map(function (q) { return g[q] > 1 ? g[q] + '×' + q : String(q); }).join('+');
-  return '<br><span class="small muted">' + (qs.length > 1 ? '(' + esc(f) + ') · ' : '') + c.n + ' กล่อง' + (c.noQty ? ' · ไม่ระบุจำนวน ' + c.noQty : '') + '</span>';
+  var f = fs.concat(ks.map(function (q) { return g[q] > 1 ? g[q] + '×' + q : String(q); })).join('+');
+  var show = fs.length || qs.length > 1; // พิมพ์สูตรเอง (แบบ H9) หรือสแกนหลายกล่อง
+  return '<br><span class="small muted">' + (show ? '(' + esc(f) + ') · ' : '') + c.n + ' รายการ' + (c.noQty ? ' · ไม่ระบุจำนวน ' + c.noQty : '') + '</span>';
 }
 function kdPassHistHtml(loc) {
   if (!loc) return '';
@@ -5229,8 +5236,8 @@ function kdPassHistHtml(loc) {
     if (it.loc !== loc || isTestUser(it.by)) return;
     var k = it.part + '|' + it.lot, r = rows[k];
     if (!r) { r = rows[k] = { part: it.part, lot: it.lot, unit: it.unit || '', q: {} }; order.push(k); }
-    var q = kdNum(it.qty), c = r.q[it.pass] || (r.q[it.pass] = { q: 0, n: 0, noQty: 0, qs: [] });
-    if (q == null) c.noQty++; else { c.q += q; c.qs.push(q); } c.n++;
+    var q = kdNum(it.qty), c = r.q[it.pass] || (r.q[it.pass] = { q: 0, n: 0, noQty: 0, qs: [], fs: [] });
+    if (q == null) c.noQty++; else { c.q += q; if (it.f) c.fs.push(it.f); else c.qs.push(q); } c.n++;
     var b = byP[it.pass] || (byP[it.pass] = []); if (it.by && b.indexOf(it.by) < 0) b.push(it.by);
     if (it.pass > maxP) maxP = it.pass;
   });
