@@ -918,7 +918,7 @@ function setCountRound(opt, by) {
 /** กด / ยกเลิก "นับช่องนี้เสร็จ" · pass 2 = นับซ้ำ */
 function markBinCounted(loc, done, by, pass) {
   loc = clean_(loc, 30);
-  if (!/^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/.test(loc) && !/^PUB-[A-Z0-9][A-Z0-9_-]{0,30}$/.test(loc)) throw new Error('Location ไม่ถูกต้อง');
+  if (!/^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/.test(loc) && !/^(PUB|TAG)-[A-Z0-9][A-Z0-9_-]{0,30}$/.test(loc)) throw new Error('Location ไม่ถูกต้อง');
   const sh = markSheet_();
   const row = sh.getLastRow() + 1;
   sh.getRange(row, 1).setNumberFormat('@'); // เก็บเวลาเป็นข้อความ ไม่ให้ชีตแปลงโซนเวลา
