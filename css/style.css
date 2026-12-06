@@ -831,5 +831,5 @@ body.stk-help-on .stk-help{display:block}
 
 /* 🌐 เลือกภาษา */
 .lang-pick{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 12px}
-.lang-pick .chip{min-width:64px}
+.lang-pick .chip{min-width:64px;background:#eef2f8;color:#1f3b63;border:1px solid #c9d4e5}
 .lang-pick .chip.on{background:#1f5fbf;color:#fff;border-color:#1f5fbf}
