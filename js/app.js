@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0516'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0529'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5211,6 +5211,14 @@ function openKdCellModal(code) {
   if ($('kdMark2u')) $('kdMark2u').onclick = function () { if (!S.user) { openUserModal(); return; } mark(this, false, 2); };
 }
 // หน้าสแกนนับสต๊อก: ตารางยอดแยกตาม "ครั้งที่นับ" (1, 2, 3 ...) ของช่องนี้ + ใครนับ / ใครกดปิด
+// สูตรกล่อง เช่น 3 กล่อง 1000 + 1 กล่อง 741 → "(3×1000+741)" (แบบเดียวกับ H9: กล่อง × ชิ้น + เศษ)
+function kdBoxFormula(c) {
+  var qs = c.qs || []; if (!qs.length) return '';
+  var g = {}; qs.forEach(function (q) { g[q] = (g[q] || 0) + 1; });
+  var ks = Object.keys(g).map(Number).sort(function (a, b) { return g[b] - g[a] || b - a; });
+  var f = ks.map(function (q) { return g[q] > 1 ? g[q] + '×' + q : String(q); }).join('+');
+  return '<br><span class="small muted">' + (qs.length > 1 ? '(' + esc(f) + ') · ' : '') + c.n + ' กล่อง' + (c.noQty ? ' · ไม่ระบุจำนวน ' + c.noQty : '') + '</span>';
+}
 function kdPassHistHtml(loc) {
   if (!loc) return '';
   var cnt = KD.count || {}, closers = [], m1 = (cnt.marks || {})[loc], m2 = (cnt.marks2 || {})[loc];
@@ -5221,8 +5229,8 @@ function kdPassHistHtml(loc) {
     if (it.loc !== loc || isTestUser(it.by)) return;
     var k = it.part + '|' + it.lot, r = rows[k];
     if (!r) { r = rows[k] = { part: it.part, lot: it.lot, unit: it.unit || '', q: {} }; order.push(k); }
-    var q = kdNum(it.qty), c = r.q[it.pass] || (r.q[it.pass] = { q: 0, n: 0, noQty: 0 });
-    if (q == null) c.noQty++; else c.q += q; c.n++;
+    var q = kdNum(it.qty), c = r.q[it.pass] || (r.q[it.pass] = { q: 0, n: 0, noQty: 0, qs: [] });
+    if (q == null) c.noQty++; else { c.q += q; c.qs.push(q); } c.n++;
     var b = byP[it.pass] || (byP[it.pass] = []); if (it.by && b.indexOf(it.by) < 0) b.push(it.by);
     if (it.pass > maxP) maxP = it.pass;
   });
@@ -5238,7 +5246,7 @@ function kdPassHistHtml(loc) {
       var r = rows[k];
       return '<tr><td><b>' + esc(r.part) + '</b>' + (r.lot ? '<br><span class="small">Lot ' + esc(r.lot) + '</span>' : '') + '</td>' + ps.map(function (p) {
         var c = r.q[p];
-        return '<td class="num">' + (c ? (c.noQty && !c.q ? '?' : kdFmt(c.q)) + ' <span class="small muted">' + esc(r.unit) + '</span>' : '—') + '</td>';
+        return '<td class="num">' + (c ? (c.noQty && !c.q ? '?' : kdFmt(c.q)) + ' <span class="small muted">' + esc(r.unit) + '</span>' + kdBoxFormula(c) : '—') + '</td>';
       }).join('') + '</tr>';
     }).join('') : '<tr><td colspan="' + (ps.length + 1) + '" class="muted small">ไม่มีรายการ (ปิดโดยไม่พบของ)</td></tr>') +
     '</tbody></table></div></div>';
