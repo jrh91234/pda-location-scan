@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0405'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0408'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4405,6 +4405,19 @@ function renderKdSnap() {
     : KD.err ? '<span class="err-text">' + esc(KD.err) + '</span>' + (KD.rows.length ? ' (ใช้ข้อมูลล่าสุดที่มี)' : '')
     : KD.snapshotAt ? 'ยอด Kingdee ณ <b>' + esc(fmtWhen(kdSnapText())) + '</b> · ' + KD.rows.length.toLocaleString() + ' แถว' : '';
 }
+// เมนูย่อย "รายงานการนับ": 👥 ใครนับช่องไหน · 📷 ไม่มีรูปแนบ (แยกออกจากหน้าผังให้ไม่รก)
+function openStkReport(tab) {
+  tab = tab || openStkReport.tab || 'who'; openStkReport.tab = tab;
+  openModal('<h3>📊 รายงานการนับ</h3>' +
+    '<div class="seg"><button type="button" class="' + (tab === 'who' ? 'active' : '') + '" data-rtab="who">👥 ใครนับช่องไหน</button>' +
+    '<button type="button" class="' + (tab === 'photo' ? 'active' : '') + '" data-rtab="photo">📷 ไม่มีรูปแนบ</button></div>' +
+    '<div class="kd-scroll" style="max-height:60vh">' + (tab === 'who' ? stkWhoHtml() : stkNoPhotoHtml()) + '</div>' +
+    '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
+  $('mCancel').onclick = closeModal;
+  var m = $('modal');
+  Array.prototype.forEach.call(m.querySelectorAll('[data-rtab]'), function (b) { b.onclick = function () { openStkReport(b.getAttribute('data-rtab')); }; });
+  Array.prototype.forEach.call(m.querySelectorAll('[data-npcell]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-npcell')); }; });
+}
 function renderKdRound() {
   var el = $('kdRound'); if (!el) return;
   var r = KD.count && KD.count.round;
@@ -4414,9 +4427,11 @@ function renderKdRound() {
     '<button class="btn small" id="kdRoundBtn">' + (r ? 'เริ่มรอบใหม่' : '▶ เริ่มรอบนับ') + '</button>' +
     '<button class="btn small" id="kdBaseBtn">⚖ เทียบกับ: <b>' + (kdBase() === 'first' ? 'รอบแรก' : 'Kingdee') + '</b></button>' +
     '<button class="btn small" id="kdRoundsHist">🗂 รอบที่ผ่านมา</button>' +
+    (S.view === 'stock' ? '<button class="btn small" id="kdStkReport">📊 รายงานการนับ</button>' : '') +
     '<button class="btn small primary" id="kdExportStock">⬇ Excel นับสต๊อก</button>';
   $('kdRoundBtn').onclick = openKdRound;
   $('kdRoundsHist').onclick = openCountRounds;
+  if ($('kdStkReport')) $('kdStkReport').onclick = function () { openStkReport(); };
   $('kdBaseBtn').onclick = openKdBase;
   $('kdExportStock').onclick = exportStockCount;
 }
@@ -4528,9 +4543,9 @@ function stkWhoHtml() {
   });
   var list = Object.keys(P).map(function (k) { var o = P[k]; o.locs = Object.keys(o.cells).sort(); return o; })
     .sort(function (a, b) { return b.locs.length - a.locs.length || a.name.localeCompare(b.name); });
-  if (!list.length) return '';
+  if (!list.length) return '<div class="muted small">ยังไม่มีใครนับในรอบนี้</div>';
   var me = String(S.user || '').trim().toLowerCase();
-  return '<details class="stk-who"' + (stkWhoHtml.open ? ' open' : '') + ' id="stkWho"><summary>👥 ใครนับช่องไหนไปแล้ว <b>' + list.length + '</b> คน</summary>' +
+  return '<div class="stk-who"><div class="small muted">นับแล้ว <b>' + list.length + '</b> คน</div>' +
     list.map(function (o) {
       var byP = {}; o.locs.forEach(function (l) { Object.keys(o.cells[l]).forEach(function (p) { byP[p] = (byP[p] || 0) + 1; }); });
       return '<div class="stk-who-p' + (o.name.toLowerCase() === me ? ' me' : '') + '"><div><b>👤 ' + esc(o.name) + '</b> · ' + o.locs.length + ' ช่อง · ' + o.n + ' รายการ' +
@@ -4539,12 +4554,12 @@ function stkWhoHtml() {
           var ps = Object.keys(o.cells[l]).sort();
           return '<button type="button" class="stk-who-c" data-npcell="' + esc(l) + '">' + esc(isPubLoc(l) ? 'งาน ' + l.replace(/^PUB-/, '') : l) + ' <small>#' + ps.join(',') + '</small></button>';
         }).join('') + '</div></div>';
-    }).join('') + '<div class="small muted">#ตัวเลข = ครั้งที่นับในช่องนั้น · แตะช่องเพื่อเปิด</div></details>';
+    }).join('') + '<div class="small muted">#ตัวเลข = ครั้งที่นับในช่องนั้น · แตะช่องเพื่อเปิด</div></div>';
 }
 // หน้านับสต๊อก: รายการที่บันทึกโดยไม่มีรูปแนบ (นับรูปจากเซิร์ฟเวอร์ + รูปที่รอส่งในเครื่อง) → แตะเพื่อไปช่องนั้น
 function stkNoPhotoHtml() {
   var all = stockAllRawItems(), known = all.some(function (it) { return it.nph != null; });
-  if (!all.length) return '';
+  if (!all.length) return '<div class="muted small">ยังไม่มีรายการนับในรอบนี้</div>';
   if (!known) return '<div class="small muted">📷 ยังตรวจรูปแนบไม่ได้ (รอเซิร์ฟเวอร์อัปเดต)</div>';
   var list = all.filter(function (it) {
     if (isTestUser(it.by) || isPubLoc(it.loc)) return false;
@@ -4552,12 +4567,12 @@ function stkNoPhotoHtml() {
     return !(it.nph || local.length);
   }).sort(function (a, b) { return String(a.loc).localeCompare(String(b.loc)) || a.pass - b.pass; });
   var cells = {}; list.forEach(function (it) { cells[it.loc] = 1; });
-  return '<details class="stk-nophoto"' + (stkNoPhotoHtml.open ? ' open' : '') + ' id="stkNoPh"><summary>📷 บันทึกโดยไม่มีรูปแนบ <b>' + list.length + '</b> รายการ · ' + Object.keys(cells).length + ' ช่อง</summary>' +
+  return '<div class="stk-nophoto"><div class="small muted">ไม่มีรูปแนบ <b>' + list.length + '</b> รายการ · ' + Object.keys(cells).length + ' ช่อง</div>' +
     (list.length ? '<div class="kd-scroll"><table class="kd-table"><thead><tr><th>ช่อง</th><th>รหัส · Lot</th><th>ครั้งที่</th><th>คนนับ</th><th>เวลา</th></tr></thead><tbody>' +
       list.map(function (it) {
         return '<tr><td><button type="button" class="btn small" data-npcell="' + esc(it.loc) + '">📍 ' + esc(it.loc) + '</button></td><td><b>' + esc(it.part) + '</b>' + (it.lot ? '<br><span class="small">Lot ' + esc(it.lot) + '</span>' : '') + '</td>' +
           '<td>' + it.pass + '</td><td>' + esc(it.by) + '</td><td class="small muted">' + esc(String(it.at || '').slice(11, 16)) + '</td></tr>';
-      }).join('') + '</tbody></table></div>' : '<div class="small muted">ทุกรายการมีรูปแนบครบ ✅</div>') + '</details>';
+      }).join('') + '</tbody></table></div>' : '<div class="small muted">ทุกรายการมีรูปแนบครบ ✅</div>') + '</div>';
 }
 function renderKdSummary(x) {
   var el = $('mapSum'); if (!el) return;
@@ -4598,10 +4613,7 @@ function renderKdSummary(x) {
     ' · 🟢 ' + s.match + ' · 🟡 ' + s.diff + ' · 🔴 ' + s.missing + ' · 🟣 ' + s.extra + ' · ⚪ ' + s.todo +
     (s.recount || s.fixed ? '<br>นับซ้ำ: 🔁 ยังต้องนับซ้ำ <b>' + s.recount + '</b> ช่อง · 🟢 นับซ้ำจนตรงแล้ว <b>' + s.fixed + '</b> ช่อง' : '') +
     (MAP.err ? ' <span class="err-text">(อัปเดตผังไม่ได้: ' + esc(MAP.err) + ')</span>' : '') +
-    (!KD.rows.length && !KD.loading ? ' <span class="err-text">· ยังไม่มียอด Kingdee</span>' : '') + stkWhoHtml() + stkNoPhotoHtml();
-  var np = $('stkNoPh'); if (np) np.addEventListener('toggle', function () { stkNoPhotoHtml.open = this.open; });
-  var wh = $('stkWho'); if (wh) wh.addEventListener('toggle', function () { stkWhoHtml.open = this.open; });
-  Array.prototype.forEach.call(el.querySelectorAll('[data-npcell]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-npcell')); }; });
+    (!KD.rows.length && !KD.loading ? ' <span class="err-text">· ยังไม่มียอด Kingdee</span>' : '');
   renderKdList(x);
 }
 function kdCellHtml(code, x) {
