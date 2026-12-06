@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0914'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-1015'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5299,7 +5299,8 @@ function kdPassHistHtml(loc) {
   stockAllRawItems().forEach(function (it) {
     if (it.loc !== loc || isTestUser(it.by)) return;
     var k = it.part + '|' + it.lot, r = rows[k];
-    if (!r) { r = rows[k] = { part: it.part, lot: it.lot, unit: it.unit || '', q: {} }; order.push(k); }
+    if (!r) { r = rows[k] = { part: it.part, lot: it.lot, unit: it.unit || '', q: {}, pkgs: [] }; order.push(k); }
+    if (it.qr && !/^MANUAL\|/.test(it.qr)) { try { var pk = (parseQr(it.qr) || {}).pkg_ref; if (pk && r.pkgs.indexOf(pk) < 0) r.pkgs.push(pk); } catch (e) { /* QR อ่านไม่ได้ */ } }
     var q = kdNum(it.qty), c = r.q[it.pass] || (r.q[it.pass] = { q: 0, n: 0, noQty: 0, qs: [], fs: [] });
     if (q == null) c.noQty++; else { c.q += q; if (it.f) c.fs.push(it.f); else c.qs.push(q); } c.n++;
     var b = byP[it.pass] || (byP[it.pass] = []); if (it.by && b.indexOf(it.by) < 0) b.push(it.by);
@@ -5315,7 +5316,11 @@ function kdPassHistHtml(loc) {
     }).join('') + '</tr></thead><tbody>' +
     (order.length ? order.map(function (k) {
       var r = rows[k];
-      return '<tr><td><b>' + esc(r.part) + '</b>' + (r.lot ? '<br><span class="small">Lot ' + esc(r.lot) + '</span>' : '') + '</td>' + ps.map(function (p) {
+      var sp = (bomInfo(r.part) || {}).spec || '';
+      if (!sp) KD.rows.some(function (x) { if (x[1] === r.part && x[6]) { sp = x[6]; return true; } return false; });
+      return '<tr><td><b>' + esc(r.part) + '</b>' + (sp ? '<br><span class="small mono">' + esc(sp) + '</span>' : '') +
+        (r.lot ? '<br><span class="small">Lot ' + esc(r.lot) + '</span>' : '') +
+        (r.pkgs.length ? ' <span class="small muted">· Pkg ' + esc(r.pkgs.slice(0, 6).join(', ') + (r.pkgs.length > 6 ? ' +' + (r.pkgs.length - 6) : '')) + '</span>' : '') + '</td>' + ps.map(function (p) {
         var c = r.q[p];
         return '<td class="num">' + (c ? (c.noQty && !c.q ? '?' : kdFmt(c.q)) + ' <span class="small muted">' + esc(r.unit) + '</span>' + kdBoxFormula(c) : '—') + '</td>';
       }).join('') + '</tr>';
