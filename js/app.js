@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0417'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0422'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4574,29 +4574,59 @@ function stkNoPhotoHtml() {
           '<td>' + it.pass + '</td><td>' + esc(it.by) + '</td><td class="small muted">' + esc(String(it.at || '').slice(11, 16)) + '</td></tr>';
       }).join('') + '</tbody></table></div>' : '<div class="small muted">ทุกรายการมีรูปแนบครบ ✅</div>') + '</div>';
 }
-// ประมาณการเวลาจบจากความเร็วปัจจุบัน: times = เวลา (ms) ของงานที่เสร็จแต่ละชิ้น, remaining = งานที่เหลือ
-// ความเร็ว = งานใน 60 นาทีล่าสุด (ถ้ามี ≥ 3 ชิ้น) ไม่งั้นใช้ตั้งแต่ชิ้นแรกถึงตอนนี้
+// ประมาณการเวลาจบจากความเร็วปัจจุบัน โดยหักเวลาพัก/นอกเวลางาน
+// เวลางาน (แก้ได้): "08:00-12:00,13:00-17:00" = พักเที่ยง 12:00-13:00 · เก็บในเครื่อง
+var ETA_WORK_KEY = 'stk_work_hours', ETA_WORK_DEF = '08:00-12:00,13:00-17:00';
+function etaWorkStr() { try { return localStorage.getItem(ETA_WORK_KEY) || ETA_WORK_DEF; } catch (e) { return ETA_WORK_DEF; } }
+function etaWorkSpans(str) {
+  var out = [];
+  String(str || '').split(',').forEach(function (p) {
+    var m = p.trim().match(/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/);
+    if (m) { var a = +m[1] * 60 + +m[2], b = +m[3] * 60 + +m[4]; if (b > a) out.push([a, b]); }
+  });
+  return out.length ? out : [[0, 1440]];
+}
+function etaIsWork(t, spans) { var d = new Date(t), m = d.getHours() * 60 + d.getMinutes(); return spans.some(function (s) { return m >= s[0] && m < s[1]; }); }
+// นาทีทำงานระหว่าง a..b
+function etaWorkMin(a, b, spans) { var n = 0; for (var t = a - a % 60000; t < b && n < 100000; t += 60000) if (etaIsWork(t, spans)) n++; return n; }
+// เดินหน้า (dir 1) / ถอยหลัง (dir -1) จาก t ไปให้ครบ mins นาทีทำงาน
+function etaWalk(t, mins, dir, spans) { t = t - t % 60000; var guard = 0; while (mins > 0 && guard++ < 525600) { if (dir < 0) t -= 60000; if (etaIsWork(t, spans)) mins--; if (dir > 0) t += 60000; } return t; }
 function etaCalc(times, remaining) {
-  var now = Date.now(), t = times.filter(function (x) { return x && !isNaN(x) && x <= now + 60000; }).sort(function (a, b) { return a - b; });
+  var now = Date.now(), spans = etaWorkSpans(etaWorkStr());
+  var t = times.filter(function (x) { return x && !isNaN(x) && x <= now + 60000; }).sort(function (a, b) { return a - b; });
   if (!remaining) return { done: true };
   if (t.length < 2) return null;
-  var hr = 3600000, recent = t.filter(function (x) { return x >= now - hr; }), rate;
-  if (recent.length >= 3) rate = recent.length; // ชิ้น/ชม. จาก 60 นาทีล่าสุด
-  else { var span = Math.max(now - t[0], 10 * 60000); rate = t.length / (span / hr); }
+  var from60 = etaWalk(now, 60, -1, spans), recent = t.filter(function (x) { return x >= from60; }), rate; // ชิ้น/ชม.ทำงาน
+  if (recent.length >= 3) rate = recent.length;
+  else { var wm = Math.max(etaWorkMin(t[0], now, spans), 10); rate = t.length / (wm / 60); }
   if (!(rate > 0)) return null;
-  return { rate: rate, at: now + remaining / rate * hr, recent: recent.length >= 3 };
+  var need = Math.ceil(remaining / rate * 60);
+  return { rate: rate, at: etaWalk(now, need, 1, spans), recent: recent.length >= 3, workMin: need };
 }
 function etaText(e, what, unit) {
   unit = unit || 'ช่อง';
   if (!e) return '<span class="muted">⏱ ' + what + ': ข้อมูลยังไม่พอประมาณเวลาจบ</span>';
   if (e.done) return '✅ ' + what + ': ครบแล้ว';
   var d = new Date(e.at), now = new Date(), z = function (n) { return ('0' + n).slice(-2); };
-  var mins = Math.round((e.at - now.getTime()) / 60000), dur = mins >= 60 ? Math.floor(mins / 60) + ' ชม. ' + (mins % 60) + ' นาที' : mins + ' นาที';
+  var mins = e.workMin, dur = mins >= 60 ? Math.floor(mins / 60) + ' ชม. ' + (mins % 60) + ' นาที' : mins + ' นาที';
   var same = d.toDateString() === now.toDateString();
   var TH = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-  return '⏱ ' + what + ' คาดว่าจบ <b>' + (same ? '' : d.getDate() + ' ' + TH[d.getMonth()] + ' ') + z(d.getHours()) + ':' + z(d.getMinutes()) + '</b> (อีก ~' + dur + ')' +
-    ' <span class="small muted">· ความเร็ว ' + (Math.round(e.rate * 10) / 10) + ' ' + unit + '/ชม.' + (e.recent ? ' (60 นาทีล่าสุด)' : ' (เฉลี่ยตั้งแต่เริ่ม)') + '</span>';
+  return '⏱ ' + what + ' คาดว่าจบ <b>' + (same ? '' : d.getDate() + ' ' + TH[d.getMonth()] + ' ') + z(d.getHours()) + ':' + z(d.getMinutes()) + '</b> (เหลือเวลางาน ~' + dur + ')' +
+    ' <span class="small muted">· ความเร็ว ' + (Math.round(e.rate * 10) / 10) + ' ' + unit + '/ชม.' + (e.recent ? ' (60 นาทีทำงานล่าสุด)' : ' (เฉลี่ยตั้งแต่เริ่ม)') + '</span>';
 }
+function etaWorkHtml() {
+  return '<button type="button" class="linkbtn small eta-work" onclick="etaEditWork()">🕘 เวลางาน ' + etaWorkStr().replace(/,/g, ', ') + ' (หักเวลาพัก/นอกเวลา) · แตะเพื่อแก้</button>';
+}
+function etaEditWork() {
+  var v = prompt('เวลางาน (ช่วงที่ทำงาน คั่นด้วยจุลภาค ช่วงที่ไม่อยู่ในนี้ = พัก)\nเช่น 08:00-12:00,13:00-17:00', etaWorkStr());
+  if (v == null) return;
+  v = v.trim() || ETA_WORK_DEF;
+  var sp = etaWorkSpans(v);
+  if (sp.length === 1 && sp[0][0] === 0 && sp[0][1] === 1440 && v !== '00:00-24:00') { alert('รูปแบบไม่ถูกต้อง เช่น 08:00-12:00,13:00-17:00'); return; }
+  try { localStorage.setItem(ETA_WORK_KEY, v); } catch (e) { /* โหมดส่วนตัว */ }
+  if (typeof etaRerender === 'function') etaRerender();
+}
+function etaRerender() { kdRefreshViews(); }
 function renderKdSummary(x) {
   var el = $('mapSum'); if (!el) return;
   var s = x.sum, pct = s.kBins ? Math.round(s.counted / s.kBins * 100) : 0;
@@ -4632,7 +4662,7 @@ function renderKdSummary(x) {
   var tMark = [], tAllM = [], mp = function (v) { return v ? Date.parse(String(v).replace(' ', 'T') + '+07:00') : 0; }, cntS = KD.count || {};
   Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.nk) return; if (b.marked) { tMark.push(mp(b.marked[0])); tAllM.push(mp(b.marked[0])); } (b.marked2 || []).forEach(function (m) { tAllM.push(mp(m[0])); }); });
   var etaHtml = '<div class="stk-eta small">' + etaText(etaCalc(tMark, s.kBins - nDone), 'รอบที่ 1 ครบทุกช่อง') +
-    (s.recount ? '<br>' + etaText(etaCalc(tAllM, s.kBins - nDone + s.recount), 'รวมนับซ้ำที่ค้าง ' + s.recount + ' ช่อง') : '') + '</div>';
+    (s.recount ? '<br>' + etaText(etaCalc(tAllM, s.kBins - nDone + s.recount), 'รวมนับซ้ำที่ค้าง ' + s.recount + ' ช่อง') : '') + '<br>' + etaWorkHtml() + '</div>';
   el.innerHTML = '<div class="stk-big"><div class="stk-pct">' + dPct + '<small>%</small></div><div class="stk-pct-t"><b>คืบหน้าการนับสต๊อก</b><br>นับเสร็จ ' + nDone.toLocaleString() + ' / ' + s.kBins.toLocaleString() + ' ช่อง<br><span class="muted small">ตรง' + (kdBase() === 'first' ? 'รอบแรก' : ' Kingdee') + ' (จบ) ' + nOk.toLocaleString() + ' ช่อง · ' + okPct + '%</span></div></div>' +
     etaHtml +
     '<div class="stk-rd-row"><div class="small muted">ความคืบหน้าแยกตามรอบ (เทียบกับช่องทั้งหมดที่ Kingdee มีของ)</div>' + rdHtml + '</div>' +
