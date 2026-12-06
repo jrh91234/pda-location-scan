@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0426'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0429'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5225,12 +5225,38 @@ function kdConfirmEmpty(loc, pass, go) {
   var n = stockAllRawItems().filter(function (it) { return it.loc === loc && it.pass === pass && !isTestUser(it.by); }).length;
   if (n) { go(); return; }
   beep(false);
+  // บังคับถ่ายรูปช่องว่างเป็นหลักฐาน (รูปผูกกับ scan_id พิเศษ EMPTY~ช่อง~ครั้งที่~id)
+  var sid = 'EMPTY~' + loc + '~' + pass + '~' + uid();
   openModal('<h3>⚠ ยังไม่มีการบันทึกยอดเลย</h3>' +
     '<p>' + esc(isPubLoc(loc) ? 'งาน ' + loc.replace(/^PUB-/, '') : loc) + ' · <b>' + esc(kdPassText(pass)) + '</b> ยังไม่มีรายการที่สแกน/บันทึก</p>' +
     '<p><b>ไม่พบพาร์ทในช่องนี้ (ช่องว่าง) ใช่หรือไม่?</b><br><span class="small muted">ถ้าใช่ จะปิดครั้งนี้เป็น "ไม่พบของ" — ถ้ายังไม่ได้สแกน ให้กดกลับไปสแกนก่อน</span></p>' +
-    '<div class="actions"><button class="btn primary" id="ceYes">✔ ใช่ ไม่พบพาร์ท ปิดได้เลย</button><button class="btn" id="ceNo">กลับไปสแกน</button></div>');
+    '<div class="draft-photo"><button type="button" class="btn" id="ceCam">📷 ถ่ายรูปช่องว่าง (บังคับ)</button> <span id="ceN" class="small muted">ยังไม่มีรูป</span></div>' +
+    '<div class="actions"><button class="btn primary" id="ceYes" disabled>✔ ใช่ ไม่พบพาร์ท ปิดได้เลย</button><button class="btn" id="ceNo">กลับไปสแกน</button></div>');
+  function cnt() { return S.photoQueue.filter(function (q) { return q.scan_id === sid; }).length; }
+  function upd() {
+    if (!$('ceYes')) return;
+    var k = cnt();
+    $('ceYes').disabled = !k;
+    $('ceN').textContent = k ? '✅ แนบแล้ว ' + k + ' รูป' : 'ยังไม่มีรูป';
+  }
   $('ceNo').onclick = closeModal;
-  $('ceYes').onclick = function () { closeModal(); go(); };
+  $('ceCam').onclick = function () {
+    var inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/*'; inp.setAttribute('capture', 'environment'); inp.style.display = 'none';
+    document.body.appendChild(inp);
+    inp.onchange = function () {
+      var list = Array.prototype.slice.call(inp.files || []);
+      if (inp.parentNode) inp.parentNode.removeChild(inp);
+      if (!list.length) return;
+      $('ceN').textContent = '📷 กำลังบันทึกรูป…';
+      list.reduce(function (p, f) { return p.then(function () { return addPhoto(sid, f, null); }); }, Promise.resolve()).then(upd);
+    };
+    inp.click();
+  };
+  $('ceYes').onclick = function () {
+    if (!cnt()) { beep(false); toast('📷 ต้องถ่ายรูปช่องว่างอย่างน้อย 1 รูปก่อนปิด', 3000); return; }
+    closeModal(); flushPhotos(); go();
+  };
 }
 // หน้าสแกน: Kingdee บอกว่าช่องนี้มีอะไร → ติ๊กเมื่อสแกนเจอ
 function renderKdLoc() {

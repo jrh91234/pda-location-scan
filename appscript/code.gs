@@ -674,8 +674,9 @@ function uploadPhoto(p) {
     const scan = readAll_(sheet_()).filter(function (r) { return String(r.scan_id) === scanId; })[0];
     const cscan = scan ? null : readCountScans_(countScansSheet_()).filter(function (r) { return String(r.scan_id) === scanId; })[0];
     const pallet = (scan || cscan) ? null : scrapFind_(scanId); // รูปของพาเลท Scrap ใช้ระบบรูปเดียวกัน (scan_id = เลขพาเลท)
-    const loc = scan ? String(scan.location) : cscan ? String(cscan.location) : pallet ? 'SCRAP' : '';
-    const part = scan ? String(scan.part_code) : cscan ? String(cscan.part_code) : pallet ? scanId : '';
+    const emp = (scan || cscan || pallet) ? null : scanId.match(/^EMPTY~([^~]+)~(\d+)~/); // รูปยืนยันช่องว่าง (ปิดโดยไม่พบของ)
+    const loc = scan ? String(scan.location) : cscan ? String(cscan.location) : pallet ? 'SCRAP' : emp ? emp[1] : '';
+    const part = scan ? String(scan.part_code) : cscan ? String(cscan.part_code) : pallet ? scanId : emp ? 'EMPTY-P' + emp[2] : '';
     const now = new Date();
     const name = [loc || 'NOLOC', (part || 'item').replace(/[\/:*?"<>|]/g, '_').slice(0, 40),
                   Utilities.formatDate(now, TZ, 'yyyyMMdd-HHmmss'), id.slice(0, 6)].join('_') + (mime === 'image/png' ? '.png' : '.jpg');
