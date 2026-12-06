@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0224'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0230'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5033,7 +5033,9 @@ function openKdCellModal(code) {
   function mark(btn, done, pass) {
     btn.disabled = true;
     api('markBinCounted', code, done, S.user, pass).then(function (d) {
-      if (done && !((d && d.marks) || {})[code]) { btn.disabled = false; setKdCount(d); kdRefreshViews(); beep(false); toast('⚠ เซิร์ฟเวอร์ยังไม่บันทึก "นับเสร็จ" ของ ' + code + ' — ให้ผู้ดูแลอัปเดต (Deploy) Apps Script เวอร์ชันล่าสุด', 6000); return; }
+      if (done && !((d && d.marks) || {})[code]) { btn.disabled = false; setKdCount(d); kdRefreshViews(); beep(false); var rs = (d && d.round && d.round.start) || '', sn = (d && d.now) || '';
+        toast(rs && sn && rs > sn ? '⚠ เวลาเริ่มรอบนับ (' + rs.slice(0, 16) + ') อยู่ในอนาคต — เซิร์ฟเวอร์ตอนนี้ ' + sn.slice(0, 16) + ' การกด "นับเสร็จ" ก่อนเวลาเริ่มรอบจึงไม่ถูกนับ ให้แอดมินเริ่มรอบใหม่ด้วยเวลาที่ถูกต้อง'
+          : '⚠ เซิร์ฟเวอร์ยังไม่บันทึก "นับเสร็จ" ของ ' + code + ' (เริ่มรอบ ' + (rs.slice(0, 16) || '-') + ' · เวลาเซิร์ฟเวอร์ ' + (sn.slice(0, 16) || '-') + ')', 10000); return; }
       var fromScan = isStockScan();
       setKdCount(d); closeModal(); kdRefreshViews();
       if (fromScan && done) { setBackTo(''); setDraft(null); S.view = 'stock'; render(); setTimeout(function () { mapGotoCell(code); }, 300); }
