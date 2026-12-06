@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0645'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0706'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -1445,8 +1445,11 @@ function openDeleteModal(rec, onDone, isCount) {
     var reason = document.querySelector('input[name=reason]:checked').value;
     if (reason === 'อื่นๆ') { reason = $('reasonOther').value.trim(); if (!reason) { toast('กรุณาระบุเหตุผล'); return; } }
     var btn = $('mOk'); btn.disabled = true; btn.textContent = 'กำลังลบ…';
-    api(isCount ? 'deleteCountScan' : 'deleteScan', rec.scan_id, S.user, reason).then(function () {
-      closeModal(); toast('ลบแล้ว'); onDone && onDone();
+    api(isCount ? 'deleteCountScan' : 'deleteScan', rec.scan_id, S.user, reason).then(function (res) {
+      closeModal();
+      if (isCount && res && res.countState) { setKdCount(res.countState); kdRefreshViews(); }
+      toast(isCount && res && res.reopened ? 'ลบแล้ว · เปิด ' + kdPassText(res.reopened) + ' ของช่อง ' + rec.location + ' กลับเป็นยังไม่ปิด (ต้องกดนับเสร็จใหม่)' : 'ลบแล้ว', isCount && res && res.reopened ? 4500 : undefined);
+      onDone && onDone();
     }, function (err) { btn.disabled = false; btn.textContent = 'ยืนยันลบ'; toast(err.message, 3500); });
   };
 }
