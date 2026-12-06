@@ -22,7 +22,7 @@ const MAX_BATCH = 50;
 const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, deletePhoto: deletePhoto,
   getCountState: getCountState, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
-  saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, updateCountQty: updateCountQty, updateCountLocation: updateCountLocation,
+  saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountLocation: updateCountLocation,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
   scrapCreate: scrapCreate, scrapList: scrapList, scrapGet: scrapGet, scrapUpdate: scrapUpdate, scrapSetStatus: scrapSetStatus,
   scrapDelete: scrapDelete, scrapTimeline: scrapTimeline, scrapShipMany: scrapShipMany, scrapDepartments: scrapDepartments, scrapAddDepartment: scrapAddDepartment };
@@ -1173,6 +1173,54 @@ function reopenPassIfClosed_(rec, by) {
   sh.getRange(row, 1).setNumberFormat('@');
   sh.getRange(row, 1, 1, MARK_HEADERS.length).setValues([[fmt_(new Date()), loc, 0, clean_(by, 60) + ' (ลบรายการ)', markPass]]);
   return pass;
+}
+/** ตามแก้ช่องที่ "ลบรายการหลังกดนับเสร็จ" ก่อนมีการเปิดครั้งนั้นกลับอัตโนมัติ
+ *  หา: ครั้งนับที่ปิดแล้ว · มีรายการของครั้งนั้นถูกลบหลังเวลาปิด · ไม่เหลือรายการของครั้งนั้นเลย
+ *  apply = true (ต้องใส่รหัสแอดมิน) → ยกเลิกการปิดตั้งแต่ครั้งนั้นขึ้นไป (รวมครั้งที่ปิดทับภายหลัง) */
+function repairDeletedClosures(pin, apply, by) {
+  if (apply && String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const round = countRound_(), rs = (round && round.start) || '';
+    const st = getCountState();
+    const sh = book_().getSheetByName(COUNT_SCANS_SHEET);
+    const rows = sh && sh.getLastRow() > 1 ? readCountScans_(sh) : [];
+    const active = {}, deleted = {};
+    rows.forEach(function (r) {
+      if (String(r.round_start || '') !== rs) return;
+      const k = String(r.location || '') + '|' + Math.max(1, Number(r.count_pass) || 1);
+      if (String(r.status || '') === 'deleted') (deleted[k] = deleted[k] || []).push(fmt_(r.deleted_at));
+      else active[k] = (active[k] || 0) + 1;
+    });
+    const out = [];
+    Object.keys(st.marks).forEach(function (loc) {
+      const closes = [st.marks[loc]].concat(st.marks2[loc] || []); // closes[i] = ครั้งที่ i+1 [at, by]
+      for (let i = 0; i < closes.length; i++) {
+        const p = i + 1, k = loc + '|' + p, at = String(closes[i][0] || '');
+        const del = (deleted[k] || []).filter(function (d) { return d > at; });
+        if (del.length && !active[k]) {
+          out.push({ loc: loc, pass: p, closedAt: at, closedBy: String(closes[i][1] || ''), deleted: del.length, lastDeleted: del.sort().pop(),
+                     laterPasses: closes.length - p, curPass: closes.length + 1 });
+          break; // ครั้งแรกที่ผิดของช่องนี้ (ครั้งหลังจากนั้นถูกยกเลิกไปด้วย)
+        }
+      }
+    });
+    if (apply && out.length) {
+      const msh = markSheet_(), now = fmt_(new Date()), who = clean_(by, 60) + ' (ตามแก้ลบหลังปิด)', vals = [];
+      out.forEach(function (x) {
+        const n2 = (st.marks2[x.loc] || []).length;
+        if (x.pass === 1) vals.push([now, x.loc, 0, who, 1]);
+        else for (let j = n2; j > x.pass - 2; j--) vals.push([now, x.loc, 0, who, 2]);
+      });
+      const r0 = msh.getLastRow() + 1;
+      msh.getRange(r0, 1, vals.length, 1).setNumberFormat('@');
+      msh.getRange(r0, 1, vals.length, MARK_HEADERS.length).setValues(vals);
+    }
+    return { items: out, applied: !!apply, countState: apply ? getCountState() : null };
+  } finally {
+    lock.releaseLock();
+  }
 }
 function deleteCountScan(scanId, by, reason) {
   const lock = LockService.getScriptLock();
