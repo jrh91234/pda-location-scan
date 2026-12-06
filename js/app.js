@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-1342'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-1348'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4380,8 +4380,10 @@ function kdCompute() {
     var q = kdNum(it.qty); if (q == null) return;
     var fb = F[it.loc] || (F[it.loc] = {}), fx = kk(it.part, it.lot); fb[fx] = (fb[fx] || 0) + q;
   });
-  var map = (MAP.data && MAP.data.map) || {}, out = {}, sum = { todo: 0, match: 0, diff: 0, missing: 0, extra: 0, kBins: 0, counted: 0, recount: 0, fixed: 0, check: 0 };
-  Object.keys(K).concat(Object.keys(A)).forEach(function (loc) {
+  var map = (MAP.data && MAP.data.map) || {}, out = {}, sum = { todo: 0, match: 0, diff: 0, missing: 0, extra: 0, kBins: 0, kHave: 0, counted: 0, recount: 0, fixed: 0, check: 0 };
+  // นับสต๊อก: ต้องนับทุกช่องจริง (รวมช่องที่ Kingdee ไม่มีของ เพราะอาจมีของวางอยู่) · แท็บ Kingdee: เฉพาะช่องที่ Kingdee มีของ
+  var allLocs = stockMode ? (window.LOCATIONS || []) : [];
+  Object.keys(K).concat(Object.keys(A), allLocs).forEach(function (loc) {
     if (out[loc] || isVirtLoc(loc)) return; // ป้ายงาน Public ไม่ใช่ช่องชั้นวาง — ไม่ปนในสถิติผัง
     var k = K[loc] || {}, a = A[loc] || {}, keys = [], nd = 0;
     Object.keys(k).concat(Object.keys(a)).forEach(function (x) {
@@ -4396,10 +4398,11 @@ function kdCompute() {
     var nk = Object.keys(k).length, na = Object.keys(a).length, marked = marks[loc] || null;
     var last = stockMode ? null : (map[loc] && map[loc].last);
     var counted = stockMode ? (!round || !!marked || na > 0) : (!round || !!marked || !!(last && last >= round.start) || keys.some(function (y) { return y.a && y.a.pending; }));
-    var st = !nk ? 'extra' : !na ? (marked ? 'missing' : 'todo') : nd ? 'diff' : 'match';
+    var st = !nk ? (na ? 'extra' : marked ? 'match' : 'todo') : !na ? (marked ? 'missing' : 'todo') : nd ? 'diff' : 'match'; // Kingdee ว่าง + นับแล้วว่าง = ตรง
     if (round && !counted) st = 'todo';
     var marked2 = marks2[loc] && marks2[loc].length && Array.isArray(marks2[loc][0]) ? marks2[loc] : null;
-    if (baseFirst && marked && na) {
+    if (baseFirst && marked && !na && !nk) { if (!marked2) { st = 'diff'; nd = Math.max(nd, 1); } } // ช่องว่างตามรอบแรก → ต้องมีคนอื่นยืนยัน
+    else if (baseFirst && marked && na) {
       if (!marked2) { st = 'diff'; nd = Math.max(nd, 1); } // รอบแรกเป็นตัวตั้ง: ยังไม่มีอะไรมายืนยัน → ต้องมีคนอื่นนับซ้ำ
       else { // นับซ้ำแล้ว → เทียบยอดล่าสุดกับรอบแรก
         var fl = F[loc] || {}, seenK = {}, nd2 = 0;
@@ -4411,9 +4414,11 @@ function kdCompute() {
     var bad = st === 'diff' || st === 'missing' || st === 'extra';
     // ขั้นนับซ้ำ: ไม่ตรง + กดนับรอบแรกแล้ว → ต้องนับซ้ำ (ไม่ตรงอีกก็นับซ้ำต่อจนกว่าจะตรง) · ตรงหลังนับซ้ำ = เสร็จ
     var stage = bad ? (marked ? 'recount' : null) : (st === 'match' && marked2 ? 'fixed' : null);
-    out[loc] = { loc: loc, st: st, keys: keys, nk: nk, na: na, nd: nd, marked: marked, marked2: marked2, rc: marked2 ? marked2.length : 0, stage: stage, counted: counted, last: last };
+    var sc = stockMode ? LOCATION_SET[loc] || nk > 0 : nk > 0; // อยู่ในขอบเขตที่ต้องนับ (ตัวหารความคืบหน้า)
+    out[loc] = { loc: loc, st: st, keys: keys, nk: nk, na: na, nd: nd, marked: marked, marked2: marked2, rc: marked2 ? marked2.length : 0, stage: stage, counted: counted, last: last, sc: !!sc };
     sum[st]++; if (stage) sum[stage]++; else if (bad) sum.check++;
-    if (nk) { sum.kBins++; if (st !== 'todo') sum.counted++; }
+    if (nk) sum.kHave++;
+    if (sc) { sum.kBins++; if (st !== 'todo') sum.counted++; }
   });
   kdCompute.key = key;
   return (kdCompute.v = { bins: out, sum: sum });
@@ -4843,16 +4848,16 @@ function renderKdSummary(x) {
     renderKdList(x); return;
   }
   var nDone = 0, nProg = 0;
-  Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.nk) return; if (b.marked) nDone++; else if (b.na) nProg++; });
+  Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.sc) return; if (b.marked) nDone++; else if (b.na) nProg++; });
   var dPct = s.kBins ? Math.round(nDone / s.kBins * 100) : 0;
   renderStockPub(); renderStockTags();
   var nOk = 0;
-  Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (b.nk && b.marked && b.st === 'match') nOk++; }); // นับเสร็จและตรง Kingdee = จบ
+  Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (b.sc && b.marked && b.st === 'match') nOk++; }); // นับเสร็จและตรง Kingdee (รวมช่องว่างที่ยืนยันแล้ว) = จบ
   var okPct = s.kBins ? Math.round(nOk / s.kBins * 100) : 0;
   // ความคืบหน้าแยกรอบ: รอบ 1 = ทุกช่องที่ Kingdee มีของ · รอบ k≥2 = เฉพาะช่องที่ต้องนับซ้ำถึงรอบนั้น (นับรอบก่อนหน้าแล้วไม่ตรง)
   var rdTot = {}, rdDone = {}, maxRd = 1;
   Object.keys(x.bins).forEach(function (c) {
-    var b = x.bins[c]; if (!b.nk) return;
+    var b = x.bins[c]; if (!b.sc) return;
     var rc = b.marked2 ? b.marked2.length : 0, need = b.marked ? 1 + rc + (b.stage === 'recount' ? 1 : 0) : 1, doneN = b.marked ? 1 + rc : 0;
     for (var k = 1; k <= doneN; k++) rdDone[k] = (rdDone[k] || 0) + 1;
     if (need > maxRd) maxRd = need;
@@ -4866,15 +4871,15 @@ function renderKdSummary(x) {
   }
   // ประมาณเวลาจบ: เวลาที่กด "นับเสร็จ" (รอบแรก) ของแต่ละช่อง → ความเร็ว ช่อง/ชม.
   var tMark = [], tAllM = [], mp = function (v) { return v ? Date.parse(String(v).replace(' ', 'T') + '+07:00') : 0; }, cntS = KD.count || {};
-  Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.nk) return; if (b.marked) { tMark.push(mp(b.marked[0])); tAllM.push(mp(b.marked[0])); } (b.marked2 || []).forEach(function (m) { tAllM.push(mp(m[0])); }); });
+  Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.sc) return; if (b.marked) { tMark.push(mp(b.marked[0])); tAllM.push(mp(b.marked[0])); } (b.marked2 || []).forEach(function (m) { tAllM.push(mp(m[0])); }); });
   var etaHtml = '<div class="stk-eta small">' + etaText(etaCalc(tMark, s.kBins - nDone), 'รอบที่ 1 ครบทุกช่อง') +
     (s.recount ? '<br>' + etaText(etaCalc(tAllM, s.kBins - nDone + s.recount), 'รวมนับซ้ำที่ค้าง ' + s.recount + ' ช่อง') : '') + '<br>' + etaWorkHtml() + '</div>';
   el.innerHTML = '<div class="stk-big"><div class="stk-pct">' + dPct + '<small>%</small></div><div class="stk-pct-t"><b>คืบหน้าการนับสต๊อก</b><br>นับเสร็จ ' + nDone.toLocaleString() + ' / ' + s.kBins.toLocaleString() + ' ช่อง<br><span class="muted small">ตรง' + (kdBase() === 'first' ? 'รอบแรก' : ' Kingdee') + ' (จบ) ' + nOk.toLocaleString() + ' ช่อง · ' + okPct + '%</span></div></div>' +
     etaHtml +
-    '<div class="stk-rd-row"><div class="small muted">ความคืบหน้าแยกตามรอบ (เทียบกับช่องทั้งหมดที่ Kingdee มีของ)</div>' + rdHtml + '</div>' +
+    '<div class="stk-rd-row"><div class="small muted">ความคืบหน้าแยกตามรอบ (เทียบกับทุกช่องในโกดัง รวมช่องที่ Kingdee ไม่มีของ)</div>' + rdHtml + '</div>' +
     '<div class="stk-prog"><div class="stk-bar"><i class="done" style="width:' + (s.kBins ? nDone * 100 / s.kBins : 0) + '%"></i><i class="prog" style="width:' + (s.kBins ? nProg * 100 / s.kBins : 0) + '%"></i></div>' +
       '<div class="stk-nums"><span>✔ นับเสร็จ <b>' + nDone.toLocaleString() + '</b> / ' + s.kBins.toLocaleString() + ' ช่อง (' + dPct + '%)</span><span class="stk-n-prog">กำลังนับ <b>' + nProg + '</b></span><span class="stk-n-todo">ยังไม่นับ <b>' + Math.max(0, s.kBins - nDone - nProg).toLocaleString() + '</b></span></div></div>' +
-    'ช่องที่ Kingdee มีของ <b>' + s.kBins.toLocaleString() + '</b>' +
+    'ช่องทั้งหมด <b>' + s.kBins.toLocaleString() + '</b> (Kingdee มีของ ' + s.kHave.toLocaleString() + ')' +
     ' · 🟢 ' + s.match + ' · 🟡 ' + s.diff + ' · 🔴 ' + s.missing + ' · 🟣 ' + s.extra + ' · ⚪ ' + s.todo +
     (s.recount || s.fixed ? '<br>นับซ้ำ: 🔁 ยังต้องนับซ้ำ <b>' + s.recount + '</b> ช่อง · 🟢 นับซ้ำจนตรงแล้ว <b>' + s.fixed + '</b> ช่อง' : '') +
     (MAP.err ? ' <span class="err-text">(อัปเดตผังไม่ได้: ' + esc(MAP.err) + ')</span>' : '') +
@@ -5796,7 +5801,7 @@ function exportStockCount() {
       ['รอบนับ', r ? (r.name || '') + ' เริ่ม ' + r.start : '(ไม่ได้ตั้ง)'],
       ['เทียบระดับ', KD.mode === 'lot' ? 'รหัส + Lot' : 'รหัส'],
       ['จำนวนครั้งที่นับสูงสุด', maxPass],
-      ['ช่องที่ Kingdee มีของ', s.kBins], ['นับแล้ว', s.counted], ['ตรง', s.match], ['ไม่ตรง', s.diff],
+      ['ช่องทั้งหมดที่ต้องนับ', s.kBins], ['ช่องที่ Kingdee มีของ', s.kHave], ['นับแล้ว', s.counted], ['ตรง', s.match], ['ไม่ตรง', s.diff],
       ['หาไม่เจอ', s.missing], ['เกิน', s.extra], ['ยังไม่นับ', s.todo],
       ['ยังต้องนับซ้ำ', s.recount], ['นับซ้ำจนตรงแล้ว', s.fixed],
       [], ['สาเหตุที่ไม่ตรง (จำนวนรายการ)', '']
