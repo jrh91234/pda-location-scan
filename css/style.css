@@ -828,3 +828,8 @@ body.stk-help-on .stk-help{display:block}
 
 .stk-eta { margin: 6px 2px 8px; line-height: 1.5; }
 .eta-wrow { display: flex; align-items: center; gap: 6px; margin: 6px 0; } .eta-wrow input[type=time] { font-size: 16px; padding: 6px; }
+
+/* 🌐 เลือกภาษา */
+.lang-pick{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 12px}
+.lang-pick .chip{min-width:64px}
+.lang-pick .chip.on{background:#1f5fbf;color:#fff;border-color:#1f5fbf}
