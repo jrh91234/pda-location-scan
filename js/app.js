@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0716'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0752'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5486,15 +5486,73 @@ function exportStockCount() {
       if (pMax > maxPass) maxPass = pMax;
     });
 
+    // ดัชนีข้ามช่อง: ของที่นับเจอแต่ Kingdee ไม่มี (aOnly) / Kingdee มีแต่ไม่เจอ (kOnly) / ช่องที่ Kingdee มีรหัสนี้ (kAt)
+    var aOnly = {}, kOnly = {}, kAt = {};
+    Object.keys(x.bins).forEach(function (loc) {
+      x.bins[loc].keys.forEach(function (y) {
+        if (y.a && !y.k) (aOnly[y.part] = aOnly[y.part] || []).push({ loc: loc, lot: y.lot });
+        if (y.k && !y.a) (kOnly[y.part] = kOnly[y.part] || []).push({ loc: loc, lot: y.lot });
+        if (y.k) (kAt[y.part] = kAt[y.part] || []).push(loc);
+      });
+    });
+    function locList(arr, loc, lotPref) {
+      var l = arr.filter(function (o) { return o.loc !== loc; });
+      var same = lotPref ? l.filter(function (o) { return o.lot === lotPref; }) : [];
+      var seen = {}, out = (same.length ? same : l).map(function (o) { return o.loc; }).filter(function (v) { if (seen[v]) return false; seen[v] = 1; return true; });
+      return out.length ? out.slice(0, 3).join(', ') + (out.length > 3 ? ' +' + (out.length - 3) : '') : '';
+    }
+    var reasonCount = {};
+    // สาเหตุที่ไม่ตรง (ภาษาคน) + ประเภท สำหรับชีตสรุป
+    function mismatchReason(loc, b, y, pm) {
+      var out = [], cat = '';
+      var f = function (n) { return kdFmt(n); }, un = (y.k && y.k.unit) || (y.a && y.a.unit) || '';
+      if (b.st === 'todo') return { t: '', c: '' };
+      if (y.eq) { /* ตรง */ }
+      else if (y.unitBad) { cat = 'หน่วยไม่ตรง'; out.push('หน่วยไม่ตรง: Kingdee ' + y.k.unit + ' · นับ ' + y.a.unit); }
+      else if (y.a && y.a.noQty) { cat = 'ไม่ระบุจำนวน'; out.push('สแกนแล้วไม่ระบุจำนวน'); }
+      else if (y.k && y.a) {
+        var d = y.a.q - y.k.q; cat = 'จำนวนไม่ตรง';
+        out.push('จำนวนไม่ตรง: Kingdee ' + f(y.k.q) + ' · นับได้ ' + f(y.a.q) + ' ' + un + ' (' + (d < 0 ? 'ขาด ' + f(-d) : 'เกิน ' + f(d)) + ')');
+      } else if (y.k && !y.a) {
+        var sib = lot ? b.keys.filter(function (z) { return z.part === y.part && z.a && !z.k; }) : [];
+        if (sib.length) {
+          cat = 'Lot ไม่ตรง';
+          var sq = sib.reduce(function (t, z) { return t + (z.a.noQty ? 0 : z.a.q); }, 0);
+          out.push('Lot ไม่ตรง: Kingdee ' + (y.lot || '-') + ' · นับได้ ' + sib.map(function (z) { return z.lot || '-'; }).join(', ') +
+            (sq === y.k.q ? ' (จำนวนเท่ากัน ' + f(sq) + ')' : ' (Kingdee ' + f(y.k.q) + ' · นับ ' + f(sq) + ')'));
+        } else {
+          var at = locList(aOnly[y.part] || [], loc, y.lot); cat = at ? 'ไม่พบในช่อง (เจอที่ช่องอื่น)' : 'ไม่พบในช่อง';
+          out.push('ไม่พบในช่อง (Kingdee ' + f(y.k.q) + ' ' + un + ')' + (at ? ' — เจอที่ ' + at : ''));
+        }
+      } else if (y.a && !y.k) {
+        var sib2 = lot ? b.keys.filter(function (z) { return z.part === y.part && z.k && !z.a; }) : [];
+        if (sib2.length) { cat = 'Lot ไม่ตรง'; out.push('Lot ไม่ตรง: นับได้ ' + (y.lot || '-') + ' · Kingdee ' + sib2.map(function (z) { return z.lot || '-'; }).join(', ')); }
+        else {
+          var kl = locList((kAt[y.part] || []).map(function (l) { return { loc: l }; }), loc);
+          cat = kl ? 'Kingdee อยู่ช่องอื่น' : 'Kingdee ไม่มีรหัสนี้';
+          out.push(kl ? 'Kingdee ไม่มีในช่องนี้ — ใน Kingdee อยู่ที่ ' + kl : 'Kingdee ไม่มีรหัสนี้ในคลัง');
+        }
+      }
+      // นับแต่ละครั้งได้ไม่เท่ากัน
+      var qs = [];
+      for (var p = 1; pm[p]; p++) if (pm[p].hasQty) qs.push('ครั้งที่ ' + p + ' = ' + f(pm[p].q));
+      var vals = qs.map(function (t) { return t.split('= ')[1]; });
+      if (qs.length > 1 && vals.some(function (v) { return v !== vals[0]; })) { out.push('นับแต่ละครั้งไม่เท่ากัน: ' + qs.join(' · ')); if (!cat) cat = 'นับแต่ละครั้งไม่เท่ากัน'; }
+      if (cat) reasonCount[cat] = (reasonCount[cat] || 0) + 1;
+      return { t: out.join(' | '), c: cat };
+    }
     var rows = [];
     Object.keys(x.bins).sort().forEach(function (loc) {
       var b = x.bins[loc];
       b.keys.forEach(function (y) {
         var info = bomInfo(y.part) || {};
+        var rsn = mismatchReason(loc, b, y, passMap[loc + '||' + y.key] || {});
         var row = {
           'Location': loc,
           'สถานะช่อง': KD_ST[b.st][1],
           'ผลเทียบ': b.st === 'todo' ? 'ยังไม่นับ' : y.eq ? 'ตรง' : !y.a ? 'ไม่เจอ' : !y.k ? 'เกิน (Kingdee ไม่มี)' : y.unitBad ? 'หน่วยต่างกัน' : y.a.noQty ? 'ไม่ระบุจำนวน' : 'จำนวนไม่ตรง',
+          'สาเหตุที่ไม่ตรง': rsn.t,
+          'ประเภท': rsn.c,
           'รหัสสินค้า': y.part,
           'ชื่อ': (y.k && y.k.name) || info.name || '',
           'Spec': (y.k && y.k.spec) || info.spec || '',
@@ -5560,7 +5618,7 @@ function exportStockCount() {
       pubSheets.push([wj, 'Public ตามงาน']);
     }
     var ws1 = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Location': '(ไม่มีข้อมูล)' }]);
-    var cols1 = [12, 10, 16, 14, 28, 18, 14, 12, 8];
+    var cols1 = [12, 10, 16, 48, 20, 14, 28, 18, 14, 12, 8];
     for (var p = 1; p <= maxPass; p++) { cols1.push(14, 18); }
     cols1.push(14, 16, 16);
     ws1['!cols'] = cols1.map(function (w) { return { wch: w }; });
@@ -5579,8 +5637,11 @@ function exportStockCount() {
       ['ช่องที่ Kingdee มีของ', s.kBins], ['นับแล้ว', s.counted], ['ตรง', s.match], ['ไม่ตรง', s.diff],
       ['หาไม่เจอ', s.missing], ['เกิน', s.extra], ['ยังไม่นับ', s.todo],
       ['ยังต้องนับซ้ำ', s.recount], ['นับซ้ำจนตรงแล้ว', s.fixed],
+      [], ['สาเหตุที่ไม่ตรง (จำนวนรายการ)', '']
+    ].concat(Object.keys(reasonCount).sort(function (a, b) { return reasonCount[b] - reasonCount[a]; }).map(function (k) { return ['  ' + k, reasonCount[k]]; }))
+     .concat([[],
       ['ส่งออกโดย', S.user || ''], ['เวลา', new Date().toLocaleString('th-TH')]
-    ]), 'สรุป');
+    ])), 'สรุป');
 
     var d = new Date();
     XLSX.writeFile(wb, 'นับสต๊อก_' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.xlsx');
