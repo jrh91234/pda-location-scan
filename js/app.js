@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0401'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0405'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4516,6 +4516,31 @@ function openKdRound() {
     }, function (err) { toast(err.message, 3000); $('kdrOk').disabled = false; });
   };
 }
+// หน้านับสต๊อก: ใครนับช่องไหนไปแล้วบ้าง (จากรายการที่สแกน แยกตามครั้งที่นับ) → แตะช่องเพื่อไปช่องนั้น
+function stkWhoHtml() {
+  var P = {};
+  stockAllRawItems().forEach(function (it) {
+    if (isTestUser(it.by) || !it.loc) return;
+    var name = String(it.by || '').trim() || '(ไม่ระบุชื่อ)', k = name.toLowerCase();
+    var o = P[k] || (P[k] = { name: name, cells: {}, n: 0, last: '' });
+    var c = o.cells[it.loc] || (o.cells[it.loc] = {}); c[it.pass] = 1; o.n++;
+    if (String(it.at || '') > o.last) o.last = String(it.at || '');
+  });
+  var list = Object.keys(P).map(function (k) { var o = P[k]; o.locs = Object.keys(o.cells).sort(); return o; })
+    .sort(function (a, b) { return b.locs.length - a.locs.length || a.name.localeCompare(b.name); });
+  if (!list.length) return '';
+  var me = String(S.user || '').trim().toLowerCase();
+  return '<details class="stk-who"' + (stkWhoHtml.open ? ' open' : '') + ' id="stkWho"><summary>👥 ใครนับช่องไหนไปแล้ว <b>' + list.length + '</b> คน</summary>' +
+    list.map(function (o) {
+      var byP = {}; o.locs.forEach(function (l) { Object.keys(o.cells[l]).forEach(function (p) { byP[p] = (byP[p] || 0) + 1; }); });
+      return '<div class="stk-who-p' + (o.name.toLowerCase() === me ? ' me' : '') + '"><div><b>👤 ' + esc(o.name) + '</b> · ' + o.locs.length + ' ช่อง · ' + o.n + ' รายการ' +
+        ' <span class="small muted">(' + Object.keys(byP).sort().map(function (p) { return 'ครั้งที่ ' + p + ': ' + byP[p]; }).join(' · ') + (o.last ? ' · ล่าสุด ' + esc(o.last.slice(11, 16)) : '') + ')</span></div>' +
+        '<div class="stk-who-cells">' + o.locs.map(function (l) {
+          var ps = Object.keys(o.cells[l]).sort();
+          return '<button type="button" class="stk-who-c" data-npcell="' + esc(l) + '">' + esc(isPubLoc(l) ? 'งาน ' + l.replace(/^PUB-/, '') : l) + ' <small>#' + ps.join(',') + '</small></button>';
+        }).join('') + '</div></div>';
+    }).join('') + '<div class="small muted">#ตัวเลข = ครั้งที่นับในช่องนั้น · แตะช่องเพื่อเปิด</div></details>';
+}
 // หน้านับสต๊อก: รายการที่บันทึกโดยไม่มีรูปแนบ (นับรูปจากเซิร์ฟเวอร์ + รูปที่รอส่งในเครื่อง) → แตะเพื่อไปช่องนั้น
 function stkNoPhotoHtml() {
   var all = stockAllRawItems(), known = all.some(function (it) { return it.nph != null; });
@@ -4573,8 +4598,9 @@ function renderKdSummary(x) {
     ' · 🟢 ' + s.match + ' · 🟡 ' + s.diff + ' · 🔴 ' + s.missing + ' · 🟣 ' + s.extra + ' · ⚪ ' + s.todo +
     (s.recount || s.fixed ? '<br>นับซ้ำ: 🔁 ยังต้องนับซ้ำ <b>' + s.recount + '</b> ช่อง · 🟢 นับซ้ำจนตรงแล้ว <b>' + s.fixed + '</b> ช่อง' : '') +
     (MAP.err ? ' <span class="err-text">(อัปเดตผังไม่ได้: ' + esc(MAP.err) + ')</span>' : '') +
-    (!KD.rows.length && !KD.loading ? ' <span class="err-text">· ยังไม่มียอด Kingdee</span>' : '') + stkNoPhotoHtml();
+    (!KD.rows.length && !KD.loading ? ' <span class="err-text">· ยังไม่มียอด Kingdee</span>' : '') + stkWhoHtml() + stkNoPhotoHtml();
   var np = $('stkNoPh'); if (np) np.addEventListener('toggle', function () { stkNoPhotoHtml.open = this.open; });
+  var wh = $('stkWho'); if (wh) wh.addEventListener('toggle', function () { stkWhoHtml.open = this.open; });
   Array.prototype.forEach.call(el.querySelectorAll('[data-npcell]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-npcell')); }; });
   renderKdList(x);
 }
