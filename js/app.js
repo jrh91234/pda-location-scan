@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0752'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0831'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3984,7 +3984,7 @@ var KD_URL = (window.PDA_CONFIG && window.PDA_CONFIG.KINGDEE_ONHAND_URL) || 'htt
 var KD_TTL = 10 * 60000;
 var KD = {
   rows: storeJson('pda_kd_rows') || [], pub: storeJson('pda_kd_pub') || [], pubOk: !!storeJson('pda_kd_pub'), snapshotAt: store('pda_kd_snap') || '', loadedAt: 0, loading: false, err: '',
-  mode: store('pda_kd_mode') === 'part' ? 'part' : 'lot', filter: 'diff', all: false,
+  mode: store('pda_kd_mode') === 'part' ? 'part' : 'lot', filter: store('pda_kd_filter') || 'diff', all: false,
   count: storeJson('pda_kd_count') || { round: null, marks: {} },
   countItems: storeJson('pda_kd_count_items') || [], countItemsRound: store('pda_kd_count_round') || '', countItemsSig: '', countItemsLoadedAt: 0, countItemsLoading: false,
   lastMod: store('pda_kd_lm') || '', checkedAt: 0, checking: false
@@ -4819,7 +4819,7 @@ function renderKdList(x) {
     : '<div class="muted small center pad">ไม่มีรายการ</div>') + '</div>';
   if (el._html === html) return; // ไม่มีอะไรเปลี่ยน → ไม่วาดใหม่ (กันเด้ง/สะดุดตอนอัปเดตอัตโนมัติ)
   el._html = html; el.innerHTML = html;
-  Array.prototype.forEach.call(el.querySelectorAll('[data-kdf]'), function (b) { b.onclick = function () { if (STV) { KD.sfilter = b.getAttribute('data-kdf'); store('pda_kd_sfilter', KD.sfilter); } else KD.filter = b.getAttribute('data-kdf'); KD.more = 0; renderKdList(kdCompute()); }; });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-kdf]'), function (b) { b.onclick = function () { if (STV) { KD.sfilter = b.getAttribute('data-kdf'); store('pda_kd_sfilter', KD.sfilter); } else { KD.filter = b.getAttribute('data-kdf'); store('pda_kd_filter', KD.filter); } KD.more = 0; renderKdList(kdCompute()); }; });
   if ($('kdExport2')) $('kdExport2').onclick = exportKdDiff;
   Array.prototype.forEach.call(el.querySelectorAll('[data-kdc]'), function (b) {
     b.onclick = function () { var loc = b.getAttribute('data-kdc'); mapGotoCell(loc); setTimeout(function () { openKdCell(loc); }, 350); };
