@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0533'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0645'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -502,7 +502,8 @@ function camContinuous(raw) {
   var dup = draftDup(d);
   if (dup) {
     beep(false);
-    return { cls: 'err', html: '⚠ <b>' + esc(p.part_code || p.qr_raw) + '</b> ซ้ำ — บันทึกแล้วที่ <b>' + esc(dup.location) + '</b> ไม่ได้บันทึกซ้ำ' };
+    return { cls: 'err', html: '⚠ <b>' + esc(p.part_code || p.qr_raw) + '</b> ซ้ำ — บันทึกแล้วที่ <b>' + esc(dup.location) + '</b> ไม่ได้บันทึกซ้ำ' +
+      (isStockScan() ? '<br><span class="small">ถ้าเป็นคนละกล่องที่ป้ายเหมือนกัน: ปิดกล้องแล้วสแกนแบบปกติ แล้วกด "คนละกล่อง — บันทึกเพิ่ม"</span>' : '') };
   }
   var sp = localSamePkg(d);
   if (sp.length) {
@@ -658,6 +659,7 @@ function renderDraft() {
           (!S.location ? '<button class="btn warn" id="dPickLoc">📍 เลือก Location เพื่อย้าย</button>'
             : dup.location !== S.location ? '<button class="btn warn" id="dMove">📍 ย้ายมาที่ ' + esc(S.location) + '</button>'
             : '<span class="muted small">อยู่ที่ Location นี้อยู่แล้ว</span>') +
+          (isStockScan() ? '<button class="btn primary" id="dDupOk">➕ คนละกล่อง (ป้ายเหมือนกัน) — บันทึกเพิ่ม</button>' : '') +
           '<button class="btn" id="dCancel2">ยกเลิก</button>' +
         '</div>'
       : (pkgList.length && !d.pkgChoice)
@@ -676,6 +678,11 @@ function renderDraft() {
   $('dCancel').onclick = function () { setDraft(null); setMsg('idle', 'ยกเลิกแล้ว — สแกนรายการใหม่ได้เลย'); focusScan(); };
   if ($('dCancel2')) $('dCancel2').onclick = $('dCancel').onclick;
   if ($('dMove')) $('dMove').onclick = moveDraftDup;
+  if ($('dDupOk')) $('dDupOk').onclick = function () {
+    if (!S.draft) return;
+    S.draft.dupOk = true; S.draft.dupNote = 'คนละกล่อง ป้ายซ้ำ';
+    setDraft(S.draft); setMsg('warn', '➕ บันทึกเป็นอีกกล่อง — ใส่ยอด/ถ่ายรูปแล้วกด <b>บันทึก</b>');
+  };
   if ($('dSave')) $('dSave').onclick = saveDraft;
   if ($('dCancel3')) $('dCancel3').onclick = $('dCancel').onclick;
   if ($('dSplit')) $('dSplit').onclick = function () {
@@ -723,7 +730,7 @@ function saveDraft() {
     scan_id: d.scan_id || uid(), photos: (d.photos || []).slice(), round_start: roundStart, round_name: roundName, count_pass: countPass,
     scanned_at: d.scanned_at || new Date().toISOString(), location: S.location,
     qr_raw: d.qr_raw, part_code: d.part_code, lot_no: d.lot_no, qty: d.qty, unit: d.unit, pkg_ref: d.pkg_ref,
-    scanned_by: S.user, device: S.device, status: 'pending', note: [d.pkgNote, d.calcNote].filter(function (x) { return x && String(x).trim(); }).join(' · ')
+    scanned_by: S.user, device: S.device, status: 'pending', allow_dup: d.dupOk && stMode ? 1 : '', note: [d.pkgNote, d.dupOk && stMode ? d.dupNote : '', d.calcNote].filter(function (x) { return x && String(x).trim(); }).join(' · ')
   };
   if (stMode) {
     S.countRecent.unshift(item);
@@ -840,7 +847,7 @@ function flushCount(manual) {
     return { scan_id: r.scan_id, round_start: r.round_start != null ? r.round_start : roundStart,
       round_name: r.round_name != null ? r.round_name : roundName, count_pass: r.count_pass || 1,
       scanned_at: r.scanned_at, location: r.location, qr_raw: r.qr_raw, part_code: r.part_code,
-      lot_no: r.lot_no, qty: r.qty, unit: r.unit, pkg_ref: r.pkg_ref, scanned_by: r.scanned_by, device: r.device, note: r.note || '' };
+      lot_no: r.lot_no, qty: r.qty, unit: r.unit, pkg_ref: r.pkg_ref, scanned_by: r.scanned_by, device: r.device, note: r.note || '', allow_dup: r.allow_dup ? 1 : '' };
   });
   api('saveCountScans', payload, roundStart, roundName).then(function (results) {
     S.online = true;
@@ -1100,6 +1107,7 @@ function editHistoryLocation(row) {
 function draftDup(d) {
   if (!d) return null;
   var stMode = isStockScan(), curPass = stMode ? kdCurrentPass(S.location) : 1;
+  if (stMode && d.dupOk) return null; // นับสต๊อก: ผู้นับยืนยันแล้วว่าเป็นคนละกล่อง (ป้ายเหมือนกัน)
   var localPending = activeRecent().filter(function (r) {
     return r.qr_raw === d.qr_raw && r.status === 'pending' && (!stMode || (r.count_pass || 1) === curPass);
   })[0];
