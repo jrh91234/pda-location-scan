@@ -1061,6 +1061,13 @@ function saveCountScans(items, roundStart, roundName) {
 
 /** ดึงรายการนับสต๊อกจากชีต CountScans สำหรับรอบนับที่ระบุ (ไม่ยุ่งกับชีต Scans หลัก) */
 function ss_photoSheet_() { const sh = book_().getSheetByName(PHOTO_SHEET); return sh && sh.getLastRow() > 1 ? sh : null; }
+/** สูตรกล่องที่ผู้นับพิมพ์เอง (บันทึกไว้ในหมายเหตุเป็น "นับ 14×1000+964") · ใช้ค่าล่าสุด (แก้ยอด > ตอนบันทึก) */
+function countFormula_(r) {
+  const re = /นับ\s*([0-9.]+(?:\s*[×x*+]\s*[0-9.]+)+)/g;
+  let last = '';
+  [String(r.note || ''), String(r.edit_note || '')].forEach(function (s) { let m; while ((m = re.exec(s))) last = m[1].replace(/\s+/g, ''); });
+  return last;
+}
 function getCountScans(roundStart) {
   const round = countRound_();
   const rs = clean_(roundStart !== undefined ? roundStart : ((round && round.start) || ''), 30);
@@ -1091,7 +1098,8 @@ function getCountScans(roundStart) {
       String(r.scan_id || ''),
       String(r.qr_raw || ''),
       Math.max(1, Number(r.count_pass) || 1),
-      nPhoto[String(r.scan_id || '')] || 0
+      nPhoto[String(r.scan_id || '')] || 0,
+      countFormula_(r) // สูตรที่พิมพ์เอง เช่น "14×1000+964" (จากหมายเหตุ "นับ …")
     ]);
   });
   return { items: items, roundStart: rs, sig: items.length + ':' + maxAt + ':p' + pTotal };
