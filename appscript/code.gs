@@ -887,10 +887,13 @@ function countRound_() {
  *  marks2 = นับซ้ำ (ช่องที่ไม่ตรงนับซ้ำได้หลายครั้งจนกว่าจะตรง) { loc: [[at, by], ...] } — ยกเลิก = ลบครั้งล่าสุด */
 function getCountState() {
   const round = countRound_(), marks = {}, marks2 = {};
-  const sh = book_().getSheetByName(MARK_SHEET);
+  const ss = book_(), sh = ss.getSheetByName(MARK_SHEET);
+  // เวลาในคอลัมน์ at เขียนเป็นข้อความเวลาไทย แต่ชีตแปลงเป็นวันที่ตามโซนเวลาของไฟล์ (เช่น GMT+8)
+  // ต้องอ่านกลับด้วยโซนเวลาของไฟล์ ไม่งั้นเวลาเพี้ยน 1 ชม. แล้วการกด "นับเสร็จ" ช่วงต้นรอบถูกตัดทิ้ง (ดูเหมือนกดแล้วไม่ปิด)
+  const stz = ss.getSpreadsheetTimeZone() || TZ;
   if (sh && sh.getLastRow() > 1) {
     sh.getRange(2, 1, sh.getLastRow() - 1, Math.min(MARK_HEADERS.length, sh.getLastColumn())).getValues().forEach(function (r) {
-      const at = fmt_(r[0]), loc = String(r[1] || ''), done = String(r[2]) === '1' || r[2] === true || r[2] === 1;
+      const at = r[0] instanceof Date ? Utilities.formatDate(r[0], stz, 'yyyy-MM-dd HH:mm:ss') : String(r[0] || ''), loc = String(r[1] || ''), done = String(r[2]) === '1' || r[2] === true || r[2] === 1;
       if (!loc || (round && round.start && at < round.start)) return;
       if (String(r[4]) === '2') {
         const l = marks2[loc] || (marks2[loc] = []);
@@ -916,7 +919,9 @@ function markBinCounted(loc, done, by, pass) {
   loc = clean_(loc, 30);
   if (!/^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/.test(loc) && !/^PUB-[A-Z0-9][A-Z0-9_-]{0,30}$/.test(loc)) throw new Error('Location ไม่ถูกต้อง');
   const sh = markSheet_();
-  sh.getRange(sh.getLastRow() + 1, 1, 1, MARK_HEADERS.length).setValues([[fmt_(new Date()), loc, done ? 1 : 0, clean_(by, 60), Number(pass) === 2 ? 2 : 1]]);
+  const row = sh.getLastRow() + 1;
+  sh.getRange(row, 1).setNumberFormat('@'); // เก็บเวลาเป็นข้อความ ไม่ให้ชีตแปลงโซนเวลา
+  sh.getRange(row, 1, 1, MARK_HEADERS.length).setValues([[fmt_(new Date()), loc, done ? 1 : 0, clean_(by, 60), Number(pass) === 2 ? 2 : 1]]);
   return getCountState();
 }
 
