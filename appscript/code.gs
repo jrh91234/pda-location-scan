@@ -1029,7 +1029,7 @@ function saveCountScans(items, roundStart, roundName) {
       const itemRn = clean_(it.round_name != null ? it.round_name : rName, 60);
       const pass = Math.max(1, Number(it.count_pass) || 1);
       const dup = itemRs === rs ? activeByQr[qr + '|' + pass] : null;
-      if (dup && !allowDup) {
+      if (dup && !allowDup && !it.allow_dup) { // allow_dup = ผู้นับยืนยันว่าคนละกล่อง (ป้ายเหมือนกัน)
         results.push({ scan_id: id, result: 'duplicate', existing: toCountClient_(dup) });
         return;
       }
