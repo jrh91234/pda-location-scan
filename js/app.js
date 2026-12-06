@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261205-1209'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0158'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2655,6 +2655,18 @@ setInterval(function () {
   mapAgeTick();
   if (mapLiveDue()) { loadMap(); if (isKdView()) loadCount(); }
 }, 5000);
+// นับสต๊อก: ซิงก์รอบ/สถานะ "นับเสร็จ"/รายการนับของทุกคนอัตโนมัติ ทั้งหน้าผังและหน้าสแกน (เดิมซิงก์เฉพาะผัง Kingdee → คนที่สองยังเห็นสถานะเก่า สีผังไม่เปลี่ยน)
+var STK_SYNC_MS = 15000;
+function stkSyncWanted() { return document.visibilityState !== 'hidden' && (S.view === 'stock' || isStockScan()) && !!apiUrl(); }
+function stkSync(force) {
+  if (!stkSyncWanted()) return;
+  if (!force && Date.now() - (stkSync.at || 0) < STK_SYNC_MS - 1000) return;
+  stkSync.at = Date.now();
+  loadCount();
+  if (!KD.countItemsLoading) loadCountScans(true);
+}
+setInterval(function () { stkSync(); }, STK_SYNC_MS);
+document.addEventListener('visibilitychange', function () { stkSync(true); });
 // กลับมาเปิดหน้าจอ (ปลดล็อกมือถือ / สลับแท็บกลับมา) → โหลดทันทีถ้าข้อมูลเก่าเกิน 30 วินาที
 document.addEventListener('visibilitychange', function () { if (mapLiveDue()) loadMap(); });
 
@@ -4048,6 +4060,8 @@ function loadCountScans(force) {
   KD.countItemsLoading = true;
   api('getCountScans', roundStart).then(function (d) {
     KD.countItemsLoading = false;
+    var sameSig = d && d.sig && d.sig === KD.countItemsSig && (d.roundStart || '') === KD.countItemsRound && KD.countItemsLoadedAt && !loadCountScans.forceRender;
+    if (sameSig) { KD.countItemsLoadedAt = Date.now(); return; } // ไม่มีอะไรเปลี่ยน ไม่ต้องวาดผังซ้ำ
     KD.countItems = (d && d.items) || [];
     KD.countItemsRound = (d && d.roundStart) || '';
     KD.countItemsSig = (d && d.sig) || '';
@@ -4986,7 +5000,7 @@ function kdTableHtml(b, compact) {
 function startCountCell(code) {
   closeModal();
   if (kdSameCounter(code)) { beep(false); toast(kdSameMsg(code).replace(/<[^>]+>/g, ''), 4500); return; }
-  S.location = code; store('pda_loc', code); setBackTo('stock'); setDraft(null); S.view = 'scan'; render();
+  S.location = code; store('pda_loc', code); setBackTo('stock'); setDraft(null); S.view = 'scan'; render(); stkSync(true);
   toast('นับช่อง ' + code + ' — สแกนของได้เลย');
 }
 function openKdCell(code) {
@@ -5051,6 +5065,9 @@ function renderKdLoc() {
   var el = $('kdLoc'); if (!el) return;
   if (!S.location) { el.innerHTML = ''; return; }
   if (!KD.checkedAt && !KD.loading) kdCheck();
+  if (S.backTo === 'stock' && $('kdBackStock')) { // ปุ่มมีอยู่แล้ว → อัปเดตข้อความรอบให้ตรงสถานะล่าสุด (เช่น คนก่อนหน้ากดนับเสร็จไปแล้ว)
+    $('kdBackStock').textContent = isPubLoc(S.location) ? '✔ สแกนครบงานนี้ นับเสร็จ (' + S.location.replace(/^PUB-/, '') + ' · ' + kdPassText(kdCurrentPass(S.location)) + ')' : '✔ สแกนครบ นับช่องนี้เสร็จ (' + S.location + ' · ' + kdPassText(kdCurrentPass(S.location)) + ')';
+  }
   if (S.backTo === 'stock' && !$('kdBackStock')) {
     var bk = document.createElement('button'); bk.className = 'btn primary back-stock'; bk.id = 'kdBackStock'; bk.type = 'button';
     var pubJob = isPubLoc(S.location);
