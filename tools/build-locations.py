@@ -4,7 +4,8 @@
 # - ชีตอื่น (เช่น CA-CJ): รหัส Location อยู่คอลัมน์แรก แถวละ 1 รหัส
 import json, os, re, openpyxl
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CODE = re.compile(r'^[A-Z]{2}-\d{2}-\d{2}[A-Z]$')
+# ชั้นจริงมีแค่ A และ B (C–F ในไฟล์ Kingdee ไม่มีอยู่จริง) → ตัดทิ้ง
+CODE = re.compile(r'^[A-Z]{2}-\d{2}-\d{2}[AB]$')
 wb = openpyxl.load_workbook(os.path.join(ROOT, 'Storage Bin-Import Template.xlsx'), read_only=True, data_only=True)
 codes, seen = [], set()
 def add(c):
