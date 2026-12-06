@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0249'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0255'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5030,7 +5030,8 @@ function openKdCellModal(code) {
       '<button class="btn" id="cellUse">' + (STV && b && b.stage === 'recount' ? '🔁 ไปนับซ้ำ (' + esc(kdPassText(kdCurrentPass(code))) + ')' : '📍 ไปนับช่องนี้') + '</button><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
   $('cellUse').onclick = function () { if (kdSameCounter(code)) toast('👁 ดูช่อง ' + code + ' ได้อย่างเดียว — คุณนับครั้งก่อนแล้ว บันทึกไม่ได้', 4000); S.location = code; store('pda_loc', code); setBackTo(STV ? 'stock' : ''); closeModal(); S.view = 'scan'; render(); toast('ตั้ง Location เป็น ' + code); };
-  function mark(btn, done, pass) {
+  function mark(btn, done, pass, sure) {
+    if (done && !sure) { kdConfirmEmpty(code, pass === 2 ? kdCurrentPass(code) : 1, function () { mark(btn, done, pass, true); }); return; }
     btn.disabled = true;
     api('markBinCounted', code, done, S.user, pass).then(function (d) {
       if (done && !((d && d.marks) || {})[code]) { btn.disabled = false; setKdCount(d); kdRefreshViews(); beep(false); var rs = (d && d.round && d.round.start) || '', sn = (d && d.now) || '';
@@ -5064,6 +5065,51 @@ function openKdCellModal(code) {
   };
   if ($('kdMark2u')) $('kdMark2u').onclick = function () { if (!S.user) { openUserModal(); return; } mark(this, false, 2); };
 }
+// หน้าสแกนนับสต๊อก: ตารางยอดแยกตาม "ครั้งที่นับ" (1, 2, 3 ...) ของช่องนี้ + ใครนับ / ใครกดปิด
+function kdPassHistHtml(loc) {
+  if (!loc) return '';
+  var cnt = KD.count || {}, closers = [], m1 = (cnt.marks || {})[loc], m2 = (cnt.marks2 || {})[loc];
+  if (m1) closers[1] = m1;
+  if (Array.isArray(m2)) m2.forEach(function (m, i) { closers[i + 2] = m; });
+  var rows = {}, order = [], byP = {}, maxP = closers.length - 1;
+  stockAllRawItems().forEach(function (it) {
+    if (it.loc !== loc || isTestUser(it.by)) return;
+    var k = it.part + '|' + it.lot, r = rows[k];
+    if (!r) { r = rows[k] = { part: it.part, lot: it.lot, unit: it.unit || '', q: {} }; order.push(k); }
+    var q = kdNum(it.qty), c = r.q[it.pass] || (r.q[it.pass] = { q: 0, n: 0, noQty: 0 });
+    if (q == null) c.noQty++; else c.q += q; c.n++;
+    var b = byP[it.pass] || (byP[it.pass] = []); if (it.by && b.indexOf(it.by) < 0) b.push(it.by);
+    if (it.pass > maxP) maxP = it.pass;
+  });
+  if (maxP < 1) return '';
+  var ps = []; for (var i = 1; i <= maxP; i++) ps.push(i);
+  return '<div class="kd-loc"><div class="kd-loc-head"><span>🔢 ยอดที่นับแต่ละครั้ง</span></div><div class="kd-scroll"><table class="kd-table"><thead><tr><th>รหัส · Lot</th>' +
+    ps.map(function (p) {
+      var cl = closers[p];
+      return '<th class="num">ครั้งที่ ' + p + '<br><span class="small muted">' + (byP[p] ? '👤 ' + esc(byP[p].join(', ')) : '—') + '</span>' +
+        '<br><span class="small ' + (cl ? '' : 'muted') + '">' + (cl ? '✔ ปิด ' + esc(String(cl[0]).slice(11, 16)) : 'ยังไม่ปิด') + '</span></th>';
+    }).join('') + '</tr></thead><tbody>' +
+    (order.length ? order.map(function (k) {
+      var r = rows[k];
+      return '<tr><td><b>' + esc(r.part) + '</b>' + (r.lot ? '<br><span class="small">Lot ' + esc(r.lot) + '</span>' : '') + '</td>' + ps.map(function (p) {
+        var c = r.q[p];
+        return '<td class="num">' + (c ? (c.noQty && !c.q ? '?' : kdFmt(c.q)) + ' <span class="small muted">' + esc(r.unit) + '</span>' : '—') + '</td>';
+      }).join('') + '</tr>';
+    }).join('') : '<tr><td colspan="' + (ps.length + 1) + '" class="muted small">ไม่มีรายการ (ปิดโดยไม่พบของ)</td></tr>') +
+    '</tbody></table></div></div>';
+}
+// กด "นับเสร็จ" แต่ครั้งนี้ไม่มีรายการเลย → ถามยืนยันว่าไม่พบพาร์ทในช่องนี้จริงหรือไม่
+function kdConfirmEmpty(loc, pass, go) {
+  var n = stockAllRawItems().filter(function (it) { return it.loc === loc && it.pass === pass && !isTestUser(it.by); }).length;
+  if (n) { go(); return; }
+  beep(false);
+  openModal('<h3>⚠ ยังไม่มีการบันทึกยอดเลย</h3>' +
+    '<p>' + esc(isPubLoc(loc) ? 'งาน ' + loc.replace(/^PUB-/, '') : loc) + ' · <b>' + esc(kdPassText(pass)) + '</b> ยังไม่มีรายการที่สแกน/บันทึก</p>' +
+    '<p><b>ไม่พบพาร์ทในช่องนี้ (ช่องว่าง) ใช่หรือไม่?</b><br><span class="small muted">ถ้าใช่ จะปิดครั้งนี้เป็น "ไม่พบของ" — ถ้ายังไม่ได้สแกน ให้กดกลับไปสแกนก่อน</span></p>' +
+    '<div class="actions"><button class="btn primary" id="ceYes">✔ ใช่ ไม่พบพาร์ท ปิดได้เลย</button><button class="btn" id="ceNo">กลับไปสแกน</button></div>');
+  $('ceNo').onclick = closeModal;
+  $('ceYes').onclick = function () { closeModal(); go(); };
+}
 // หน้าสแกน: Kingdee บอกว่าช่องนี้มีอะไร → ติ๊กเมื่อสแกนเจอ
 function renderKdLoc() {
   if ($('stockPassBadge')) $('stockPassBadge').textContent = kdPassText(kdCurrentPass(S.location));
@@ -5083,11 +5129,13 @@ function renderKdLoc() {
       var l = S.location, pass = kdCurrentPass(l);
       if (!S.user) { openUserModal(); return; }
       if (kdSameCounter(l)) { beep(false); toast(kdSameMsg(l).replace(/<[^>]+>/g, ''), 4500); return; }
+      kdConfirmEmpty(l, pass, function () {
       bk.disabled = true;
       api('markBinCounted', l, true, S.user, pass > 1 ? 2 : 1).then(function (d) {
         setKdCount(d); setBackTo(''); setDraft(null); S.view = 'stock'; render();
         toast('บันทึกงาน ' + l.replace(/^PUB-/, '') + ' ' + kdPassText(pass) + ' เสร็จแล้ว', 3000);
       }, function (err) { bk.disabled = false; toast(err.message, 3000); });
+      });
     };
   }
   // มีคนสแกนครั้งนี้ไว้แล้วแต่ยังไม่กด "นับช่องนี้เสร็จ" → บอกชัดๆ ว่าครั้งนี้ยังไม่ปิด (ไม่ใช่รอบ 2) เพื่อไม่ให้ปนกัน
@@ -5116,11 +5164,12 @@ function renderKdLoc() {
   if (!KD.rows.length) { el.innerHTML = ''; return; }
   if (Date.now() - KDM.loadedAt > 15 * 60000 && !KDM.loading) loadKdMoves(); // รู้ว่ายอด Kingdee ค้างหรือไม่
   var b = kdCompute().bins[S.location], open = store('pda_kd_scan') !== '0';
-  if (!b || !b.nk) { el.innerHTML = '<div class="kd-loc muted small">Kingdee: ไม่มีของในช่องนี้</div>'; return; }
+  var histH = S.backTo === 'stock' ? kdPassHistHtml(S.location) : '';
+  if (!b || !b.nk) { el.innerHTML = '<div class="kd-loc muted small">Kingdee: ไม่มีของในช่องนี้</div>' + histH; return; }
   var found = b.keys.filter(function (y) { return y.k && y.a; }).length;
   el.innerHTML = '<div class="kd-loc"><button type="button" class="kd-loc-head" id="kdLocT"><span>📦 Kingdee: ช่องนี้มี <b>' + b.nk + '</b> รายการ · สแกนเจอ <b>' + found + '</b>' +
       (found === b.nk && b.nd === 0 ? ' ✅ ครบ' : '') + kdStaleHtml(true) + '</span><span>' + (open ? '▲' : '▼') + '</span></button>' +
-    (open ? kdTableHtml(b, true) : '') + '</div>';
+    (open ? kdTableHtml(b, true) : '') + '</div>' + histH;
   $('kdLocT').onclick = function () { store('pda_kd_scan', open ? '0' : '1'); renderKdLoc(); };
 }
 // Excel ผลต่าง (ทุกช่องที่ไม่ตรง + ยังไม่นับ)
