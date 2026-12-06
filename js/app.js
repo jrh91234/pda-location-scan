@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0708'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0716'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5266,6 +5266,30 @@ function kdBoxFormula(c) {
   var show = fs.length || qs.length > 1; // พิมพ์สูตรเอง (แบบ H9) หรือสแกนหลายกล่อง
   return '<br><span class="small muted">' + (show ? '(' + esc(f) + ') · ' : '') + c.n + ' รายการ' + (c.noQty ? ' · ไม่ระบุจำนวน ' + c.noQty : '') + '</span>';
 }
+// เปิดช่องที่กด "นับเสร็จ" ไปแล้วกลับมา (ยกเลิกการปิดครั้งล่าสุด) · คนที่ปิดเองกดได้เลย · คนอื่นต้องใส่รหัสแอดมิน
+document.addEventListener('click', function (e) {
+  var t = e.target && e.target.closest && e.target.closest('[data-reopen]');
+  if (t) { e.preventDefault(); kdReopenLast(t.getAttribute('data-reopen')); }
+});
+function kdReopenLast(loc) {
+  if (!S.user) { openUserModal(); return; }
+  var cnt = KD.count || {}, m1 = (cnt.marks || {})[loc], m2 = (cnt.marks2 || {})[loc] || [];
+  if (!m1) { toast('ช่องนี้ยังไม่ได้ปิด'); return; }
+  var last = m2.length ? m2[m2.length - 1] : m1, n = m2.length + 1, mine = String(last[1] || '').trim().toLowerCase() === String(S.user).trim().toLowerCase();
+  openModal('<h3>🔓 เปิด ' + esc(loc) + ' กลับ?</h3>' +
+    '<p>ยกเลิกการปิด <b>ครั้งที่ ' + n + '</b> (ปิดโดย <b>' + esc(last[1] || '-') + '</b> · ' + esc(fmtWhen(last[0])) + ')<br>ช่องจะกลับเป็น <b>' + esc(kdPassText(n)) + '</b> ยังไม่ปิด — รายการที่สแกนไว้ยังอยู่ ต้องกด "นับเสร็จ" ใหม่</p>' +
+    (mine ? '' : '<label>รหัสแอดมิน <span class="small muted">(คุณไม่ใช่คนที่ปิดครั้งนี้)</span></label><input id="roPin" class="field" type="password" inputmode="numeric" autocomplete="off">') +
+    '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn danger" id="mOk">🔓 เปิดกลับ</button></div>');
+  $('mCancel').onclick = closeModal;
+  $('mOk').onclick = function () {
+    if (!mine && $('roPin').value.trim() !== ADMIN_PIN) { beep(false); toast('รหัสแอดมินไม่ถูกต้อง', 2500); $('roPin').value = ''; $('roPin').focus(); return; }
+    var btn = this; btn.disabled = true; btn.textContent = 'กำลังเปิด…';
+    api('markBinCounted', loc, false, S.user + (mine ? '' : ' (แอดมิน)'), n > 1 ? 2 : 1).then(function (d) {
+      setKdCount(d); closeModal(); kdRefreshViews();
+      toast('🔓 เปิด ' + loc + ' ครั้งที่ ' + n + ' กลับแล้ว — นับต่อแล้วกด "นับเสร็จ" ใหม่', 3500);
+    }, function (err) { btn.disabled = false; btn.textContent = '🔓 เปิดกลับ'; toast(err.message, 3000); });
+  };
+}
 function kdPassHistHtml(loc) {
   if (!loc) return '';
   var cnt = KD.count || {}, closers = [], m1 = (cnt.marks || {})[loc], m2 = (cnt.marks2 || {})[loc];
@@ -5296,7 +5320,9 @@ function kdPassHistHtml(loc) {
         return '<td class="num">' + (c ? (c.noQty && !c.q ? '?' : kdFmt(c.q)) + ' <span class="small muted">' + esc(r.unit) + '</span>' + kdBoxFormula(c) : '—') + '</td>';
       }).join('') + '</tr>';
     }).join('') : '<tr><td colspan="' + (ps.length + 1) + '" class="muted small">ไม่มีรายการ (ปิดโดยไม่พบของ)</td></tr>') +
-    '</tbody></table></div></div>';
+    '</tbody></table></div>' +
+    (closers.length > 1 ? '<div class="actions"><button type="button" class="btn small" data-reopen="' + esc(loc) + '">🔓 เปิดครั้งที่ ' + (closers.length - 1) + ' กลับ (ยกเลิกการปิด)</button></div>' : '') +
+    '</div>';
 }
 // กด "นับเสร็จ" แต่ครั้งนี้ไม่มีรายการเลย → ถามยืนยันว่าไม่พบพาร์ทในช่องนี้จริงหรือไม่
 function kdConfirmEmpty(loc, pass, go) {
