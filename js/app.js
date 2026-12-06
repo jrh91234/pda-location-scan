@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0706'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0708'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4432,13 +4432,42 @@ function openStkReport(tab) {
   tab = tab || openStkReport.tab || 'who'; openStkReport.tab = tab;
   openModal('<h3>📊 รายงานการนับ</h3>' +
     '<div class="seg"><button type="button" class="' + (tab === 'who' ? 'active' : '') + '" data-rtab="who">👥 ใครนับช่องไหน</button>' +
-    '<button type="button" class="' + (tab === 'photo' ? 'active' : '') + '" data-rtab="photo">📷 ไม่มีรูปแนบ</button></div>' +
-    '<div class="kd-scroll" style="max-height:60vh">' + (tab === 'who' ? stkWhoHtml() : stkNoPhotoHtml()) + '</div>' +
+    '<button type="button" class="' + (tab === 'photo' ? 'active' : '') + '" data-rtab="photo">📷 ไม่มีรูปแนบ</button>' +
+    '<button type="button" class="' + (tab === 'fix' ? 'active' : '') + '" data-rtab="fix">🛠 ลบหลังปิด</button></div>' +
+    '<div class="kd-scroll" style="max-height:60vh" id="stkRepBody">' + (tab === 'who' ? stkWhoHtml() : tab === 'photo' ? stkNoPhotoHtml() : '<div class="muted small">⏳ กำลังตรวจ…</div>') + '</div>' +
     '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
   var m = $('modal');
   Array.prototype.forEach.call(m.querySelectorAll('[data-rtab]'), function (b) { b.onclick = function () { openStkReport(b.getAttribute('data-rtab')); }; });
   Array.prototype.forEach.call(m.querySelectorAll('[data-npcell]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-npcell')); }; });
+  if (tab === 'fix') stkRepairLoad();
+}
+// ตามแก้ช่องที่ลบรายการหลังกด "นับเสร็จ" (ก่อนมีระบบเปิดครั้งนั้นกลับอัตโนมัติ)
+function stkRepairLoad() {
+  api('repairDeletedClosures', '', false, S.user).then(function (d) {
+    var el = $('stkRepBody'); if (!el) return;
+    var it = (d && d.items) || [];
+    el.innerHTML = '<div class="small muted">ช่องที่กด "นับเสร็จ" แล้วภายหลังลบรายการของครั้งนั้นออกจนหมด — ควรเปิดครั้งนั้นกลับให้นับใหม่</div>' +
+      (it.length ? '<table class="kd-table"><thead><tr><th>ช่อง</th><th>ครั้งที่ผิด</th><th>ปิดเมื่อ</th><th>ลบ</th><th>ตอนนี้</th></tr></thead><tbody>' +
+        it.map(function (x) {
+          return '<tr><td><button type="button" class="btn small" data-npcell="' + esc(x.loc) + '">📍 ' + esc(x.loc) + '</button></td><td>' + x.pass + '</td>' +
+            '<td class="small">' + esc(String(x.closedAt).slice(5, 16)) + (x.closedBy ? '<br>👤 ' + esc(x.closedBy) : '') + '</td><td>' + x.deleted + ' รายการ</td>' +
+            '<td class="small">ครั้งที่ ' + x.curPass + (x.laterPasses ? '<br><span class="muted">ปิดทับอีก ' + x.laterPasses + ' ครั้ง</span>' : '') + '</td></tr>';
+        }).join('') + '</tbody></table>' +
+        '<p class="small">กดแก้ → ยกเลิกการปิดตั้งแต่ครั้งที่ผิดขึ้นไป ช่องจะกลับเป็นครั้งนั้นและยังไม่ปิด</p>' +
+        '<div class="actions"><button type="button" class="btn primary" id="stkRepFix">🛠 แก้ทั้งหมด ' + it.length + ' ช่อง (รหัสแอดมิน)</button></div>'
+        : '<div class="small">✅ ไม่พบช่องที่ต้องแก้</div>');
+    Array.prototype.forEach.call(el.querySelectorAll('[data-npcell]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-npcell')); }; });
+    if ($('stkRepFix')) $('stkRepFix').onclick = function () {
+      var pin = prompt('รหัสแอดมิน (ตั้งรอบนับ)'); if (!pin) return;
+      var btn = this; btn.disabled = true; btn.textContent = 'กำลังแก้…';
+      api('repairDeletedClosures', pin, true, S.user).then(function (r) {
+        if (r && r.countState) { setKdCount(r.countState); kdRefreshViews(); }
+        toast('แก้แล้ว ' + ((r && r.items) || []).length + ' ช่อง', 3000);
+        stkRepairLoad();
+      }, function (err) { btn.disabled = false; btn.textContent = '🛠 แก้ทั้งหมด (รหัสแอดมิน)'; toast(err.message, 3500); });
+    };
+  }, function (err) { var el = $('stkRepBody'); if (el) el.innerHTML = '<div class="msg err small">ตรวจไม่ได้: ' + esc(err.message) + '</div>'; });
 }
 function renderKdRound() {
   var el = $('kdRound'); if (!el) return;
