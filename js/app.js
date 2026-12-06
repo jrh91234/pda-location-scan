@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0158'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0201'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2655,8 +2655,8 @@ setInterval(function () {
   mapAgeTick();
   if (mapLiveDue()) { loadMap(); if (isKdView()) loadCount(); }
 }, 5000);
-// นับสต๊อก: ซิงก์รอบ/สถานะ "นับเสร็จ"/รายการนับของทุกคนอัตโนมัติ ทั้งหน้าผังและหน้าสแกน (เดิมซิงก์เฉพาะผัง Kingdee → คนที่สองยังเห็นสถานะเก่า สีผังไม่เปลี่ยน)
-var STK_SYNC_MS = 15000;
+// นับสต๊อก: ซิงก์ (ทุก 5 วินาที) รอบ/สถานะ "นับเสร็จ"/รายการนับของทุกคนอัตโนมัติ ทั้งหน้าผังและหน้าสแกน (เดิมซิงก์เฉพาะผัง Kingdee → คนที่สองยังเห็นสถานะเก่า สีผังไม่เปลี่ยน)
+var STK_SYNC_MS = 5000;
 function stkSyncWanted() { return document.visibilityState !== 'hidden' && (S.view === 'stock' || isStockScan()) && !!apiUrl(); }
 function stkSync(force) {
   if (!stkSyncWanted()) return;
