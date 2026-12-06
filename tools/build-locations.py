@@ -8,9 +8,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CODE = re.compile(r'^[A-Z]{2}-\d{2}-\d{2}[AB]$')
 wb = openpyxl.load_workbook(os.path.join(ROOT, 'Storage Bin-Import Template.xlsx'), read_only=True, data_only=True)
 codes, seen = [], set()
+# แถว 09 ของ CO/CP/CQ ไม่มีอยู่จริง → ตัดทิ้ง
+DROP = re.compile(r'^(CO|CP|CQ)-09-')
 def add(c):
     c = str(c or '').strip()
-    if CODE.match(c) and c not in seen:
+    if CODE.match(c) and not DROP.match(c) and c not in seen:
         seen.add(c); codes.append(c)
 main = wb.worksheets[0]
 for row in main.iter_rows(min_row=5, values_only=True):
