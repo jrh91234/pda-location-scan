@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-1337'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-1342'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4360,6 +4360,7 @@ function kdCompute() {
   var lot = KD.mode === 'lot', K = {}, A = {};
   function kk(part, l) { return lot ? part + '|' + l : part; }
   KD.rows.forEach(function (r) {
+    if (r[0] !== 'Public area' && !LOCATION_SET[r[0]]) return; // ยอดที่เก็บไว้ในเครื่องจากก่อนตัดช่อง (เช่นชั้น C–F) → ไม่นับ
     var b = K[r[0]] || (K[r[0]] = {}), x = kk(r[1], r[2]);
     var e = b[x] || (b[x] = { part: r[1], lot: lot ? r[2] : '', q: 0, unit: r[4], name: r[5], spec: r[6], wh: r[7], lots: {} });
     e.q += r[3]; e.lots[r[2]] = 1;
