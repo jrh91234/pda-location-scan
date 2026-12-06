@@ -1059,6 +1059,7 @@ function saveCountScans(items, roundStart, roundName) {
 }
 
 /** ดึงรายการนับสต๊อกจากชีต CountScans สำหรับรอบนับที่ระบุ (ไม่ยุ่งกับชีต Scans หลัก) */
+function ss_photoSheet_() { const sh = book_().getSheetByName(PHOTO_SHEET); return sh && sh.getLastRow() > 1 ? sh : null; }
 function getCountScans(roundStart) {
   const round = countRound_();
   const rs = clean_(roundStart !== undefined ? roundStart : ((round && round.start) || ''), 30);
@@ -1067,6 +1068,10 @@ function getCountScans(roundStart) {
   const rows = readCountScans_(sh);
   const items = [];
   let maxAt = '';
+  // จำนวนรูปแนบต่อ scan_id (ไม่รวมรูปที่ลบ) → หน้านับสต๊อกบอกได้ว่ารายการไหนไม่มีรูป
+  const nPhoto = {}, psh = ss_photoSheet_();
+  let pTotal = 0;
+  if (psh) readPhotos_(psh).forEach(function (p) { if (String(p.status) === 'deleted') return; const k = String(p.scan_id); nPhoto[k] = (nPhoto[k] || 0) + 1; pTotal++; });
   rows.forEach(function (r) {
     if (String(r.status || '') === 'deleted') return;
     if (String(r.round_start || '') !== rs) return;
@@ -1084,10 +1089,11 @@ function getCountScans(roundStart) {
       ed ? ed.slice(0, 16) : '',
       String(r.scan_id || ''),
       String(r.qr_raw || ''),
-      Math.max(1, Number(r.count_pass) || 1)
+      Math.max(1, Number(r.count_pass) || 1),
+      nPhoto[String(r.scan_id || '')] || 0
     ]);
   });
-  return { items: items, roundStart: rs, sig: items.length + ':' + maxAt };
+  return { items: items, roundStart: rs, sig: items.length + ':' + maxAt + ':p' + pTotal };
 }
 
 // ===== รอบนับที่ผ่านมา: รายการรอบ + ลบทั้งรอบ (ต้องใส่รหัสแอดมิน) =====
