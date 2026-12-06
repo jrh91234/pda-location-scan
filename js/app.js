@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0408'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0417'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4574,6 +4574,29 @@ function stkNoPhotoHtml() {
           '<td>' + it.pass + '</td><td>' + esc(it.by) + '</td><td class="small muted">' + esc(String(it.at || '').slice(11, 16)) + '</td></tr>';
       }).join('') + '</tbody></table></div>' : '<div class="small muted">ทุกรายการมีรูปแนบครบ ✅</div>') + '</div>';
 }
+// ประมาณการเวลาจบจากความเร็วปัจจุบัน: times = เวลา (ms) ของงานที่เสร็จแต่ละชิ้น, remaining = งานที่เหลือ
+// ความเร็ว = งานใน 60 นาทีล่าสุด (ถ้ามี ≥ 3 ชิ้น) ไม่งั้นใช้ตั้งแต่ชิ้นแรกถึงตอนนี้
+function etaCalc(times, remaining) {
+  var now = Date.now(), t = times.filter(function (x) { return x && !isNaN(x) && x <= now + 60000; }).sort(function (a, b) { return a - b; });
+  if (!remaining) return { done: true };
+  if (t.length < 2) return null;
+  var hr = 3600000, recent = t.filter(function (x) { return x >= now - hr; }), rate;
+  if (recent.length >= 3) rate = recent.length; // ชิ้น/ชม. จาก 60 นาทีล่าสุด
+  else { var span = Math.max(now - t[0], 10 * 60000); rate = t.length / (span / hr); }
+  if (!(rate > 0)) return null;
+  return { rate: rate, at: now + remaining / rate * hr, recent: recent.length >= 3 };
+}
+function etaText(e, what, unit) {
+  unit = unit || 'ช่อง';
+  if (!e) return '<span class="muted">⏱ ' + what + ': ข้อมูลยังไม่พอประมาณเวลาจบ</span>';
+  if (e.done) return '✅ ' + what + ': ครบแล้ว';
+  var d = new Date(e.at), now = new Date(), z = function (n) { return ('0' + n).slice(-2); };
+  var mins = Math.round((e.at - now.getTime()) / 60000), dur = mins >= 60 ? Math.floor(mins / 60) + ' ชม. ' + (mins % 60) + ' นาที' : mins + ' นาที';
+  var same = d.toDateString() === now.toDateString();
+  var TH = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  return '⏱ ' + what + ' คาดว่าจบ <b>' + (same ? '' : d.getDate() + ' ' + TH[d.getMonth()] + ' ') + z(d.getHours()) + ':' + z(d.getMinutes()) + '</b> (อีก ~' + dur + ')' +
+    ' <span class="small muted">· ความเร็ว ' + (Math.round(e.rate * 10) / 10) + ' ' + unit + '/ชม.' + (e.recent ? ' (60 นาทีล่าสุด)' : ' (เฉลี่ยตั้งแต่เริ่ม)') + '</span>';
+}
 function renderKdSummary(x) {
   var el = $('mapSum'); if (!el) return;
   var s = x.sum, pct = s.kBins ? Math.round(s.counted / s.kBins * 100) : 0;
@@ -4605,7 +4628,13 @@ function renderKdSummary(x) {
       '<div class="stk-rd-bar"><i class="kd-rd' + Math.min(ri, 4) + '" style="width:' + rp + '%"></i></div>' +
       '<span class="stk-rd-pct"><b>' + rp + '%</b> <span class="muted small">' + rn.toLocaleString() + '/' + rt.toLocaleString() + ' ช่อง</span></span></div>';
   }
+  // ประมาณเวลาจบ: เวลาที่กด "นับเสร็จ" (รอบแรก) ของแต่ละช่อง → ความเร็ว ช่อง/ชม.
+  var tMark = [], tAllM = [], mp = function (v) { return v ? Date.parse(String(v).replace(' ', 'T') + '+07:00') : 0; }, cntS = KD.count || {};
+  Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.nk) return; if (b.marked) { tMark.push(mp(b.marked[0])); tAllM.push(mp(b.marked[0])); } (b.marked2 || []).forEach(function (m) { tAllM.push(mp(m[0])); }); });
+  var etaHtml = '<div class="stk-eta small">' + etaText(etaCalc(tMark, s.kBins - nDone), 'รอบที่ 1 ครบทุกช่อง') +
+    (s.recount ? '<br>' + etaText(etaCalc(tAllM, s.kBins - nDone + s.recount), 'รวมนับซ้ำที่ค้าง ' + s.recount + ' ช่อง') : '') + '</div>';
   el.innerHTML = '<div class="stk-big"><div class="stk-pct">' + dPct + '<small>%</small></div><div class="stk-pct-t"><b>คืบหน้าการนับสต๊อก</b><br>นับเสร็จ ' + nDone.toLocaleString() + ' / ' + s.kBins.toLocaleString() + ' ช่อง<br><span class="muted small">ตรง' + (kdBase() === 'first' ? 'รอบแรก' : ' Kingdee') + ' (จบ) ' + nOk.toLocaleString() + ' ช่อง · ' + okPct + '%</span></div></div>' +
+    etaHtml +
     '<div class="stk-rd-row"><div class="small muted">ความคืบหน้าแยกตามรอบ (เทียบกับช่องทั้งหมดที่ Kingdee มีของ)</div>' + rdHtml + '</div>' +
     '<div class="stk-prog"><div class="stk-bar"><i class="done" style="width:' + (s.kBins ? nDone * 100 / s.kBins : 0) + '%"></i><i class="prog" style="width:' + (s.kBins ? nProg * 100 / s.kBins : 0) + '%"></i></div>' +
       '<div class="stk-nums"><span>✔ นับเสร็จ <b>' + nDone.toLocaleString() + '</b> / ' + s.kBins.toLocaleString() + ' ช่อง (' + dPct + '%)</span><span class="stk-n-prog">กำลังนับ <b>' + nProg + '</b></span><span class="stk-n-todo">ยังไม่นับ <b>' + Math.max(0, s.kBins - nDone - nProg).toLocaleString() + '</b></span></div></div>' +

@@ -825,3 +825,5 @@ body.stk-help-on .stk-help{display:block}
 .stk-who-cells { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .stk-who-c { border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; padding: 2px 6px; font-size: 13px; cursor: pointer; }
 .stk-who-c small { color: #64748b; }
+
+.stk-eta { margin: 6px 2px 8px; line-height: 1.5; }
