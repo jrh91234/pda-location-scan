@@ -827,3 +827,4 @@ body.stk-help-on .stk-help{display:block}
 .stk-who-c small { color: #64748b; }
 
 .stk-eta { margin: 6px 2px 8px; line-height: 1.5; }
+.eta-wrow { display: flex; align-items: center; gap: 6px; margin: 6px 0; } .eta-wrow input[type=time] { font-size: 16px; padding: 6px; }

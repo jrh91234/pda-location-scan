@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-0437'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-0516'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4620,16 +4620,41 @@ function etaText(e, what, unit) {
     ' <span class="small muted">· ความเร็ว ' + (Math.round(e.rate * 10) / 10) + ' ' + unit + '/ชม.' + (e.recent ? ' (60 นาทีทำงานล่าสุด)' : ' (เฉลี่ยตั้งแต่เริ่ม)') + '</span>';
 }
 function etaWorkHtml() {
-  return '<button type="button" class="linkbtn small eta-work" onclick="etaEditWork()">🕘 เวลางาน ' + etaWorkStr().replace(/,/g, ', ') + ' (หักเวลาพัก/นอกเวลา) · แตะเพื่อแก้</button>';
+  return '<button type="button" class="linkbtn small eta-work" data-etawork="1">🕘 เวลางาน ' + esc(etaWorkStr().replace(/,/g, ', ')) + ' (หักเวลาพัก/นอกเวลา) · แตะเพื่อแก้</button>';
 }
+// แตะลิงก์เวลางาน → หน้าต่างแก้ (ผูกที่ document ครั้งเดียว ใช้ได้แม้หน้าถูกวาดใหม่)
+document.addEventListener('click', function (e) {
+  var t = e.target && e.target.closest && e.target.closest('[data-etawork]');
+  if (t) { e.preventDefault(); etaEditWork(); }
+});
 function etaEditWork() {
-  var v = prompt('เวลางาน (ช่วงที่ทำงาน คั่นด้วยจุลภาค ช่วงที่ไม่อยู่ในนี้ = พัก)\nเช่น 08:00-12:00,13:00-17:00', etaWorkStr());
-  if (v == null) return;
-  v = v.trim() || ETA_WORK_DEF;
-  var sp = etaWorkSpans(v);
-  if (sp.length === 1 && sp[0][0] === 0 && sp[0][1] === 1440 && v !== '00:00-24:00') { alert('รูปแบบไม่ถูกต้อง เช่น 08:00-12:00,13:00-17:00'); return; }
-  try { localStorage.setItem(ETA_WORK_KEY, v); } catch (e) { /* โหมดส่วนตัว */ }
-  if (typeof etaRerender === 'function') etaRerender();
+  var cur = etaWorkSpans(etaWorkStr());
+  function hm(m) { return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2); }
+  function row(sp) { return '<div class="eta-wrow"><input type="time" class="eta-a" value="' + hm(sp[0]) + '"> – <input type="time" class="eta-b" value="' + hm(sp[1]) + '"> <button type="button" class="btn small eta-del">✕</button></div>'; }
+  openModal('<h3>🕘 เวลางาน</h3><p class="small muted">ใส่ช่วงเวลาที่ทำงาน ช่วงที่อยู่นอกนี้ถือเป็นเวลาพัก/นอกเวลา จะไม่นับในการประมาณเวลาจบ (ตั้งค่าเฉพาะเครื่องนี้)</p>' +
+    '<div id="etaRows">' + cur.map(row).join('') + '</div>' +
+    '<p><button type="button" class="btn small" id="etaAdd">+ เพิ่มช่วง</button> <button type="button" class="btn small" id="etaDef">ค่าเริ่มต้น 08:00-12:00, 13:00-17:00</button></p>' +
+    '<div class="actions"><button type="button" class="btn primary" id="etaOk">บันทึก</button><button type="button" class="btn" id="etaCancel">ยกเลิก</button></div>');
+  var box = document.getElementById('etaRows');
+  box.onclick = function (e) { if (e.target.classList.contains('eta-del')) e.target.parentNode.remove(); };
+  document.getElementById('etaAdd').onclick = function () { box.insertAdjacentHTML('beforeend', row([13 * 60, 17 * 60])); };
+  document.getElementById('etaDef').onclick = function () { box.innerHTML = etaWorkSpans(ETA_WORK_DEF).map(row).join(''); };
+  document.getElementById('etaCancel').onclick = closeModal;
+  document.getElementById('etaOk').onclick = function () {
+    var parts = [], bad = false;
+    Array.prototype.forEach.call(box.querySelectorAll('.eta-wrow'), function (r) {
+      var x = r.querySelector('.eta-a').value, y = r.querySelector('.eta-b').value;
+      if (!x || !y) return;
+      if (y <= x) bad = true; else parts.push(x + '-' + y);
+    });
+    if (bad) { toast('เวลาสิ้นสุดต้องหลังเวลาเริ่ม', 2500); return; }
+    if (!parts.length) { toast('ใส่อย่างน้อย 1 ช่วง', 2500); return; }
+    parts.sort();
+    try { localStorage.setItem(ETA_WORK_KEY, parts.join(',')); } catch (e2) { /* โหมดส่วนตัว */ }
+    closeModal();
+    toast('บันทึกเวลางานแล้ว', 1500);
+    if (typeof etaRerender === 'function') etaRerender();
+  };
 }
 function etaRerender() { kdRefreshViews(); }
 function renderKdSummary(x) {
