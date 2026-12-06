@@ -817,3 +817,11 @@ body.stk-help-on .stk-help{display:block}
 .cr-item.cur { background: #eef6ff; }
 .cr-act { display: flex; flex-direction: column; gap: 4px; }
 .btn.danger { background: #fdecec; color: #b42318; border-color: #f3b4b0; }
+
+.stk-who, .stk-nophoto { margin-top: 8px; }
+.stk-who summary, .stk-nophoto summary { cursor: pointer; padding: 6px 0; }
+.stk-who-p { padding: 6px 0; border-top: 1px solid #e5e7eb; }
+.stk-who-p.me { background: #eef4ff; }
+.stk-who-cells { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.stk-who-c { border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; padding: 2px 6px; font-size: 13px; cursor: pointer; }
+.stk-who-c small { color: #64748b; }
