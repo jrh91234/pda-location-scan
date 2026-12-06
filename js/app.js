@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-1050'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261206-1108'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -444,7 +444,11 @@ function handleScan(raw) {
   var chk = checkScan(raw);
   var text = chk.text;
   var tg = String(text || raw || '').replace(/\s+/g, '').toUpperCase();
-  if (/^TAG-[A-Z0-9][A-Z0-9_-]{0,24}$/.test(tg)) { beep(true); startCountCell(tg); return; } // ป้ายกอง/พาเลท → เข้านับกองนั้น
+  if (/^TAG-[A-Z0-9][A-Z0-9_-]{0,24}$/.test(tg)) { // ป้ายกอง/พาเลท → เข้านับกองนั้น (เช็คว่าเป็นป้ายของรอบนี้)
+    tagCode.err = ''; var tc = tagCode(tg);
+    if (!tc) { beep(false); setMsg('err', '❌ ' + esc(tagCode.err || 'ป้ายกองไม่ถูกต้อง')); return; }
+    beep(true); startCountCell(tc); return;
+  }
   if (!text) return;
 
   var loc = asLocation(text);
@@ -4150,12 +4154,25 @@ function isPubLoc(c) { return /^PUB-/.test(String(c || '').toUpperCase()); }
 // ===== กอง / พาเลท: ป้ายเลข + QR (TAG-<เลข>) แปะที่ของที่ไม่มีช่อง → ใช้เป็นช่องเสมือน (ไม่เทียบยอด Kingdee) =====
 function isTagLoc(c) { return /^TAG-/.test(String(c || '').toUpperCase()); }
 function isVirtLoc(c) { return isPubLoc(c) || isTagLoc(c); }
-function virtName(loc) { return isPubLoc(loc) ? 'งาน ' + String(loc).replace(/^PUB-/i, '') : isTagLoc(loc) ? 'กอง ' + String(loc).replace(/^TAG-/i, '') : String(loc || ''); }
+// ป้ายกองผูกกับรอบนับ: TAG-<รหัสรอบ YYMMDDHHmm>-<เลข> (ป้ายเก่าแบบ TAG-<เลข> ยังใช้ได้)
+function tagRoundKey() { var r = KD.count && KD.count.round; var m = r && String(r.start || '').match(/^\d\d(\d\d)-(\d\d)-(\d\d) (\d\d):(\d\d)/); return m ? m.slice(1).join('') : ''; }
+function tagRoundText(rk) { var m = String(rk || '').match(/^(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)$/); return m ? m[3] + '/' + m[2] + '/' + String(Number(m[1]) + 43).slice(-2) + ' ' + m[4] + ':' + m[5] : ''; } // แสดงปี พ.ศ. 2 หลัก
+function tagNo(loc) { var m = String(loc || '').match(/^TAG-(?:(\d{10})-)?(.+)$/i); return m ? m[2] : String(loc || ''); }
+function virtName(loc) { return isPubLoc(loc) ? 'งาน ' + String(loc).replace(/^PUB-/i, '') : isTagLoc(loc) ? 'กอง ' + tagNo(loc) : String(loc || ''); }
 function tagCode(text) {
   var t = normalizeScan(text).toUpperCase().replace(/\s+/g, '');
   if (!t) return null;
-  if (/^TAG-[A-Z0-9][A-Z0-9_-]{0,24}$/.test(t)) return t;
-  return /^[A-Z0-9][A-Z0-9_-]{0,24}$/.test(t) ? 'TAG-' + t : null; // พิมพ์แค่เลข → เติม TAG- ให้
+  var rk = tagRoundKey(), m = t.match(/^TAG-(\d{10})-([A-Z0-9][A-Z0-9_-]{0,12})$/);
+  if (m) {
+    if (rk && m[1] !== rk) { tagCode.err = 'ป้ายนี้เป็นของรอบนับ ' + tagRoundText(m[1]) + ' — ไม่ใช่รอบปัจจุบัน (' + tagRoundText(rk) + ') ใช้ป้ายของรอบนี้แทน'; return null; }
+    return t;
+  }
+  if (/^TAG-[A-Z0-9][A-Z0-9_-]{0,24}$/.test(t)) return t; // ป้ายแบบเก่า (ไม่มีรหัสรอบ)
+  if (/^\d{1,8}$/.test(t) && rk) { // พิมพ์แค่เลข → ใช้รอบปัจจุบัน + เติมศูนย์ตามจำนวนหลักของรอบ
+    var dg = Number(store('pda_tag_dig_' + rk)) || 4; while (t.length < dg) t = '0' + t;
+    return 'TAG-' + rk + '-' + t;
+  }
+  return /^[A-Z0-9][A-Z0-9_-]{0,24}$/.test(t) ? 'TAG-' + t : null;
 }
 function tagCompute() {
   var tags = {};
@@ -4176,53 +4193,80 @@ function renderStockTags() {
       '<div class="actions"><button type="button" class="btn small" id="tagPrint">🖨️ พิมพ์ป้ายเลข + QR</button></div>' +
       (list.length ? '<div class="small muted">กองที่นับแล้ว:</div><div class="kd-chips">' + list.map(function (j) {
         var ps = kdCurrentPass(j), mk = (KD.count && KD.count.marks || {})[j];
-        return '<button type="button" class="find-zone" data-tagno="' + esc(j) + '">' + esc(j.replace(/^TAG-/, '')) + ' (' + tags[j].n + ')' + (mk ? ' ✔ รอบ ' + (ps - 1) + ' เสร็จ' : ' · ยังไม่กดเสร็จ') + '</button>';
+        return '<button type="button" class="find-zone" data-tagno="' + esc(j) + '">' + esc(tagNo(j)) + ' (' + tags[j].n + ')' + (mk ? ' ✔ รอบ ' + (ps - 1) + ' เสร็จ' : ' · ยังไม่กดเสร็จ') + '</button>';
       }).join('') + '</div>' : '') : '') + '</div>';
   $('stkTagT').onclick = function () { store('pda_stk_tag', open ? '0' : '1'); renderStockTags(); };
   if (!open) return;
-  function go(v) { var c = tagCode(v); if (!c) { toast('เลขกองไม่ถูกต้อง'); return; } startCountCell(c); }
+  function go(v) { tagCode.err = ''; var c = tagCode(v); if (!c) { beep(false); toast(tagCode.err || 'เลขกองไม่ถูกต้อง', 4500); return; } startCountCell(c); }
   $('tagGo').onclick = function () { go($('tagNo').value); };
   $('tagNo').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(this.value); } });
   $('tagCam').onclick = function () { openCameraScanner(function (raw) { go(checkScan(raw).text || raw); }); };
   $('tagPrint').onclick = openTagPrint;
   Array.prototype.forEach.call(el.querySelectorAll('[data-tagno]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-tagno')); }; });
 }
-// 🖨️ สร้างป้ายเลขรัน (ตัวเลขใหญ่ + QR "TAG-<เลข>") เปิดหน้าใหม่แล้วสั่งพิมพ์ (A4 · เลือกจำนวนต่อแถว)
+// 🖨️ ป้ายกอง: ออกเลขใหม่จากเซิร์ฟเวอร์ (ทะเบียนกลาง แยกตามรอบนับ → ไม่ซ้ำแม้หลายเครื่อง) หรือพิมพ์ซ้ำเลขที่ออกไปแล้ว
 function openTagPrint() {
-  var last = Number(store('pda_tag_last')) || 0;
-  openModal('<h3>🖨️ พิมพ์ป้ายเลขกอง + QR</h3>' +
-    '<div class="form-grid"><label>เริ่มเลข <input id="tpFrom" class="field" type="number" min="1" value="' + (last + 1) + '"></label>' +
-    '<label>ถึงเลข <input id="tpTo" class="field" type="number" min="1" value="' + (last + 24) + '"></label>' +
-    '<label>จำนวนหลัก <input id="tpDig" class="field" type="number" min="1" max="8" value="' + (store('pda_tag_dig') || 4) + '"></label>' +
-    '<label>ป้ายต่อแถว <select id="tpCols" class="field"><option>2</option><option selected>3</option><option>4</option></select></label></div>' +
-    '<p class="small muted">QR ในป้าย = TAG-เลข (เช่น TAG-0001) · สแกนในการ์ด 🏷️ กอง / พาเลท หรือช่องค้นหาหน้านับสต๊อก ก็เข้านับกองนั้นได้เลย</p>' +
-    '<div class="actions"><button class="btn primary" id="tpGo">สร้างป้าย</button><button class="btn" id="tpX">ยกเลิก</button></div>');
+  var rk = tagRoundKey();
+  if (!rk) { toast('ยังไม่ได้ตั้งรอบนับ — กด "เริ่มรอบนับ" ก่อน แล้วค่อยสร้างป้าย', 4000); return; }
+  openModal('<h3>🖨️ ป้ายเลขกอง + QR · รอบ ' + esc(tagRoundText(rk)) + '</h3>' +
+    '<div id="tpHist" class="small muted">กำลังโหลดเลขที่สร้างไปแล้ว…</div>' +
+    '<div class="form-grid"><label>สร้างป้ายใหม่ (ใบ) <input id="tpN" class="field" type="number" min="1" max="500" value="24"></label>' +
+    '<label>จำนวนหลัก <input id="tpDig" class="field" type="number" min="1" max="8" value="4"></label>' +
+    '<label>ขนาดป้าย <select id="tpCols" class="field"><option value="2">ใหญ่ (2 ใบต่อแถว)</option><option value="3" selected>กลาง (3 ใบต่อแถว)</option><option value="4">เล็ก (4 ใบต่อแถว)</option></select></label></div>' +
+    '<p class="small muted">ระบบออกเลขต่อจากเลขล่าสุดของรอบนี้ให้เอง และจดไว้ที่เซิร์ฟเวอร์ ทุกเครื่องเห็นตรงกัน · QR = TAG-' + esc(rk) + '-เลข · ป้ายใช้ได้เฉพาะรอบนี้ (สแกนป้ายรอบเก่าในรอบใหม่ ระบบจะเตือน)</p>' +
+    '<details class="small"><summary>พิมพ์ซ้ำ (ป้ายหาย/เสีย)</summary><div class="form-grid"><label>จากเลข <input id="tpRf" class="field" type="number" min="1"></label><label>ถึงเลข <input id="tpRt" class="field" type="number" min="1"></label></div>' +
+    '<button class="btn small" id="tpRe">🖨️ พิมพ์ซ้ำ (ไม่ออกเลขใหม่)</button></details>' +
+    '<div class="actions"><button class="btn primary" id="tpGo">สร้างป้ายใหม่</button><button class="btn" id="tpX">ปิด</button></div>');
   $('tpX').onclick = closeModal;
-  $('tpGo').onclick = function () {
-    var a = Math.floor(Number($('tpFrom').value)), b = Math.floor(Number($('tpTo').value)), dg = Math.max(1, Math.min(8, Number($('tpDig').value) || 4)), cols = Number($('tpCols').value) || 3;
-    if (!(a >= 1) || !(b >= a)) { toast('ช่วงเลขไม่ถูกต้อง'); return; }
-    if (b - a > 499) { toast('พิมพ์ได้ครั้งละไม่เกิน 500 ป้าย'); return; }
-    var w = window.open('', '_blank');
+  var issued = { last: 0, digits: 0 };
+  function showHist(ranges) {
+    issued.last = ranges.reduce(function (m, r) { return Math.max(m, r.to); }, 0);
+    issued.digits = ranges.length ? ranges[0].digits : 0;
+    if (issued.digits) { $('tpDig').value = issued.digits; $('tpDig').disabled = true; store('pda_tag_dig_' + rk, String(issued.digits)); }
+    var pd = function (n) { n = String(n); while (n.length < (issued.digits || 4)) n = '0' + n; return n; };
+    $('tpHist').innerHTML = ranges.length ? '<b>รอบนี้สร้างไปแล้ว ' + issued.last + ' ใบ</b> (ถัดไปคือ ' + pd(issued.last + 1) + ')<br>' + ranges.map(function (r) {
+      return '• ' + pd(r.from) + '–' + pd(r.to) + ' · ' + esc(r.by) + ' · ' + esc(String(r.at).slice(5, 16));
+    }).join('<br>') : 'รอบนี้ยังไม่เคยสร้างป้าย — เริ่มที่เลข 1';
+  }
+  api('getTagLabels', rk).then(function (d) { if ($('tpHist')) showHist(d.ranges || []); }, function (e) { if ($('tpHist')) $('tpHist').innerHTML = '<span class="err-text">โหลดทะเบียนป้ายไม่ได้: ' + esc(e.message) + '</span>'; });
+  function print(a, b, dg) {
+    var cols = Number($('tpCols').value) || 3, w = window.open('', '_blank');
     if (!w) { toast('เบราว์เซอร์บล็อกหน้าต่างใหม่ — อนุญาต Pop-up ก่อน', 3500); return; }
     w.document.write('<p style="font-family:sans-serif">กำลังสร้างป้าย…</p>');
     loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js').then(function () {
-      var cells = [];
+      var cells = [], rt = tagRoundText(rk);
       for (var n = a; n <= b; n++) {
         var no = String(n); while (no.length < dg) no = '0' + no;
-        var qr = window.qrcode(0, 'M'); qr.addData('TAG-' + no); qr.make();
-        cells.push('<div class="lb"><div class="no">' + no + '</div>' + qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true }) + '<div class="tx">TAG-' + no + ' · กอง/พาเลท</div></div>');
+        var qr = window.qrcode(0, 'M'); qr.addData('TAG-' + rk + '-' + no); qr.make();
+        cells.push('<div class="lb"><div class="no">' + no + '</div>' + qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true }) + '<div class="tx">กอง/พาเลท · รอบนับ ' + rt + '</div></div>');
       }
       w.document.open();
-      w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>ป้ายเลขกอง ' + a + '-' + b + '</title><style>' +
+      w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>ป้ายกอง รอบ ' + rt + ' ' + a + '-' + b + '</title><style>' +
         '@page{size:A4;margin:8mm}body{margin:0;font-family:sans-serif}.g{display:grid;grid-template-columns:repeat(' + cols + ',1fr);gap:4mm}' +
         '.lb{border:1px dashed #999;padding:4mm;text-align:center;break-inside:avoid;page-break-inside:avoid}' +
         '.no{font-size:' + (cols >= 4 ? 30 : cols === 3 ? 40 : 56) + 'pt;font-weight:800;line-height:1.1}.lb svg{width:' + (cols >= 4 ? 26 : cols === 3 ? 34 : 46) + 'mm;height:auto;margin:2mm auto;display:block}' +
         '.tx{font-size:9pt;color:#444}@media print{.np{display:none}}</style></head><body>' +
-        '<div class="np" style="padding:8px"><button onclick="window.print()" style="font-size:16px;padding:6px 14px">🖨️ พิมพ์</button> ป้าย ' + cells.length + ' ใบ</div>' +
+        '<div class="np" style="padding:8px"><button onclick="window.print()" style="font-size:16px;padding:6px 14px">🖨️ พิมพ์</button> ป้าย ' + cells.length + ' ใบ · รอบนับ ' + rt + '</div>' +
         '<div class="g">' + cells.join('') + '</div><script>setTimeout(function(){window.print()},400)<\/script></body></html>');
       w.document.close();
-      store('pda_tag_last', String(b)); store('pda_tag_dig', String(dg)); closeModal();
     }, function () { w.close(); toast('โหลดตัวสร้าง QR ไม่ได้ (ต้องต่ออินเทอร์เน็ต)', 3000); });
+  }
+  $('tpGo').onclick = function () {
+    var n = Math.floor(Number($('tpN').value)), dg = Math.max(1, Math.min(8, Number($('tpDig').value) || 4));
+    if (!(n >= 1 && n <= 500)) { toast('จำนวนป้าย 1–500 ใบ'); return; }
+    var btn = this; btn.disabled = true; btn.textContent = 'กำลังออกเลข…';
+    api('issueTagLabels', rk, n, dg, S.user || '').then(function (d) {
+      store('pda_tag_dig_' + rk, String(d.digits)); showHist(d.ranges || []);
+      btn.disabled = false; btn.textContent = 'สร้างป้ายใหม่';
+      print(d.from, d.to, d.digits);
+      toast('ออกเลขป้าย ' + d.from + '–' + d.to + ' แล้ว', 3000);
+    }, function (e) { btn.disabled = false; btn.textContent = 'สร้างป้ายใหม่'; toast('ออกเลขไม่ได้: ' + e.message, 4000); });
+  };
+  $('tpRe').onclick = function () {
+    var a = Math.floor(Number($('tpRf').value)), b = Math.floor(Number($('tpRt').value));
+    if (!(a >= 1) || !(b >= a)) { toast('ช่วงเลขไม่ถูกต้อง'); return; }
+    if (b > issued.last) { toast('พิมพ์ซ้ำได้เฉพาะเลขที่ออกไปแล้ว (ถึง ' + issued.last + ')', 3500); return; }
+    print(a, b, issued.digits || 4);
   };
 }
 function pubJobCode(text) {
@@ -5459,12 +5503,12 @@ function renderKdLoc() {
   if (!S.location) { el.innerHTML = ''; return; }
   if (!KD.checkedAt && !KD.loading) kdCheck();
   if (S.backTo === 'stock' && $('kdBackStock')) { // ปุ่มมีอยู่แล้ว → อัปเดตข้อความรอบให้ตรงสถานะล่าสุด (เช่น คนก่อนหน้ากดนับเสร็จไปแล้ว)
-    $('kdBackStock').textContent = isVirtLoc(S.location) ? '✔ สแกนครบ' + (isTagLoc(S.location) ? 'กอง' : 'งาน') + 'นี้ นับเสร็จ (' + S.location.replace(/^(PUB|TAG)-/, '') + ' · ' + kdPassText(kdCurrentPass(S.location)) + ')' : '✔ สแกนครบ นับช่องนี้เสร็จ (' + S.location + ' · ' + kdPassText(kdCurrentPass(S.location)) + ')';
+    $('kdBackStock').textContent = isVirtLoc(S.location) ? '✔ สแกนครบ' + (isTagLoc(S.location) ? 'กอง' : 'งาน') + 'นี้ นับเสร็จ (' + virtName(S.location).replace(/^\S+ /, '') + ' · ' + kdPassText(kdCurrentPass(S.location)) + ')' : '✔ สแกนครบ นับช่องนี้เสร็จ (' + S.location + ' · ' + kdPassText(kdCurrentPass(S.location)) + ')';
   }
   if (S.backTo === 'stock' && !$('kdBackStock')) {
     var bk = document.createElement('button'); bk.className = 'btn primary back-stock'; bk.id = 'kdBackStock'; bk.type = 'button';
     var pubJob = isVirtLoc(S.location);
-    bk.textContent = pubJob ? '✔ สแกนครบ' + (isTagLoc(S.location) ? 'กอง' : 'งาน') + 'นี้ นับเสร็จ (' + S.location.replace(/^(PUB|TAG)-/, '') + ' · ' + kdPassText(kdCurrentPass(S.location)) + ')' : '✔ สแกนครบ นับช่องนี้เสร็จ (' + S.location + ' · ' + kdPassText(kdCurrentPass(S.location)) + ')';
+    bk.textContent = pubJob ? '✔ สแกนครบ' + (isTagLoc(S.location) ? 'กอง' : 'งาน') + 'นี้ นับเสร็จ (' + virtName(S.location).replace(/^\S+ /, '') + ' · ' + kdPassText(kdCurrentPass(S.location)) + ')' : '✔ สแกนครบ นับช่องนี้เสร็จ (' + S.location + ' · ' + kdPassText(kdCurrentPass(S.location)) + ')';
     el.parentNode.insertBefore(bk, el);
     bk.onclick = function () {
       if (!isVirtLoc(S.location)) { openKdCellModal(S.location); return; }
@@ -5495,7 +5539,7 @@ function renderKdLoc() {
   } else if (openNote) openNote.style.display = 'none';
   if (isTagLoc(S.location)) { // กอง/พาเลท: ไม่มียอด Kingdee ให้เทียบ → แสดงรายการที่นับในกองนี้
     var tg = tagCompute()[S.location];
-    el.innerHTML = '<div class="kd-loc"><div class="kd-loc-head"><span>🏷️ <b>กอง ' + esc(S.location.replace(/^TAG-/, '')) + '</b> · นับแล้ว <b>' + (tg ? tg.n : 0) + '</b> รายการ</span></div>' +
+    el.innerHTML = '<div class="kd-loc"><div class="kd-loc-head"><span>🏷️ <b>กอง ' + esc(tagNo(S.location)) + '</b> · นับแล้ว <b>' + (tg ? tg.n : 0) + '</b> รายการ</span></div>' +
       (tg ? '<table class="kd-table"><thead><tr><th>รหัส · Lot</th><th class="num">จำนวน</th></tr></thead><tbody>' + tg.items.map(function (it) {
         var bi = bomInfo(it.part) || {};
         return '<tr><td><b>' + esc(it.part) + '</b>' + (bi.spec ? '<br><span class="small">' + esc(bi.spec) + '</span>' : '') + (it.lot ? '<br><span class="small">Lot ' + esc(it.lot) + '</span>' : '') + '</td><td class="num">' + (it.qty === '' ? '—' : kdFmt(kdNum(it.qty))) + ' <span class="small muted">' + esc(it.unit || '') + '</span></td></tr>';
@@ -5742,9 +5786,9 @@ function exportStockCount() {
     pubSheets.forEach(function (ps) { XLSX.utils.book_append_sheet(wb, ps[0], ps[1]); });
     var tagRows = raw.filter(function (it) { return isTagLoc(it.loc); }).sort(function (a, b) { return a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : (a.pass - b.pass) || (a.at < b.at ? -1 : 1); }).map(function (it) {
       var bi = bomInfo(it.part) || {};
-      return { 'เลขกอง': it.loc.replace(/^TAG-/, ''), 'ครั้งที่นับ': it.pass || 1, 'รหัสสินค้า': it.part, 'ชื่อ': bi.name || '', 'Spec': bi.spec || '', 'Lot': it.lot, 'จำนวน': it.qty, 'หน่วย': it.unit, 'คนนับ': it.by, 'เวลานับ': it.at };
+      return { 'เลขกอง': tagNo(it.loc), 'รอบป้าย': tagRoundText((it.loc.match(/^TAG-(\d{10})-/) || [])[1]) || '(ป้ายเก่า)', 'ครั้งที่นับ': it.pass || 1, 'รหัสสินค้า': it.part, 'ชื่อ': bi.name || '', 'Spec': bi.spec || '', 'Lot': it.lot, 'จำนวน': it.qty, 'หน่วย': it.unit, 'คนนับ': it.by, 'เวลานับ': it.at };
     });
-    if (tagRows.length) { var wt = XLSX.utils.json_to_sheet(tagRows); wt['!cols'] = [10, 10, 16, 28, 18, 14, 10, 8, 16, 18].map(function (w) { return { wch: w }; }); XLSX.utils.book_append_sheet(wb, wt, 'กอง-พาเลท'); }
+    if (tagRows.length) { var wt = XLSX.utils.json_to_sheet(tagRows); wt['!cols'] = [10, 16, 10, 16, 28, 18, 14, 10, 8, 16, 18].map(function (w) { return { wch: w }; }); XLSX.utils.book_append_sheet(wb, wt, 'กอง-พาเลท'); }
 
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
       ['ยอด Kingdee ณ', kdSnapText()],
@@ -6012,7 +6056,11 @@ function kdPartSearch(q, max) {
 function kdfRun(raw, jump) {
   var chk = checkScan(raw), text = (chk.text || String(raw || '')).trim();
   if (!text) { kdfClear(); return; }
-  if (/^TAG-[A-Z0-9][A-Z0-9_-]{0,24}$/i.test(text.replace(/\s+/g, ''))) { kdfClear(); startCountCell(text.replace(/\s+/g, '').toUpperCase()); return; } // ป้ายกอง/พาเลท
+  if (/^TAG-[A-Z0-9][A-Z0-9_-]{0,24}$/i.test(text.replace(/\s+/g, ''))) { // ป้ายกอง/พาเลท
+    kdfClear(); tagCode.err = ''; var tc = tagCode(text);
+    if (!tc) { beep(false); toast(tagCode.err || 'ป้ายกองไม่ถูกต้อง', 4500); return; }
+    startCountCell(tc); return;
+  }
   var loc = asLocation(text);
   if (loc) { KDF.q = ''; KDF.hits = null; KDF.list = []; renderKdFind(); if ($('kdfQ')) $('kdfQ').value = ''; mapGotoCell(loc); setTimeout(function () { openKdCell(loc); }, 400); return; }
   var p = parseQr(text), part = '', lot = '', parts = null;

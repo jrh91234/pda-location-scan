@@ -23,6 +23,7 @@ const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkg
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, deletePhoto: deletePhoto,
   getCountState: getCountState, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountLocation: updateCountLocation,
+  issueTagLabels: issueTagLabels, getTagLabels: getTagLabels,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
   scrapCreate: scrapCreate, scrapList: scrapList, scrapGet: scrapGet, scrapUpdate: scrapUpdate, scrapSetStatus: scrapSetStatus,
   scrapDelete: scrapDelete, scrapTimeline: scrapTimeline, scrapShipMany: scrapShipMany, scrapDepartments: scrapDepartments, scrapAddDepartment: scrapAddDepartment };
@@ -858,6 +859,51 @@ function getPartPackages(partCode) {
 const MARK_SHEET = 'CountMarks';
 const MARK_HEADERS = ['at', 'location', 'done', 'by', 'pass']; // pass: 1 = นับรอบแรก · 2 = นับซ้ำ (ช่องที่ไม่ตรง)
 
+// ===== ป้ายกอง/พาเลท (TAG-<รอบ>-<เลข>): ทะเบียนเลขที่สร้างไปแล้ว แยกตามรอบนับ → ทุกเครื่องเห็นตรงกัน ไม่ออกเลขซ้ำ =====
+const TAG_SHEET = 'TagLabels';
+const TAG_HEADERS = ['at', 'round_key', 'from', 'to', 'digits', 'by'];
+function tagSheet_() {
+  const ss = book_();
+  let sh = ss.getSheetByName(TAG_SHEET);
+  if (!sh) sh = ss.insertSheet(TAG_SHEET);
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, sh.getMaxRows(), TAG_HEADERS.length).setNumberFormat('@');
+    sh.getRange(1, 1, 1, TAG_HEADERS.length).setValues([TAG_HEADERS]);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+function tagRows_(roundKey) {
+  const sh = tagSheet_(), n = sh.getLastRow() - 1;
+  if (n <= 0) return [];
+  return sh.getRange(2, 1, n, TAG_HEADERS.length).getValues()
+    .filter(function (r) { return String(r[1]) === roundKey; })
+    .map(function (r) { return { at: String(r[0]), from: Number(r[2]), to: Number(r[3]), digits: Number(r[4]) || 4, by: String(r[5]) }; });
+}
+/** ดูว่ารอบนี้สร้างป้ายเลขไหนไปแล้วบ้าง */
+function getTagLabels(roundKey) {
+  roundKey = clean_(roundKey, 20);
+  if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
+  return { round_key: roundKey, ranges: tagRows_(roundKey) };
+}
+/** ออกเลขป้ายใหม่ count ใบ ต่อจากเลขสูงสุดของรอบนี้ (ล็อกกันสองเครื่องกดพร้อมกัน) */
+function issueTagLabels(roundKey, count, digits, by) {
+  roundKey = clean_(roundKey, 20);
+  if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
+  count = Math.floor(Number(count));
+  if (!(count >= 1 && count <= 500)) throw new Error('จำนวนป้ายต้องอยู่ระหว่าง 1–500');
+  digits = Math.max(1, Math.min(8, Math.floor(Number(digits)) || 4));
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const rows = tagRows_(roundKey);
+    const last = rows.reduce(function (m, r) { return Math.max(m, r.to); }, 0);
+    if (rows.length) digits = rows[0].digits; // ทั้งรอบใช้จำนวนหลักเดียวกัน
+    const from = last + 1, to = last + count;
+    tagSheet_().appendRow([fmt_(new Date()), roundKey, String(from), String(to), String(digits), clean_(by, 60)]);
+    return { round_key: roundKey, from: from, to: to, digits: digits, ranges: tagRows_(roundKey) };
+  } finally { lock.releaseLock(); }
+}
 function markSheet_() {
   const ss = book_();
   let sh = ss.getSheetByName(MARK_SHEET);
