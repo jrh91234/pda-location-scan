@@ -1158,6 +1158,22 @@ function deleteCountRound(roundStart, by, pin) {
   }
 }
 
+/** ครั้งนับของรายการนี้ถูกปิดอยู่ และเป็นครั้งล่าสุดที่ปิด → เขียนแถวยกเลิกการปิด · คืน pass ที่เปิดกลับ (0 = ไม่ได้ทำ) */
+function reopenPassIfClosed_(rec, by) {
+  const round = countRound_(), rs = (round && round.start) || '';
+  if (String(rec.round_start || '') !== rs) return 0;
+  const loc = String(rec.location || ''), pass = Math.max(1, Number(rec.count_pass) || 1);
+  if (!loc) return 0;
+  const st = getCountState(), m1 = st.marks[loc], m2 = st.marks2[loc] || [];
+  let markPass = 0;
+  if (pass === 1 && m1 && !m2.length) markPass = 1;
+  else if (pass >= 2 && m1 && m2.length === pass - 1) markPass = 2;
+  if (!markPass) return 0;
+  const sh = markSheet_(), row = sh.getLastRow() + 1;
+  sh.getRange(row, 1).setNumberFormat('@');
+  sh.getRange(row, 1, 1, MARK_HEADERS.length).setValues([[fmt_(new Date()), loc, 0, clean_(by, 60) + ' (ลบรายการ)', markPass]]);
+  return pass;
+}
 function deleteCountScan(scanId, by, reason) {
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
@@ -1172,7 +1188,12 @@ function deleteCountScan(scanId, by, reason) {
     sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('deleted_at') + 1).setValue(now);
     sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('delete_reason') + 1).setValue(clean_(reason, 200));
     hit.status = 'deleted'; hit.deleted_by = clean_(by, 60); hit.deleted_at = now; hit.delete_reason = clean_(reason, 200);
-    return toCountClient_(hit);
+    const out = toCountClient_(hit);
+    // ลบรายการของครั้งนับที่กด "นับเสร็จ" ไปแล้ว → เปิดครั้งนั้นกลับเป็นยังไม่ปิด
+    // (กันกรณีลบของที่นับไปแล้วช่องยังขึ้นว่านับแล้ว แล้วคนถัดไปกลายเป็นนับครั้งที่ 2)
+    out.reopened = reopenPassIfClosed_(hit, by);
+    if (out.reopened) out.countState = getCountState();
+    return out;
   } finally {
     lock.releaseLock();
   }
