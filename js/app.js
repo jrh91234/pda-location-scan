@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0151'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0201'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -917,7 +917,8 @@ function openQtyModal(opts) {
     (opts.calc ? '<div class="qcalc"><div class="small muted">🧮 คำนวณยอดจากกล่อง (กล่อง × ' + esc(rec.unit || 'ชิ้น') + '/กล่อง + เศษ)</div><div class="qcalc-row">' +
       '<input id="qcBox" type="number" inputmode="numeric" min="0" placeholder="กล่อง"><span>×</span>' +
       '<input id="qcPer" type="number" inputmode="decimal" min="0" placeholder="' + esc(rec.unit || 'ชิ้น') + '/กล่อง"><span>+</span>' +
-      '<input id="qcRem" type="number" inputmode="decimal" min="0" placeholder="เศษ"></div></div>' : '') +
+      '<input id="qcRem" type="number" inputmode="decimal" min="0" placeholder="เศษ"></div>' +
+      '<button type="button" class="btn small" id="qcLabel" style="margin-top:6px">🎞 นับลาเบลม้วนด้วยกล้อง</button></div>' : '') +
     (opts.needReason
       ? '<label>เหตุผล</label><div class="reasons">' +
         QTY_REASONS.map(function (x, i) { return '<label class="radio"><input type="radio" name="qreason" value="' + esc(x) + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(x) + '</label>'; }).join('') +
@@ -926,6 +927,7 @@ function openQtyModal(opts) {
       : '') +
     '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="mOk">บันทึกยอด</button></div>');
   var inp = $('qIn');
+  if (opts.prefill != null) { inp.value = String(opts.prefill); }
   setTimeout(function () { inp.focus(); inp.select(); }, 50);
   function step(d) { formula = ''; manual = true; var n = parseQtyInput(inp.value) || 0; inp.value = String(Math.max(0, Math.round((n + d) * 1000) / 1000)); }
   var confirmSig = ''; // ยอด+เหตุผลที่ผู้ใช้เห็นหน้ายืนยันแล้ว
@@ -938,7 +940,11 @@ function openQtyModal(opts) {
     formula = (bx && pr ? bx + '×' + pr : '') + (rm ? (bx && pr ? '+' : '') + rm : '');
   }
   if (opts.calc) ['qcBox', 'qcPer', 'qcRem'].forEach(function (id) { $(id).oninput = recalc; });
+  if (opts.calc && $('qcLabel')) $('qcLabel').onclick = function () {
+    openLabelCounter(function (n) { openQtyModal(Object.assign({}, opts, n == null ? {} : { prefill: n })); }, cur);
+  };
   inp.addEventListener('input', function () { formula = ''; manual = inp.value.trim() !== ''; });
+  if (opts.prefill != null) { manual = true; formula = 'กล้องนับลาเบล ' + opts.prefill; }
   $('qMinus').onclick = function () { step(-1); };
   $('qPlus').onclick = function () { step(1); };
   inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('mOk').click(); } });
@@ -976,6 +982,76 @@ function openQtyModal(opts) {
   };
 }
 
+// ===== นับลาเบลม้วนด้วยกล้อง: ตั้งกล้องจ่อลาเบลที่วิ่งผ่าน (ม้วนต้นทาง → แกนปลายทาง) แล้วนับแผ่นที่ผ่านหน้ากล้อง =====
+function openLabelCounter(onUse, prevQty) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('เบราว์เซอร์นี้เปิดกล้องไม่ได้ (ต้องเปิดผ่าน https)', 3500); return; }
+  var horiz = store('pda_lc_dir') === 'h';                  // true = ลาเบลเคลื่อนที่แนวนอนในภาพ
+  var lc = new LabelCounter({ sens: Number(store('pda_lc_sens') || 1) });
+  var running = false, stream = null, alive = true, lastCount = 0, manual = 0;
+  openModal('<h3>🎞 นับลาเบลด้วยกล้อง</h3>' +
+    '<div class="cam-wrap" id="lcWrap"><video id="lcV" playsinline muted autoplay></video><div class="lc-band" id="lcBand"></div></div>' +
+    '<div class="lc-count"><b id="lcN">0</b> <span class="muted">แผ่น</span></div>' +
+    '<canvas id="lcSig" width="320" height="50" class="lc-sig"></canvas>' +
+    '<div class="actions wrap"><button class="btn primary" id="lcGo">▶ เริ่มนับ</button><button class="btn" id="lcMinus">−1</button><button class="btn" id="lcPlus">+1</button><button class="btn" id="lcReset">รีเซ็ต</button></div>' +
+    '<div class="lc-row"><label>ความไว <input type="range" id="lcSens" min="0.4" max="3" step="0.1" value="' + lc.sens + '"></label>' +
+      '<button class="btn small" id="lcDir">' + (horiz ? '↔ ลาเบลวิ่งแนวนอน' : '↕ ลาเบลวิ่งแนวตั้ง') + '</button>' +
+      '<button class="btn small" id="lcPol">⇄ กลับขั้ว</button></div>' +
+    '<p class="muted small" id="lcHint">จ่อกล้องให้ <b>เส้นแถบสีเหลือง</b> พาดขวางลาเบลที่วิ่งผ่าน · ยึดมือถือให้นิ่ง (ใช้ขาตั้ง) · เปิดไฟให้สว่าง · หมุนม้วนช้าๆ สม่ำเสมอ · ถ้านับขาด เพิ่มความไว / นับเกินให้ลดความไว</p>' +
+    (prevQty ? '<p class="muted small">ยอดเดิมในรายการ: ' + esc(String(prevQty)) + '</p>' : '') +
+    '<div class="actions"><button class="btn" id="lcCancel">ยกเลิก</button><button class="btn primary" id="lcUse">ใช้ยอดนี้</button></div>', true);
+  var video = $('lcV'), cv = document.createElement('canvas'), ctx = cv.getContext('2d', { willReadFrequently: true });
+  function total() { return Math.max(0, lc.count + manual); }
+  function paint() {
+    $('lcN').textContent = total();
+    var sg = $('lcSig'), g = sg && sg.getContext('2d'); if (!g) return;
+    g.clearRect(0, 0, 320, 50); g.strokeStyle = '#2563eb'; g.beginPath();
+    var a = lc.series, n = a.length, mx = 8; for (var i = 0; i < n; i++) mx = Math.max(mx, Math.abs(a[i]));
+    for (i = 0; i < n; i++) { var x = i * 320 / 240, y = 25 - a[i] / mx * 22; if (i) g.lineTo(x, y); else g.moveTo(x, y); }
+    g.stroke();
+  }
+  function band() { var b = $('lcBand'); if (b) b.className = 'lc-band' + (horiz ? ' h' : ''); }
+  band();
+  function stop() { alive = false; running = false; if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); }
+  // ดึงค่าความสว่างเฉลี่ยของแถบแคบกลางภาพ (ขวางทิศที่ลาเบลวิ่ง)
+  function sample() {
+    var vw = video.videoWidth, vh = video.videoHeight; if (!vw || !vh) return null;
+    var W = 160, H = Math.round(160 * vh / vw); if (cv.width !== W) { cv.width = W; cv.height = H; }
+    ctx.drawImage(video, 0, 0, W, H);
+    var bw = Math.max(2, Math.round((horiz ? W : H) * 0.03));
+    var rx = horiz ? Math.round(W / 2 - bw / 2) : 0, ry = horiz ? 0 : Math.round(H / 2 - bw / 2), rw = horiz ? bw : W, rh = horiz ? H : bw;
+    var d = ctx.getImageData(rx, ry, rw, rh).data, sum = 0, cnt = 0;
+    for (var i = 0; i < d.length; i += 4) { sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; cnt++; }
+    return sum / cnt;
+  }
+  function tick() {
+    if (!alive) return;
+    if (running) {
+      var v = sample();
+      if (v != null && lc.push(v, performance.now() / 1000)) { if (navigator.vibrate && total() % 10 === 0) try { navigator.vibrate(15); } catch (e) { /* ไม่รองรับ */ } }
+      if (lc.count !== lastCount) { lastCount = lc.count; }
+      paint();
+    }
+    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(tick); else requestAnimationFrame(tick);
+  }
+  // ลองเงื่อนไขกล้องจากละเอียด/เร็วไปหยาบ (เฟรมเรตสูง = จับลาเบลที่วิ่งเร็วได้ดีกว่า)
+  var tries = [{ facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }, { facingMode: { ideal: 'environment' } }, true];
+  (function open(i) {
+    navigator.mediaDevices.getUserMedia({ video: tries[i], audio: false }).then(function (st) {
+      if (!alive) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
+      stream = st; video.srcObject = st; video.play().catch(function () {}); tick();
+      try { var fr = st.getVideoTracks()[0].getSettings().frameRate; if (fr && fr < 24 && $('lcHint')) $('lcHint').insertAdjacentHTML('afterbegin', '<b style="color:#c62f2f">⚠ กล้องนี้ได้เพียง ' + Math.round(fr) + ' เฟรม/วินาที — หมุนม้วนให้ช้าลง</b><br>'); } catch (e) { /* ไม่มีข้อมูล */ }
+    }, function (err) { if (i + 1 < tries.length) open(i + 1); else toast('เปิดกล้องไม่ได้: ' + (err && err.message || err), 3500); });
+  })(0);
+  $('lcGo').onclick = function () { running = !running; this.textContent = running ? '⏸ หยุดชั่วคราว' : '▶ เริ่มนับ'; if (running) { lc.base = null; lc.state = 0; } };
+  $('lcMinus').onclick = function () { manual--; paint(); };
+  $('lcPlus').onclick = function () { manual++; paint(); };
+  $('lcReset').onclick = function () { lc.reset(); manual = 0; lastCount = 0; paint(); };
+  $('lcSens').oninput = function () { lc.sens = Number(this.value); store('pda_lc_sens', String(lc.sens)); };
+  $('lcDir').onclick = function () { horiz = !horiz; store('pda_lc_dir', horiz ? 'h' : 'v'); this.textContent = horiz ? '↔ ลาเบลวิ่งแนวนอน' : '↕ ลาเบลวิ่งแนวตั้ง'; band(); lc.reset(); manual = 0; paint(); };
+  $('lcPol').onclick = function () { lc.polarity = lc.pol ? -lc.pol : 1; lc.pol = lc.polarity; lc.state = 0; };
+  $('lcCancel').onclick = function () { stop(); closeModal(); onUse(null); };
+  $('lcUse').onclick = function () { var n = total(); stop(); closeModal(); if (!n) { toast('ยังไม่มียอดที่นับ', 2000); onUse(null); return; } onUse(n); };
+}
 function unitFor(q, u) { return u || (Math.floor(q) === q ? 'EA' : 'kg'); }
 
 function editDraftQty() {
