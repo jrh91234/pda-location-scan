@@ -887,3 +887,4 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .tag-t b { font-size: 14px; } .tag-t span { font-size: 11px; }
 .tag-t.tag-prog { background: #dbeafe; border-color: #2563eb; color: #1e3a8a; }
 .tag-t.tag-done { background: #d9f2e0; border-color: #2e9e57; color: #14532d; }
+.tag-t.tag-diff { background: #ffe9cc; border-color: #e67e22; color: #7a3d00; }
