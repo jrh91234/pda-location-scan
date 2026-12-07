@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, setCountAdopt: setCountAdopt, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountLocation: updateCountLocation,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
@@ -1338,6 +1338,18 @@ function deleteCountScan(scanId, by, reason) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/** แอดมินลบยอดที่ผู้นับบันทึกไว้ (หลายรายการพร้อมกัน) · ต้องมีรหัสแอดมิน + หมายเหตุ — ทำเครื่องหมาย deleted ในชีต (ไม่หายจริง) */
+function adminDeleteCountScans(scanIds, by, pin, note) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  note = clean_(note, 150);
+  if (!note) throw new Error('กรุณาใส่หมายเหตุ');
+  const ids = (Array.isArray(scanIds) ? scanIds : []).map(function (x) { return String(x); }).filter(String).slice(0, 200);
+  if (!ids.length) throw new Error('ไม่ได้เลือกรายการ');
+  let n = 0;
+  ids.forEach(function (id) { deleteCountScan(id, by, '[แอดมินลบ] ' + note); n++; });
+  return { deleted: n, countState: getCountState() };
 }
 
 function updateCountQty(scanId, newQty, by, note) {

@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-1059'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-1353'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5734,12 +5734,43 @@ function kdBoxFormula(c) {
 document.addEventListener('click', function (e) {
   var t = e.target && e.target.closest && e.target.closest('[data-reopen]');
   if (t) { e.preventDefault(); kdReopenLast(t.getAttribute('data-reopen')); }
+  var td = e.target && e.target.closest && e.target.closest('[data-admdel]');
+  if (td) { e.preventDefault(); var dp = td.getAttribute('data-admdel').split('|'); kdAdminDelete(dp[0], Number(dp[1])); }
   var ta = e.target && e.target.closest && e.target.closest('[data-adopt]');
   if (ta) { e.preventDefault(); var ap = ta.getAttribute('data-adopt').split('|'); kdAdopt(ap[0], Number(ap[1])); }
   var tp = e.target && e.target.closest && e.target.closest('[data-cphotos]');
   if (tp) { e.preventDefault(); openCountPhotos(tp.getAttribute('data-cphotos').split(',')); }
 });
 // แอดมินเลือกว่าจะยึดยอดครั้งที่ไหนเป็นยอดจริงของช่อง/กอง (เมื่อแต่ละครั้งไม่ตรงกัน) · ใส่รหัสแอดมิน · ยึดซ้ำครั้งเดิม = ยกเลิก
+// แอดมินลบยอดที่ผู้นับบันทึกไว้ (ของครั้งที่ N ในช่อง/กอง) · เลือกรายการได้ · ต้องใส่หมายเหตุ + รหัสแอดมิน
+function kdAdminDelete(loc, pass) {
+  if (!S.user) { openUserModal(); return; }
+  var items = stockAllRawItems().filter(function (it) { return it.loc === loc && it.pass === pass && !isTestUser(it.by); });
+  var ok = items.filter(function (it) { return it.id && !it.pending; });
+  if (!ok.length) { toast('ไม่มีรายการที่บันทึกในระบบให้ลบ (รายการรอส่งให้ลบจากเครื่องผู้นับ)', 3500); return; }
+  openModal('<h3>🗑 แอดมินลบยอด</h3>' +
+    '<p>' + esc(virtName(loc)) + ' · <b>' + esc(kdPassText(pass)) + '</b><br><span class="small muted">เลือกรายการที่จะลบ (ข้อมูลยังเก็บในชีตเป็น "ลบ" ตรวจย้อนหลังได้)</span></p>' +
+    '<div class="adm-del-list">' + ok.map(function (it, i) {
+      return '<label class="radio"><input type="checkbox" class="admChk" value="' + esc(it.id) + '" checked> <b>' + esc(it.part) + '</b>' + (it.lot ? ' · ' + esc(it.lot) : '') + ' · ' + kdFmt(kdNum(it.qty)) + ' ' + esc(it.unit || '') + ' <span class="small muted">👤 ' + esc(it.by) + '</span></label>';
+    }).join('') + '</div>' +
+    '<label>📝 หมายเหตุ (จำเป็น)</label><input id="admNote" class="field" maxlength="150" placeholder="เช่น นับผิดช่อง / ยอดผิดชัดเจน">' +
+    '<label>🔒 รหัสแอดมิน</label><input id="admPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
+    '<div class="actions"><button class="btn danger" id="admOk">🗑 ยืนยันลบ</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
+  $('mCancel').onclick = closeModal;
+  $('admOk').onclick = function () {
+    var ids = Array.prototype.map.call(document.querySelectorAll('.admChk:checked'), function (x) { return x.value; });
+    var note = $('admNote').value.trim(), pin = $('admPin').value.trim();
+    if (!ids.length) { toast('ยังไม่ได้เลือกรายการ'); return; }
+    if (!note) { toast('กรุณาใส่หมายเหตุ'); $('admNote').focus(); return; }
+    if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); $('admPin').focus(); return; }
+    var b = this; b.disabled = true; b.textContent = 'กำลังลบ…';
+    api('adminDeleteCountScans', ids, S.user, pin, note).then(function (res) {
+      closeModal(); if (res && res.countState) setKdCount(res.countState);
+      loadCountScans(true); kdRefreshViews(); try { renderStockTags(); renderKdLoc(); } catch (e) { /* ไม่อยู่หน้านี้ */ }
+      toast('แอดมินลบแล้ว ' + ((res && res.deleted) || ids.length) + ' รายการ', 3500);
+    }, function (err) { b.disabled = false; b.textContent = '🗑 ยืนยันลบ'; beep(false); toast(err.message, 3500); $('admPin').value = ''; });
+  };
+}
 function kdAdopt(loc, pass) {
   if (!S.user) { openUserModal(); return; }
   var cur = (((KD.count || {}).adopt || {})[loc] || [])[0] || 0, cancel = cur === pass;
@@ -5877,6 +5908,7 @@ function kdPassHistHtml(loc) {
       var adp = ((cnt.adopt || {})[loc] || [])[0] === p;
       return '<th class="num">' + (adp ? '📌 ' : '') + 'ครั้งที่ ' + p + '<br><span class="small muted">' + (byP[p] ? '👤 ' + esc(byP[p].join(', ')) : '—') + '</span>' +
         '<br><span class="small ' + (cl ? '' : 'muted') + '">' + (cl ? '✔ ปิด ' + esc(String(cl[0]).slice(11, 16)) : 'ยังไม่ปิด') + '</span>' +
+        (byP[p] ? '<br><button type="button" class="btn small danger" data-admdel="' + esc(loc) + '|' + p + '">🗑 ลบยอด</button>' : '') +
         (byP[p] ? '<br><button type="button" class="btn small" data-adopt="' + esc(loc) + '|' + p + '">' + (adp ? '✓ ยึดอยู่' : '📌 ยึดยอดนี้') + '</button>' : '') + '</th>';
     }).join('') + '</tr></thead><tbody>' +
     (order.length ? order.map(function (k) {
