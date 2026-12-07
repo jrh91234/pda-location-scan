@@ -897,3 +897,6 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .tag-t.kd-rd3 { background: #dc3545; border-color: #c02a39; color: #fff; }
 .tag-t.kd-rd4 { background: #8a4fd6; border-color: #7740c0; color: #fff; }
 .tag-t.kd-rd-ok, .tag-t.kd-rd1, .tag-t.kd-rd2, .tag-t.kd-rd3, .tag-t.kd-rd4 { font-weight: 800; }
+
+/* ช่องที่มีหมายเหตุ/คอมเมนท์ของคนนับ: สามเหลี่ยมแดงมุมขวาบน (เหมือน note ใน Excel) */
+.cell.has-note::before { content: ''; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 9px 9px 0; border-color: transparent #e00 transparent transparent; z-index: 2; pointer-events: none; }

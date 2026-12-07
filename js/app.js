@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0858'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0904'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3145,7 +3145,8 @@ function renderMapGrid() {
   }
   renderMapRecent();
   var latestLoc = (MAP.data.recent && MAP.data.recent[0]) ? (MAP.data.recent[0].to || MAP.data.recent[0].from) : '';
-  var hotSince = Date.now() - RECENT_MIN * 60000;
+  var hotSince = Date.now() - RECENT_MIN * 60000, noteLoc = {};
+  try { stockAllRawItems().forEach(function (it) { if (it.nt && !isTestUser(it.by)) (noteLoc[it.loc] = noteLoc[it.loc] || []).push(it.nt); }); } catch (e) { /* ไม่มีข้อมูลนับ */ }
   var KDV = isKdView(), kdx = KDV ? kdCompute() : null;
   if (kdx) kdx.moved = kdmLatestSet();
   var find = KDV ? null : mapFind(); // ผลค้นหา (null = ไม่ได้ค้นหา)
@@ -3182,9 +3183,10 @@ function renderMapGrid() {
         if (i.last && bkkMs(i.last) >= hotSince) cls += ' hot';
         if (code === latestLoc) cls += ' latest';
         if (MAP.fresh[code]) cls += ' fresh';
+        var nl = noteLoc[code]; if (nl) cls += ' has-note';
         var fc = find && find.cells[code];
         if (find) cls += fc ? ' hit' : ' dim';
-        return '<td><button class="cell ' + cls + '" data-cell="' + code + '" title="' + code + (fc ? ' · พบ ' + fc.n + ' กล่อง · FIFO ลำดับ ' + fc.rank : '') + (i.last ? ' · ล่าสุด ' + esc(i.last) : '') + '">' +
+        return '<td><button class="cell ' + cls + '" data-cell="' + code + '" title="' + code + (fc ? ' · พบ ' + fc.n + ' กล่อง · FIFO ลำดับ ' + fc.rank : '') + (i.last ? ' · ล่าสุด ' + esc(i.last) : '') + (nl ? ' · 📝 ' + esc(nl.slice(0, 3).join(' | ')) : '') + '">' +
           (fc ? (fc.n > 1 ? fc.n : '') + (fc.rank <= 20 && !find.locMode ? '<i class="fifo-badge' + (fc.rank === 1 ? ' first' : '') + '">' + fc.rank + '</i>' : '') : (show > 1 ? show : '')) + '</button></td>';
       }).join('') + '</tr>';
     }).join('');
@@ -4308,7 +4310,7 @@ function stockAllRawItems() {
     if (r[8]) seenId[r[8]] = 1;
     var p = Math.max(1, Number(r[10]) || 1);
     seenKey[r[0] + '|' + r[1] + '|' + r[2] + '|' + r[3] + '|' + p] = 1;
-    all.push({ loc: r[0], part: String(r[1] || ''), lot: String(r[2] || ''), at: r[3], qty: r[4], unit: r[5], by: String(r[6] || ''), ed: String(r[7] || ''), qr: String(r[9] || ''), pass: p, id: String(r[8] || ''), nph: r[11] == null ? null : Number(r[11]) || 0, f: String(r[12] || '') });
+    all.push({ loc: r[0], part: String(r[1] || ''), lot: String(r[2] || ''), at: r[3], qty: r[4], unit: r[5], by: String(r[6] || ''), ed: String(r[7] || ''), qr: String(r[9] || ''), pass: p, id: String(r[8] || ''), nph: r[11] == null ? null : Number(r[11]) || 0, f: String(r[12] || ''), nt: String(r[13] || '') });
   });
   S.countRecent.forEach(function (r) {
     if (!r.location || (r.status !== 'pending' && r.status !== 'saved')) return;
@@ -4318,7 +4320,7 @@ function stockAllRawItems() {
     var p = Math.max(1, Number(r.count_pass) || 1);
     if (r.status === 'saved' && seenKey[r.location + '|' + part + '|' + lot + '|' + at + '|' + p]) return;
     if (r.status === 'saved' && !KD.countItemsLoadedAt) return;
-    all.push({ loc: r.location, part: part, lot: lot, at: at, qty: r.qty, unit: r.unit, by: String(r.scanned_by || ''), qr: String(r.qr_raw || ''), pending: r.status === 'pending', pass: p, id: String(r.scan_id || ''), nph: (r.photos || []).length, f: kdNoteFormula(r.note) });
+    all.push({ loc: r.location, part: part, lot: lot, at: at, qty: r.qty, unit: r.unit, by: String(r.scanned_by || ''), qr: String(r.qr_raw || ''), pending: r.status === 'pending', pass: p, id: String(r.scan_id || ''), nph: (r.photos || []).length, f: kdNoteFormula(r.note), nt: String(r.note || '').replace(/นับ\s*[0-9.]+(?:\s*[×x*+]\s*[0-9.]+)+/g, '').split('·').map(function (x) { return x.trim(); }).filter(String).join(' · ') });
   });
   return all;
 }

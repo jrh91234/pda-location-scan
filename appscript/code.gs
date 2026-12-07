@@ -1157,6 +1157,9 @@ function countFormula_(r) {
   [String(r.note || ''), String(r.edit_note || '')].forEach(function (s) { let m; while ((m = re.exec(s))) last = m[1].replace(/\s+/g, ''); });
   return last;
 }
+function countNoteText_(r) {
+  return String(r.note || '').replace(/นับ\s*[0-9.]+(?:\s*[×x*+]\s*[0-9.]+)+/g, '').split('·').map(function (x) { return x.trim(); }).filter(String).join(' · ').slice(0, 150);
+}
 function getCountScans(roundStart) {
   const round = countRound_();
   const rs = clean_(roundStart !== undefined ? roundStart : ((round && round.start) || ''), 30);
@@ -1188,7 +1191,8 @@ function getCountScans(roundStart) {
       String(r.qr_raw || ''),
       Math.max(1, Number(r.count_pass) || 1),
       nPhoto[String(r.scan_id || '')] || 0,
-      countFormula_(r) // สูตรที่พิมพ์เอง เช่น "14×1000+964" (จากหมายเหตุ "นับ …")
+      countFormula_(r), // สูตรที่พิมพ์เอง เช่น "14×1000+964" (จากหมายเหตุ "นับ …")
+      countNoteText_(r) // หมายเหตุที่คนนับเขียน (ไม่รวมสูตร) → ผังขึ้นสามเหลี่ยมแดงมุมช่อง
     ]);
   });
   return { items: items, roundStart: rs, sig: items.length + ':' + maxAt + ':p' + pTotal };
