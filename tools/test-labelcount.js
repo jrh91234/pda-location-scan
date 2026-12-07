@@ -59,4 +59,28 @@ check('wide band, min sensitivity', sim2({ frames: 900, v: 2, G: 16, gapV: 40, s
   for (let f = 0; f < 300; f++) { pos += 2; t += 1 / 30; d.push(world(pos, 60, 16, 170) + (r() - 0.5) * 4, t); }
   check('perRow default returns row multiple', Math.abs(d.count % 4), 0, 0);
 }
+// หลายคอลัมน์ + ดวงหลุด: ตั้งโปรไฟล์ขวาง แล้วต้องนับเท่าจำนวนดวงที่มีจริง
+function sim2d(o) {
+  const r = rnd(o.seed || 21), c = new LC({ sens: 0.7 }); const Wd = 200, colW = 30, ch = 8, P = 60, H = 44, cols = o.cols || 4;
+  const rows = o.rows, present = []; let expected = 0;
+  for (let i = 0; i < rows; i++) { const row = []; for (let k = 0; k < cols; k++) { let p = r() > (o.miss === undefined ? 0.25 : o.miss); if (o.tail && i >= rows - o.tail.length) p = k < o.tail[i - (rows - o.tail.length)]; row.push(p); if (p) expected++; } present.push(row); }
+  const x0 = (Wd - (cols * colW + (cols - 1) * ch)) / 2; let pos = 0, t = 0, prof = null;
+  const total = rows * P + 400;
+  for (let f = 0; f < total / 2; f++) {
+    pos += 2; t += 1 / 30;
+    const cur = new Array(Wd).fill(0), ys = new Array(Wd);
+    for (let x = 0; x < Wd; x++) {
+      let v = 90; const k = Math.floor((x - x0) / (colW + ch)), inCol = k >= 0 && k < cols && ((x - x0) % (colW + ch)) < colW;
+      if (inCol) { const y = pos - 300, row = Math.floor(y / P), m = ((y % P) + P) % P; if (row >= 0 && row < rows && m < H && present[row][k]) v = 200; }
+      cur[x] = v + (r() - 0.5) * 4;
+    }
+    let mean = 0; for (let x = 0; x < Wd; x++) mean += cur[x]; mean /= Wd;
+    c.motion(2); c.setCross(cur); c.push(mean, t);
+  }
+  c.expected = expected; return c;
+}
+{ const c = sim2d({ rows: 40 }); check('2D: 4 cols, random missing', c.count, c.expected, 4); console.log('  groups', c.groups && c.groups.length); }
+{ const c = sim2d({ rows: 40, seed: 7, miss: 0.4 }); check('2D: 40% missing', c.count, c.expected, 4); }
+{ const c = sim2d({ rows: 30, tail: [3, 2], miss: 0 }); check('2D: tail rows with 3 and 2', c.count, c.expected, 4); }
+{ const c = sim2d({ rows: 30, miss: 0, seed: 3 }); check('2D: full rows', c.count, c.expected, 4); }
 process.exit(ok ? 0 : 1);
