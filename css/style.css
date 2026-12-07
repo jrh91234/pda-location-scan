@@ -946,3 +946,4 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .kd-whbar .kda-chip { cursor: pointer; border: 1px solid var(--line); background: #f4f7fb; }
 .kd-whbar .kda-chip.on { background: var(--blue); border-color: var(--blue); color: #fff; }
 .cell.wh-dim { opacity: .18; filter: grayscale(.8); }
+.kd-whbar .kd-whsel { width: auto; min-width: 220px; max-width: 100%; padding: 6px 10px; }
