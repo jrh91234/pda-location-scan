@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0925'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0927'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4209,7 +4209,7 @@ var KD_STAGE = {
   fixed: ['🟢', 'ตรงหลังนับซ้ำ', 'นับซ้ำแล้วตรงกับ Kingdee']
 };
 function kdIco(b) { return b.stage === 'recount' ? KD_STAGE.recount[0] : KD_ST[b.st][0]; }
-function kdLabel(b) { return b.stage === 'recount' ? 'ต้องนับซ้ำ' + (b.rc ? ' (ครั้งที่ ' + (b.rc + 1) + ')' : '') : b.stage ? KD_STAGE[b.stage][1] : KD_ST[b.st][1]; }
+function kdLabel(b) { return b.adopted && b.adopted[0] ? '📌 แอดมินตัดสิน (ยึดครั้งที่ ' + b.adopted[0] + ')' : b.stage === 'recount' ? 'ต้องนับซ้ำ' + (b.rc ? ' (ครั้งที่ ' + (b.rc + 1) + ')' : '') : b.stage ? KD_STAGE[b.stage][1] : KD_ST[b.st][1]; }
 function kdLastBy(b) { return b.marked2 ? b.marked2[b.marked2.length - 1] : b.marked; } // คนนับล่าสุด [at, by]
 function setKdCount(d) {
   KD.count = { round: d.round, marks: d.marks || {}, marks2: d.marks2 || {}, adopt: d.adopt || {}, base: d.base === 'first' ? 'first' : 'kingdee' }; storeJson('pda_kd_count', KD.count); kdCompute.key = null;
