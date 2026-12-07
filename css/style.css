@@ -880,3 +880,10 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .lc-save { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; } .lc-save .field { flex: 1; min-width: 120px; }
 .lc-page .card-lite { margin-top: 10px; }
 .lc-per { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; } .lc-per input { width: 56px; text-align: center; font-size: 18px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; }
+
+.tag-sum { margin: 6px 0 4px; }
+.tag-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 4px; margin-bottom: 8px; }
+.tag-t { display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 8px; padding: 4px 2px; border: 1px solid var(--line, #d6dbe3); background: #f1f3f6; color: #6b7280; cursor: pointer; line-height: 1.15; }
+.tag-t b { font-size: 14px; } .tag-t span { font-size: 11px; }
+.tag-t.tag-prog { background: #dbeafe; border-color: #2563eb; color: #1e3a8a; }
+.tag-t.tag-done { background: #d9f2e0; border-color: #2e9e57; color: #14532d; }
