@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0334'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0339'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -983,14 +983,15 @@ function openQtyModal(opts) {
 function openLabelCounter(onUse, prevQty, host) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('เบราว์เซอร์นี้เปิดกล้องไม่ได้ (ต้องเปิดผ่าน https)', 3500); return; }
   var horiz = store('pda_lc_dir') === 'h';                  // true = ลาเบลเคลื่อนที่แนวนอนในภาพ
-  var lc = new LabelCounter({ sens: Number(store('pda_lc_sens2') || 0.7), perRow: Number(store('pda_lc_per') || 1) }), prevProf = null;
+  var lc = new LabelCounter({ sens: Number(store('pda_lc_sens2') || 0.7), perRow: Number(store('pda_lc_per') || 1), auto: store('pda_lc_auto') !== '0' }), prevProf = null;
   var running = false, stream = null, alive = true, lastCount = 0, manual = 0;
   var lcHtml = ('<h3>🎞 นับลาเบลด้วยกล้อง</h3>' +
     '<div class="cam-wrap" id="lcWrap"><video id="lcV" playsinline muted autoplay></video><div class="lc-band" id="lcBand"></div></div>' +
     '<div class="lc-count"><b id="lcN">0</b> <span class="muted">แผ่น</span><div class="small" id="lcDirTxt">— รอการเคลื่อนที่</div><div class="small muted" id="lcUD"></div></div>' +
     '<canvas id="lcSig" width="320" height="50" class="lc-sig"></canvas>' +
     '<div class="actions wrap"><button class="btn primary" id="lcGo">▶ เริ่มนับ</button><button class="btn" id="lcMinus">−1</button><button class="btn" id="lcPlus">+1</button><button class="btn" id="lcReset">รีเซ็ต</button></div>' +
-    '<div class="lc-row"><label>ดวงต่อแถว (เรียงขวางหน้ากว้าง) <span class="lc-per"><button type="button" class="btn small" id="lcPerM">−</button><input type="number" id="lcPer" min="1" max="30" inputmode="numeric" value="' + lc.perRow + '"><button type="button" class="btn small" id="lcPerP">+</button></span></label></div>' +
+    '<div class="lc-row"><label><input type="checkbox" id="lcAuto"' + (lc.auto ? ' checked' : '') + '> แยกคอลัมน์อัตโนมัติ (ดวงที่หลุดไม่ถูกนับ)</label><div class="small muted" id="lcCols"></div></div>' +
+    '<div class="lc-row" id="lcPerRow"><label>ดวงต่อแถว (เรียงขวางหน้ากว้าง · ใช้เมื่อปิดอัตโนมัติ) <span class="lc-per"><button type="button" class="btn small" id="lcPerM">−</button><input type="number" id="lcPer" min="1" max="30" inputmode="numeric" value="' + lc.perRow + '"><button type="button" class="btn small" id="lcPerP">+</button></span></label></div>' +
     '<div class="lc-row"><label>ความไว <input type="range" id="lcSens" min="0.2" max="3" step="0.1" value="' + lc.sens + '"></label>' +
       '<button class="btn small" id="lcDir">' + (horiz ? '↔ ลาเบลวิ่งแนวนอน' : '↕ ลาเบลวิ่งแนวตั้ง') + '</button>' +
       '<button class="btn small" id="lcFlip">↺ สลับทิศหมุน</button></div>' +
@@ -1001,7 +1002,9 @@ function openLabelCounter(onUse, prevQty, host) {
   function total() { return lc.count + manual; }
   function paint() {
     $('lcN').textContent = total();
-    var ud = $('lcUD'); if (ud) ud.textContent = 'เพิ่ม ▲ ' + lc.up + ' · ถอย ▼ ' + lc.down + (lc.perRow > 1 ? ' · ' + lc.perRow + ' ดวง/แถว' : '') + (manual ? ' · แก้มือ ' + (manual > 0 ? '+' : '') + manual : '') + (lc.amp ? ' · ความต่างภาพ ' + Math.round(lc.amp) + (lc.amp < lc.minAmp() ? ' (ต่ำไป — เพิ่มความไว/ปรับแสง)' : '') : '');
+    var ud = $('lcUD'); if (ud) ud.textContent = 'เพิ่ม ▲ ' + lc.up + ' · ถอย ▼ ' + lc.down + (!lc.auto && lc.perRow > 1 ? ' · ' + lc.perRow + ' ดวง/แถว' : '') + (manual ? ' · แก้มือ ' + (manual > 0 ? '+' : '') + manual : '') + (lc.amp ? ' · ความต่างภาพ ' + Math.round(lc.amp) + (lc.amp < lc.minAmp() ? ' (ต่ำไป — เพิ่มความไว/ปรับแสง)' : '') : '');
+    var cc = $('lcCols'); if (cc) cc.textContent = !lc.auto ? '' : lc.subs ? '✓ พบ ' + lc.subs.length + ' คอลัมน์ — นับแยกแต่ละคอลัมน์' : lc.groups ? '✓ พบ 1 คอลัมน์' : 'กำลังตรวจคอลัมน์… (หมุนม้วนต่อเนื่องสักครู่)';
+    var pr = $('lcPerRow'); if (pr) pr.style.opacity = lc.auto ? 0.45 : 1;
     var sg = $('lcSig'), g = sg && sg.getContext('2d'); if (!g) return;
     g.clearRect(0, 0, 320, 50);
     var a = lc.series, n = a.length, mx = Math.max(8, (lc.amp || 0) * 0.8), i;
@@ -1031,7 +1034,14 @@ function openLabelCounter(onUse, prevQty, host) {
     }
     var bw = Math.max(1, Math.round(n * 0.03)), c0 = Math.round(n / 2 - bw / 2), bs = 0;
     for (x = c0; x < c0 + bw; x++) bs += prof[x];
-    return { v: bs / bw, prof: prof };
+    // โปรไฟล์ตามแนวขวาง (ข้ามหน้ากว้างม้วน) เฉลี่ยตามแถบแคบกลางภาพ — ใช้แยกคอลัมน์ดวง
+    var cross = new Array(m), c1 = c0 + bw;
+    for (var q = 0; q < m; q++) {
+      var cs = 0;
+      for (x = c0; x < c1; x++) { var k2 = ((horiz ? q : x) * W + (horiz ? x : q)) * 4; cs += 0.299 * d[k2] + 0.587 * d[k2 + 1] + 0.114 * d[k2 + 2]; }
+      cross[q] = cs / bw;
+    }
+    return { v: bs / bw, prof: prof, cross: cross };
   }
   function tick() {
     if (!alive) return;
@@ -1039,6 +1049,7 @@ function openLabelCounter(onUse, prevQty, host) {
       var sm = sample();
       if (sm) {
         lc.motion(LabelCounter.estimateShift(prevProf, sm.prof, 8)); prevProf = sm.prof;
+        lc.setCross(sm.cross);
         if (lc.push(sm.v, performance.now() / 1000) && navigator.vibrate && total() % 10 === 0) try { navigator.vibrate(15); } catch (e) { /* ไม่รองรับ */ }
         var dt = $('lcDirTxt'); if (dt) dt.textContent = !lc.fwd ? '— รอการเคลื่อนที่' : !lc.moving ? '⏸ หยุดนิ่ง' : lc.dir > 0 ? '▶ ไปข้างหน้า (นับเพิ่ม)' : '◀ หมุนกลับ (นับถอยหลัง)';
       }
@@ -1060,6 +1071,7 @@ function openLabelCounter(onUse, prevQty, host) {
   $('lcPlus').onclick = function () { manual++; paint(); };
   $('lcReset').onclick = function () { lc.reset(); manual = 0; lastCount = 0; paint(); };
   function setPer(n) { n = Math.max(1, Math.min(30, Math.round(Number(n) || 1))); lc.perRow = n; $('lcPer').value = n; store('pda_lc_per', String(n)); paint(); }
+  $('lcAuto').onchange = function () { lc.auto = this.checked; store('pda_lc_auto', this.checked ? '1' : '0'); lc.groups = null; lc.subs = null; lc.cand = ''; lc.candN = 0; paint(); };
   $('lcPer').onchange = function () { setPer(this.value); };
   $('lcPerM').onclick = function () { setPer(lc.perRow - 1); };
   $('lcPerP').onclick = function () { setPer(lc.perRow + 1); };
