@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0754'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0755'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4363,7 +4363,7 @@ function tagCompute() {
   return tags;
 }
 // ผังกอง/พาเลท: ช่องสี่เหลี่ยมต่อป้ายเลขที่ออกไว้ในรอบนี้ (+ ป้ายที่นับแล้วแต่ไม่อยู่ในทะเบียน) · สี = ยังไม่นับ / กำลังนับ / นับเสร็จ
-function tagGridHtml(tags) {
+function tagGridHtml(tags, open) {
   var rk = tagRoundKey(), rg = KD.tagRanges && KD.tagRanges.rk === rk ? KD.tagRanges.ranges : null, marks = (KD.count && KD.count.marks) || {}, marks2 = (KD.count && KD.count.marks2) || {}, locs = {}, i;
   if (!rk) return '';
   (rg || []).forEach(function (r) {
@@ -4399,7 +4399,7 @@ function tagGridHtml(tags) {
     if (st === 'done') done++; else if (st === 'diff') bad++; else if (st === 'prog') prog++; else none++;
     return '<button type="button" class="tag-t tag-' + st + '" data-tagno="' + esc(l) + '" title="' + esc(virtName(l)) + (st === 'diff' ? ' · ไม่ตรงกับครั้งก่อน — ต้องนับซ้ำ (ครั้งที่ ' + (rd + 1) + ')' : st === 'done' ? ' · นับเสร็จ ครั้งที่ ' + rd : n ? ' · กำลังนับ ครั้งที่ ' + Math.max(mp, rd + 1) : ' · ยังไม่นับ') + '"><b>' + esc(tagNo(l)) + '</b><span>' + (st === 'diff' ? '⚠ ครั้ง ' + rd : st === 'done' ? '✔ ครั้ง ' + rd : st === 'prog' ? 'ครั้ง ' + Math.max(mp, rd + 1) : '·') + '</span></button>';
   }).join('');
-  return '<div class="small tag-sum">ผังกอง/พาเลท · ✔ นับเสร็จ <b>' + done + '</b> · ⚠ ไม่ตรง <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · ⬜ ยังไม่นับ <b>' + none + '</b> <span class="muted">(ตัวเลขในช่อง = ครั้งที่นับ · ⚠ = นับซ้ำแล้วยอดไม่ตรงกัน ต้องนับอีกครั้ง · แตะเพื่อนับ/ดูต่อ)</span></div><div class="tag-grid">' + tiles + '</div>';
+  return '<div class="small tag-sum">ผังกอง/พาเลท · ✔ นับเสร็จ <b>' + done + '</b> · ⚠ ไม่ตรง <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · ⬜ ยังไม่นับ <b>' + none + '</b>' + (open ? ' <span class="muted">(ตัวเลขในช่อง = ครั้งที่นับ · ⚠ = นับซ้ำแล้วยอดไม่ตรงกัน ต้องนับอีกครั้ง · แตะเพื่อนับ/ดูต่อ)</span>' : '') + '</div>' + (open ? '<div class="tag-grid">' + tiles + '</div>' : '');
 }
 function renderStockTags() {
   var el = $('stkTagCard'); if (!el) return;
@@ -4410,7 +4410,7 @@ function renderStockTags() {
       .then(function () { renderStockTags.loading = false; renderStockTags(); });
   }
   var tags = tagCompute(), list = Object.keys(tags).sort(), open = store('pda_stk_tag') === '1';
-  el.innerHTML = '<div class="find-box stk-pubbox"><button type="button" class="kd-loc-head" id="stkTagT"><span>🏷️ <b>กอง / พาเลท</b> — นับตามป้ายเลข · นับแล้ว ' + list.length + ' กอง</span><span>' + (open ? '▲' : '▼') + '</span></button>' + tagGridHtml(tags) +
+  el.innerHTML = '<div class="find-box stk-pubbox"><button type="button" class="kd-loc-head" id="stkTagT"><span>🏷️ <b>กอง / พาเลท</b> — นับตามป้ายเลข · นับแล้ว ' + list.length + ' กอง</span><span>' + (open ? '▲' : '▼') + '</span></button>' + tagGridHtml(tags, open) +
     (open ? '<div class="small muted">ของที่ไม่มีช่องบนชั้นวาง: แปะป้ายเลข + QR ที่กอง/พาเลท แล้วสแกนป้าย (หรือพิมพ์เลข) → สแกน/ใส่จำนวนของในกองนั้น · ใช้กติการอบนับและคนละคนเหมือนช่องปกติ</div>' +
       '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="tagNo" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="สแกน / พิมพ์ เลขกอง"></div>' +
       '<button class="btn primary" id="tagGo">นับกองนี้</button><button class="btn" id="tagCam" title="สแกนด้วยกล้อง">📸</button></div>' +
