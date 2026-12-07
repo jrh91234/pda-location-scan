@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-1510'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-1514'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4428,10 +4428,7 @@ function renderStockTags() {
         '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="tagAct" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="สแกนป้ายที่แปะ (ต่อเนื่อง)"></div><button class="btn" id="tagActCam" title="สแกนด้วยกล้อง">📸</button></div>' +
         '<div class="small muted" id="tagActInfo"></div></div>' +
       '<div class="actions"><button type="button" class="btn small" id="tagPrint">🖨️ พิมพ์ป้ายเลข + QR</button></div>' +
-      (list.length ? '<div class="small muted">กองที่นับแล้ว:</div><div class="kd-chips">' + list.map(function (j) {
-        var ps = kdCurrentPass(j), mk = (KD.count && KD.count.marks || {})[j];
-        return '<button type="button" class="find-zone" data-tagno="' + esc(j) + '">' + esc(tagNo(j)) + ' (' + tags[j].n + ')' + (mk ? ' ✔ รอบ ' + (ps - 1) + ' เสร็จ' : ' · ยังไม่กดเสร็จ') + '</button>';
-      }).join('') + '</div>' : '') : '') + '</div>';
+      '' : '') + '</div>';
   $('stkTagT').onclick = function () { store('pda_stk_tag', open ? '0' : '1'); renderStockTags(); };
   Array.prototype.forEach.call(el.querySelectorAll('[data-tagno]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-tagno')); }; });
   if (!open) return;
