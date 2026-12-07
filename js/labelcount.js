@@ -6,6 +6,8 @@ function LabelCounter(opts) {
   opts = opts || {};
   this.perRow = Math.max(1, Math.round(opts.perRow || 1)); // ดวงต่อแถว (ม้วนที่เรียงหลายดวงขวางหน้ากว้าง): 1 รอบสัญญาณ = 1 แถว
   this.sub = !!opts._sub;
+  this.shape = opts.shape !== false;                       // ตรวจรูปร่าง: ขอบลาเบลต้องตรงพร้อมกันทั้งความกว้างคอลัมน์ (ตัวหนังสือ/บาร์โค้ดไม่นับ)
+  this.rej = 0; this.dmax = 0;
   this.auto = opts.auto !== false && !opts._sub;          // อัตโนมัติ: แยกคอลัมน์ดวงเอง แล้วนับทีละคอลัมน์ (ดวงที่หลุดหายไปจึงไม่ถูกนับ)
   this.sens = opts.sens || 0.7;       // ความไว (มาก = จับง่ายขึ้น) · ค่าเริ่มต้นค่อนข้างเข้มเพื่อกันนับเกิน
   this.reset();
@@ -83,20 +85,26 @@ LabelCounter.prototype.updateGroups = function (t) {
   }
   return 0;
 };
+LabelCounter.disp = function (P, a, b) {
+  var m = 0, i, v = 0; for (i = a; i < b; i++) m += P[i]; m /= (b - a);
+  for (i = a; i < b; i++) v += (P[i] - m) * (P[i] - m);
+  return Math.sqrt(v / (b - a));
+};
 LabelCounter.prototype.pushSubs = function (P, t) {
   var d = 0, self = this;
   this.subs.forEach(function (sc, gi) {
     var g = self.groups[gi], sum = 0, i;
     for (i = g[0]; i < g[1]; i++) sum += P[i];
-    sc.dir = self.dir; d += sc.push(sum / (g[1] - g[0]), t);
+    sc.dir = self.dir; sc.shape = self.shape; d += sc.push(sum / (g[1] - g[0]), t, LabelCounter.disp(P, g[0], g[1]));
   });
   return d;
 };
 // นับ "รอบ" ของสัญญาณ: เมื่อค่าลงต่ำกว่าเส้นล่างแล้วขึ้นข้ามเส้นบน = ผ่านไป 1 แผ่น
 // ไม่ต้องรู้ว่าช่องว่าง/แถบดำมืดหรือสว่างกว่า หรือกว้างแค่ไหน — ใช้กรอบสูง-ต่ำจากหน้าต่างเวลาล่าสุด (เปอร์เซ็นไทล์ 3%–97% ตัดสไปก์ทิ้ง)
 // v = ความสว่างเฉลี่ยของแถบ (0..255) · t = เวลา (วินาที) · คืนค่า +/− จำนวนดวงที่นับเพิ่ม/ลด, 0 = ไม่เปลี่ยน
-LabelCounter.prototype.push = function (v, t) {
-  var main = this.pushWhole(v, t), d = main;
+LabelCounter.prototype.push = function (v, t, disp) {
+  if (disp === undefined && this.groups && this.groups.length === 1 && this.cross) disp = LabelCounter.disp(this.cross, this.groups[0][0], this.groups[0][1]);
+  var main = this.pushWhole(v, t, disp), d = main;
   if (this.auto && this.cross) {
     var fix = this.updateGroups(t);
     if (this.subs) d = this.pushSubs(this.cross, t) + fix;
@@ -106,7 +114,7 @@ LabelCounter.prototype.push = function (v, t) {
   if (d) { this.count += d; if (d > 0) this.up += d; else this.down -= d; }
   return d;
 };
-LabelCounter.prototype.pushWhole = function (v, t) {
+LabelCounter.prototype.pushWhole = function (v, t, disp) {
   this.n++;
   this.win.push(v); if (this.win.length > 300) this.win.shift();
   if (this.win.length < 20) return 0;
@@ -116,9 +124,10 @@ LabelCounter.prototype.pushWhole = function (v, t) {
   if (this.series.length > 240) this.series.shift();
   this.series.push(v - this.center);
   if (this.amp < this.minAmp()) { this.armed = false; return 0; }
-  if (v < this.center - this.h) { this.armed = true; return 0; }
+  if (v < this.center - this.h) { if (!this.armed) this.dmax = 0; this.armed = true; if (disp > this.dmax) this.dmax = disp; return 0; }
   if (this.armed && v > this.center + this.h) {
     this.armed = false;
+    if (this.shape && disp !== undefined && this.dmax > 0.4 * this.amp) { this.rej++; return 0; }   // ผิวไม่เรียบทั้งความกว้าง = ตัวหนังสือ/บาร์โค้ด ไม่ใช่ขอบลาเบล
     var per = this.period(), minGap = per ? per * 0.5 : 0.06;
     if (t - this.lastT < minGap) return 0;
     if (this.lastT > 0 && t - this.lastT < 5) { this.periods.push(t - this.lastT); if (this.periods.length > 15) this.periods.shift(); }
