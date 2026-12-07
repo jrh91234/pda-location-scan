@@ -1,12 +1,12 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0201'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0235'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
 var S = {
-  view: ['scan', 'manual', 'count', 'map', 'kd', 'stock', 'scrap', 'history'].indexOf(store('pda_view')) >= 0 ? store('pda_view') : 'scan', // เปิดแอป / รีเฟรช → อยู่หน้าเดิม
+  view: ['scan', 'manual', 'count', 'map', 'kd', 'stock', 'scrap', 'history', 'label'].indexOf(store('pda_view')) >= 0 ? store('pda_view') : 'scan', // เปิดแอป / รีเฟรช → อยู่หน้าเดิม
   user: validName(store('pda_user')) ? store('pda_user') : '', // ชื่อ "0" ฯลฯ ที่ตั้งไว้กันแอบอ้าง = ถือว่ายังไม่มีชื่อ
   device: store('pda_device') || '',
   location: store('pda_loc') || '',
@@ -137,7 +137,7 @@ function setMsg(type, text, camFor) { S.msg = { type: type, text: text, at: Date
 
 // ======================= Layout =======================
 var VIEWS = [['scan', '📷', 'สแกน'], ['manual', '⌨️', 'กรอกเอง'], ['map', '🗺', 'ผัง'], ['kd', '📊', 'Kingdee'], ['stock', '📋', 'นับสต๊อก'],
-  ['history', '🕘', 'ประวัติ / ลบ'], ['count', '🔢', 'นับรูป'], ['scrap', '♻️', 'Scrap']];
+  ['history', '🕘', 'ประวัติ / ลบ'], ['count', '🔢', 'นับรูป'], ['scrap', '♻️', 'Scrap'], ['label', '🎞', 'นับลาเบล']];
 function viewInfo(v) { return VIEWS.filter(function (x) { return x[0] === v; })[0] || VIEWS[0]; }
 function pendingCount() {
   return S.recent.filter(function (r) { return r.status === 'pending'; }).length +
@@ -146,6 +146,7 @@ function pendingCount() {
 
 function render() {
   store('pda_view', S.view);
+  if (window.lcStopInline) { window.lcStopInline(); window.lcStopInline = null; } // ออกจากหน้านับลาเบล/วาดใหม่ → ปิดกล้อง
   if (!isMapView()) closeRackZoom();
   var pending = pendingCount(), cur = viewInfo(S.view);
   $('app').innerHTML =
@@ -178,10 +179,10 @@ function render() {
       var v = b.getAttribute('data-view');
       if (v === 'scan') setBackTo('');
       if (v === S.view) { if (v === 'scan') render(); return; }
-      S.view = v; render(); if (S.view !== 'history' && S.view !== 'count' && S.view !== 'scrap' && !isMapView()) syncRecent();
+      S.view = v; render(); if (S.view !== 'history' && S.view !== 'count' && S.view !== 'scrap' && S.view !== 'label' && !isMapView()) syncRecent();
     };
   });
-  if (S.view === 'scan') renderScan(); else if (S.view === 'manual') renderManual(); else if (S.view === 'count') renderCount(); else if (isMapView()) renderMap(); else if (S.view === 'scrap') renderScrap(); else renderHistory();
+  if (S.view === 'scan') renderScan(); else if (S.view === 'manual') renderManual(); else if (S.view === 'count') renderCount(); else if (isMapView()) renderMap(); else if (S.view === 'scrap') renderScrap(); else if (S.view === 'label') renderLabel(); else renderHistory();
 }
 
 function toggleDrawer(open) {
@@ -917,8 +918,7 @@ function openQtyModal(opts) {
     (opts.calc ? '<div class="qcalc"><div class="small muted">🧮 คำนวณยอดจากกล่อง (กล่อง × ' + esc(rec.unit || 'ชิ้น') + '/กล่อง + เศษ)</div><div class="qcalc-row">' +
       '<input id="qcBox" type="number" inputmode="numeric" min="0" placeholder="กล่อง"><span>×</span>' +
       '<input id="qcPer" type="number" inputmode="decimal" min="0" placeholder="' + esc(rec.unit || 'ชิ้น') + '/กล่อง"><span>+</span>' +
-      '<input id="qcRem" type="number" inputmode="decimal" min="0" placeholder="เศษ"></div>' +
-      '<button type="button" class="btn small" id="qcLabel" style="margin-top:6px">🎞 นับลาเบลม้วนด้วยกล้อง</button></div>' : '') +
+      '<input id="qcRem" type="number" inputmode="decimal" min="0" placeholder="เศษ"></div></div>' : '') +
     (opts.needReason
       ? '<label>เหตุผล</label><div class="reasons">' +
         QTY_REASONS.map(function (x, i) { return '<label class="radio"><input type="radio" name="qreason" value="' + esc(x) + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(x) + '</label>'; }).join('') +
@@ -940,9 +940,6 @@ function openQtyModal(opts) {
     formula = (bx && pr ? bx + '×' + pr : '') + (rm ? (bx && pr ? '+' : '') + rm : '');
   }
   if (opts.calc) ['qcBox', 'qcPer', 'qcRem'].forEach(function (id) { $(id).oninput = recalc; });
-  if (opts.calc && $('qcLabel')) $('qcLabel').onclick = function () {
-    openLabelCounter(function (n) { openQtyModal(Object.assign({}, opts, n == null ? {} : { prefill: n })); }, cur);
-  };
   inp.addEventListener('input', function () { formula = ''; manual = inp.value.trim() !== ''; });
   if (opts.prefill != null) { manual = true; formula = 'กล้องนับลาเบล ' + opts.prefill; }
   $('qMinus').onclick = function () { step(-1); };
@@ -983,12 +980,12 @@ function openQtyModal(opts) {
 }
 
 // ===== นับลาเบลม้วนด้วยกล้อง: ตั้งกล้องจ่อลาเบลที่วิ่งผ่าน (ม้วนต้นทาง → แกนปลายทาง) แล้วนับแผ่นที่ผ่านหน้ากล้อง =====
-function openLabelCounter(onUse, prevQty) {
+function openLabelCounter(onUse, prevQty, host) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('เบราว์เซอร์นี้เปิดกล้องไม่ได้ (ต้องเปิดผ่าน https)', 3500); return; }
   var horiz = store('pda_lc_dir') === 'h';                  // true = ลาเบลเคลื่อนที่แนวนอนในภาพ
   var lc = new LabelCounter({ sens: Number(store('pda_lc_sens') || 1) });
   var running = false, stream = null, alive = true, lastCount = 0, manual = 0;
-  openModal('<h3>🎞 นับลาเบลด้วยกล้อง</h3>' +
+  var lcHtml = ('<h3>🎞 นับลาเบลด้วยกล้อง</h3>' +
     '<div class="cam-wrap" id="lcWrap"><video id="lcV" playsinline muted autoplay></video><div class="lc-band" id="lcBand"></div></div>' +
     '<div class="lc-count"><b id="lcN">0</b> <span class="muted">แผ่น</span></div>' +
     '<canvas id="lcSig" width="320" height="50" class="lc-sig"></canvas>' +
@@ -998,7 +995,7 @@ function openLabelCounter(onUse, prevQty) {
       '<button class="btn small" id="lcPol">⇄ กลับขั้ว</button></div>' +
     '<p class="muted small" id="lcHint">จ่อกล้องให้ <b>เส้นแถบสีเหลือง</b> พาดขวางลาเบลที่วิ่งผ่าน · ยึดมือถือให้นิ่ง (ใช้ขาตั้ง) · เปิดไฟให้สว่าง · หมุนม้วนช้าๆ สม่ำเสมอ · ถ้านับขาด เพิ่มความไว / นับเกินให้ลดความไว</p>' +
     (prevQty ? '<p class="muted small">ยอดเดิมในรายการ: ' + esc(String(prevQty)) + '</p>' : '') +
-    '<div class="actions"><button class="btn" id="lcCancel">ยกเลิก</button><button class="btn primary" id="lcUse">ใช้ยอดนี้</button></div>', true);
+    (host ? '' : '<div class="actions"><button class="btn" id="lcCancel">ยกเลิก</button><button class="btn primary" id="lcUse">ใช้ยอดนี้</button></div>')); if (host) host.innerHTML = lcHtml; else openModal(lcHtml, true);
   var video = $('lcV'), cv = document.createElement('canvas'), ctx = cv.getContext('2d', { willReadFrequently: true });
   function total() { return Math.max(0, lc.count + manual); }
   function paint() {
@@ -1012,6 +1009,7 @@ function openLabelCounter(onUse, prevQty) {
   function band() { var b = $('lcBand'); if (b) b.className = 'lc-band' + (horiz ? ' h' : ''); }
   band();
   function stop() { alive = false; running = false; if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); }
+  if (host) { window.lcStopInline = stop; window.lcApi = { total: total, reset: function () { lc.reset(); manual = 0; paint(); } }; }
   // ดึงค่าความสว่างเฉลี่ยของแถบแคบกลางภาพ (ขวางทิศที่ลาเบลวิ่ง)
   function sample() {
     var vw = video.videoWidth, vh = video.videoHeight; if (!vw || !vh) return null;
@@ -1049,8 +1047,42 @@ function openLabelCounter(onUse, prevQty) {
   $('lcSens').oninput = function () { lc.sens = Number(this.value); store('pda_lc_sens', String(lc.sens)); };
   $('lcDir').onclick = function () { horiz = !horiz; store('pda_lc_dir', horiz ? 'h' : 'v'); this.textContent = horiz ? '↔ ลาเบลวิ่งแนวนอน' : '↕ ลาเบลวิ่งแนวตั้ง'; band(); lc.reset(); manual = 0; paint(); };
   $('lcPol').onclick = function () { lc.polarity = lc.pol ? -lc.pol : 1; lc.pol = lc.polarity; lc.state = 0; };
-  $('lcCancel').onclick = function () { stop(); closeModal(); onUse(null); };
-  $('lcUse').onclick = function () { var n = total(); stop(); closeModal(); if (!n) { toast('ยังไม่มียอดที่นับ', 2000); onUse(null); return; } onUse(n); };
+  if ($('lcCancel')) $('lcCancel').onclick = function () { stop(); closeModal(); onUse(null); };
+  if ($('lcUse')) $('lcUse').onclick = function () { var n = total(); stop(); closeModal(); if (!n) { toast('ยังไม่มียอดที่นับ', 2000); onUse(null); return; } onUse(n); };
+}
+// ===== เมนู "นับลาเบล" (แยกทดสอบ — ยังไม่รวมกับหน้านับสต๊อก) =====
+var LC_LOG_KEY = 'pda_lc_log';
+function lcLog() { try { return JSON.parse(localStorage.getItem(LC_LOG_KEY) || '[]'); } catch (e) { return []; } }
+function lcLogSave(a) { try { localStorage.setItem(LC_LOG_KEY, JSON.stringify(a.slice(0, 50))); } catch (e) { /* เต็ม */ } }
+function renderLabel() {
+  $('main').innerHTML = '<section class="lc-page"><div id="lcHost"></div>' +
+    '<div class="card-lite"><b>💾 เก็บผลนับ (เทียบกับของจริง)</b>' +
+      '<div class="lc-save"><input id="lcName" class="field" placeholder="ชื่อม้วน / พาร์ท (ไม่บังคับ)">' +
+      '<input id="lcReal" class="field" type="number" inputmode="numeric" placeholder="จำนวนจริง (ถ้ารู้)">' +
+      '<button class="btn primary" id="lcSave">เก็บผลนับ</button></div>' +
+      '<p class="muted small">เก็บในเครื่องนี้ไว้ดูความแม่นยำ (ยังไม่ส่งขึ้นเซิร์ฟเวอร์) · ใส่จำนวนจริงเพื่อดูว่าคลาดกี่ %</p></div>' +
+    '<div id="lcLogBox"></div></section>';
+  openLabelCounter(function () {}, '', $('lcHost'));
+  function paintLog() {
+    var a = lcLog();
+    $('lcLogBox').innerHTML = a.length ? '<div class="card-lite"><b>ผลที่เก็บไว้ (' + a.length + ')</b><div class="kd-scroll"><table class="kd-table"><thead><tr><th>เวลา</th><th>ชื่อ</th><th class="num">นับได้</th><th class="num">จริง</th><th class="num">คลาด</th><th></th></tr></thead><tbody>' +
+      a.map(function (r, i) {
+        var d = r.real ? r.n - r.real : null;
+        return '<tr><td class="small">' + esc(r.at) + '</td><td>' + esc(r.name || '-') + '</td><td class="num"><b>' + r.n + '</b></td><td class="num">' + (r.real || '-') + '</td>' +
+          '<td class="num">' + (d == null ? '-' : (d > 0 ? '+' : '') + d + ' (' + (Math.round(d / r.real * 1000) / 10) + '%)') + '</td><td><button class="btn small" data-lcdel="' + i + '">✕</button></td></tr>';
+      }).join('') + '</tbody></table></div></div>' : '';
+    Array.prototype.forEach.call(document.querySelectorAll('[data-lcdel]'), function (b) {
+      b.onclick = function () { var x = lcLog(); x.splice(Number(b.getAttribute('data-lcdel')), 1); lcLogSave(x); paintLog(); };
+    });
+  }
+  $('lcSave').onclick = function () {
+    var n = window.lcApi ? window.lcApi.total() : 0;
+    if (!n) { toast('ยังไม่มียอดที่นับ', 2000); return; }
+    var d = new Date(), z = function (v) { return ('0' + v).slice(-2); };
+    var a = lcLog(); a.unshift({ at: z(d.getDate()) + '/' + z(d.getMonth() + 1) + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()), name: $('lcName').value.trim(), n: n, real: Number($('lcReal').value) || 0 });
+    lcLogSave(a); $('lcReal').value = ''; window.lcApi.reset(); paintLog(); toast('เก็บผลนับ ' + n + ' แล้ว', 1800);
+  };
+  paintLog();
 }
 function unitFor(q, u) { return u || (Math.floor(q) === q ? 'EA' : 'kg'); }
 
