@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0248'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0259'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -987,23 +987,30 @@ function openLabelCounter(onUse, prevQty, host) {
   var running = false, stream = null, alive = true, lastCount = 0, manual = 0;
   var lcHtml = ('<h3>🎞 นับลาเบลด้วยกล้อง</h3>' +
     '<div class="cam-wrap" id="lcWrap"><video id="lcV" playsinline muted autoplay></video><div class="lc-band" id="lcBand"></div></div>' +
-    '<div class="lc-count"><b id="lcN">0</b> <span class="muted">แผ่น</span><div class="small" id="lcDirTxt">— รอการเคลื่อนที่</div></div>' +
+    '<div class="lc-count"><b id="lcN">0</b> <span class="muted">แผ่น</span><div class="small" id="lcDirTxt">— รอการเคลื่อนที่</div><div class="small muted" id="lcUD"></div></div>' +
     '<canvas id="lcSig" width="320" height="50" class="lc-sig"></canvas>' +
     '<div class="actions wrap"><button class="btn primary" id="lcGo">▶ เริ่มนับ</button><button class="btn" id="lcMinus">−1</button><button class="btn" id="lcPlus">+1</button><button class="btn" id="lcReset">รีเซ็ต</button></div>' +
     '<div class="lc-row"><label>ความไว <input type="range" id="lcSens" min="0.2" max="3" step="0.1" value="' + lc.sens + '"></label>' +
       '<button class="btn small" id="lcDir">' + (horiz ? '↔ ลาเบลวิ่งแนวนอน' : '↕ ลาเบลวิ่งแนวตั้ง') + '</button>' +
-      '<button class="btn small" id="lcPol">⇄ กลับขั้ว</button><button class="btn small" id="lcFlip">↺ สลับทิศหมุน</button></div>' +
-    '<p class="muted small" id="lcHint">จ่อกล้องให้ <b>เส้นแถบสีเหลือง</b> พาดขวางลาเบลที่วิ่งผ่าน · ยึดมือถือให้นิ่ง (ใช้ขาตั้ง) · เปิดไฟให้สว่าง · หมุนม้วนช้าๆ สม่ำเสมอ · ถ้านับขาด เพิ่มความไว / นับเกินให้ลดความไว · ทิศแรกที่หมุน = ไปข้างหน้า (นับเพิ่ม) · ถ้าหมุนกลับ ตัวเลขจะนับถอยหลังเอง (ถ้าทิศผิดกด ↺ สลับทิศหมุน)</p>' +
+      '<button class="btn small" id="lcFlip">↺ สลับทิศหมุน</button></div>' +
+    '<p class="muted small" id="lcHint">จ่อกล้องให้ <b>เส้นแถบสีเหลือง</b> พาดขวางลาเบลที่วิ่งผ่าน · ยึดมือถือให้นิ่ง (ใช้ขาตั้ง) · เปิดไฟให้สว่าง · หมุนม้วนช้าๆ สม่ำเสมอ · เส้นประส้มบนกราฟ = เกณฑ์ที่สัญญาณต้องข้าม (ลงต่ำกว่าเส้นล่างแล้วขึ้นข้ามเส้นบน = 1 แผ่น) · ถ้านับขาด เพิ่มความไว / นับเกินให้ลดความไว · ทิศแรกที่หมุน = ไปข้างหน้า (นับเพิ่ม) · ถ้าหมุนกลับ ตัวเลขจะนับถอยหลังเอง (ถ้าทิศผิดกด ↺ สลับทิศหมุน)</p>' +
     (prevQty ? '<p class="muted small">ยอดเดิมในรายการ: ' + esc(String(prevQty)) + '</p>' : '') +
     (host ? '' : '<div class="actions"><button class="btn" id="lcCancel">ยกเลิก</button><button class="btn primary" id="lcUse">ใช้ยอดนี้</button></div>')); if (host) host.innerHTML = lcHtml; else openModal(lcHtml, true);
   var video = $('lcV'), cv = document.createElement('canvas'), ctx = cv.getContext('2d', { willReadFrequently: true });
-  function total() { return Math.max(0, lc.count + manual); }
+  function total() { return lc.count + manual; }
   function paint() {
     $('lcN').textContent = total();
+    var ud = $('lcUD'); if (ud) ud.textContent = 'เพิ่ม ▲ ' + lc.up + ' · ถอย ▼ ' + lc.down + (manual ? ' · แก้มือ ' + (manual > 0 ? '+' : '') + manual : '') + (lc.amp ? ' · ความต่างภาพ ' + Math.round(lc.amp) + (lc.amp < lc.minAmp() ? ' (ต่ำไป — เพิ่มความไว/ปรับแสง)' : '') : '');
     var sg = $('lcSig'), g = sg && sg.getContext('2d'); if (!g) return;
-    g.clearRect(0, 0, 320, 50); g.strokeStyle = '#2563eb'; g.beginPath();
-    var a = lc.series, n = a.length, mx = 8; for (var i = 0; i < n; i++) mx = Math.max(mx, Math.abs(a[i]));
-    for (i = 0; i < n; i++) { var x = i * 320 / 240, y = 25 - a[i] / mx * 22; if (i) g.lineTo(x, y); else g.moveTo(x, y); }
+    g.clearRect(0, 0, 320, 50);
+    var a = lc.series, n = a.length, mx = Math.max(8, (lc.amp || 0) * 0.8), i;
+    if (lc.amp >= lc.minAmp()) {       // เส้นประ = เกณฑ์ที่ต้องข้าม (ต่ำกว่าเส้นล่าง แล้วขึ้นข้ามเส้นบน = 1 แผ่น)
+      g.strokeStyle = '#e67e22'; g.setLineDash([4, 3]);
+      [lc.h, -lc.h].forEach(function (y) { var py = 25 - y / mx * 22; g.beginPath(); g.moveTo(0, py); g.lineTo(320, py); g.stroke(); });
+      g.setLineDash([]);
+    }
+    g.strokeStyle = '#2563eb'; g.beginPath();
+    for (i = 0; i < n; i++) { var x = i * 320 / 240, y = 25 - Math.max(-mx, Math.min(mx, a[i])) / mx * 22; if (i) g.lineTo(x, y); else g.moveTo(x, y); }
     g.stroke();
   }
   function band() { var b = $('lcBand'); if (b) b.className = 'lc-band' + (horiz ? ' h' : ''); }
@@ -1054,7 +1061,6 @@ function openLabelCounter(onUse, prevQty, host) {
   $('lcSens').oninput = function () { lc.sens = Number(this.value); store('pda_lc_sens2', String(lc.sens)); };
   $('lcDir').onclick = function () { horiz = !horiz; store('pda_lc_dir', horiz ? 'h' : 'v'); this.textContent = horiz ? '↔ ลาเบลวิ่งแนวนอน' : '↕ ลาเบลวิ่งแนวตั้ง'; band(); lc.reset(); lc.fwd = 0; prevProf = null; manual = 0; paint(); };
   $('lcFlip').onclick = function () { lc.flipDir(); toast(lc.fwd ? 'สลับทิศไปข้างหน้าแล้ว' : 'ยังไม่รู้ทิศ — หมุนม้วนก่อน', 1800); };
-  $('lcPol').onclick = function () { lc.polarity = lc.pol ? -lc.pol : 1; lc.pol = lc.polarity; lc.state = 0; };
   if ($('lcCancel')) $('lcCancel').onclick = function () { stop(); closeModal(); onUse(null); };
   if ($('lcUse')) $('lcUse').onclick = function () { var n = total(); stop(); closeModal(); if (!n) { toast('ยังไม่มียอดที่นับ', 2000); onUse(null); return; } onUse(n); };
 }
@@ -1085,7 +1091,7 @@ function renderLabel() {
   }
   $('lcSave').onclick = function () {
     var n = window.lcApi ? window.lcApi.total() : 0;
-    if (!n) { toast('ยังไม่มียอดที่นับ', 2000); return; }
+    if (n <= 0) { toast('ยังไม่มียอดที่นับ', 2000); return; }
     var d = new Date(), z = function (v) { return ('0' + v).slice(-2); };
     var a = lcLog(); a.unshift({ at: z(d.getDate()) + '/' + z(d.getMonth() + 1) + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()), name: $('lcName').value.trim(), n: n, real: Number($('lcReal').value) || 0 });
     lcLogSave(a); $('lcReal').value = ''; window.lcApi.reset(); paintLog(); toast('เก็บผลนับ ' + n + ' แล้ว', 1800);

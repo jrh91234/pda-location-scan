@@ -5,78 +5,55 @@
 function LabelCounter(opts) {
   opts = opts || {};
   this.sens = opts.sens || 0.7;       // ความไว (มาก = จับง่ายขึ้น) · ค่าเริ่มต้นค่อนข้างเข้มเพื่อกันนับเกิน
-  this.polarity = opts.polarity || 0; // -1 = ช่องว่างมืดกว่า, +1 = ช่องว่างสว่างกว่า, 0 = ตรวจเอง
   this.reset();
 }
 LabelCounter.prototype.reset = function () {
-  this.count = 0; this.base = null; this.state = 0; this.peak = 0; this.lastT = -1e9;
-  this.n = 0; this.devs = []; this.pol = this.polarity; this.periods = []; this.series = []; this.pulses = [];
-  this.m = 0; this.dir = 1; this.moving = false; if (this.fwd === undefined) this.fwd = 0;
+  this.count = 0; this.up = 0; this.down = 0; this.win = []; this.armed = false; this.lastT = -1e9;
+  this.n = 0; this.periods = []; this.series = []; this.center = 0; this.h = 0; this.amp = 0;
+  this.m = 0; this.dir = 1; this.moving = false; this.runDir = 0; this.runLen = 0; this.runDisp = 0;
+  if (this.fwd === undefined) this.fwd = 0;
 };
 LabelCounter.prototype.period = function () {
   if (this.periods.length < 3) return 0;
   var a = this.periods.slice(-5).sort(function (x, y) { return x - y; });
   return a[a.length >> 1];
 };
-LabelCounter.prototype.floor = function () { return 7 / this.sens; };
-// dx = การเลื่อนของภาพ (พิกเซล/เฟรม) ตามแนวเคลื่อนที่ · ทิศแรกที่เคลื่อนที่ = "ไปข้างหน้า" (สลับได้ด้วย flipDir)
+// แอมพลิจูดขั้นต่ำ (ระดับสี 0..255) ที่ยอมรับว่าเป็นลาเบลจริง — ความไวมาก = ต่ำลง
+LabelCounter.prototype.minAmp = function () { return 14 / this.sens; };
+// dx = การเลื่อนของภาพ (พิกเซล/เฟรม) ตามแนวเคลื่อนที่
+// ทิศ "ไปข้างหน้า" = ทิศแรกที่เคลื่อนที่ต่อเนื่องและไกลพอ (สลับได้ด้วย flipDir) · เปลี่ยนเป็นทิศกลับต่อเมื่อเคลื่อนสวนทางต่อเนื่องหลายเฟรม
 LabelCounter.prototype.motion = function (dx) {
   this.m += (dx - this.m) * 0.35;
   if (Math.abs(this.m) > 0.4) {
     var d = this.m > 0 ? 1 : -1;
-    if (!this.fwd) this.fwd = d;
-    this.dir = d === this.fwd ? 1 : -1; this.moving = true;
-  } else if (Math.abs(this.m) < 0.15) this.moving = false;   // หยุดนิ่ง: คงทิศเดิมไว้
+    if (d === this.runDir) { this.runLen++; this.runDisp += Math.abs(this.m); } else { this.runDir = d; this.runLen = 1; this.runDisp = Math.abs(this.m); }
+    this.moving = true;
+    if (!this.fwd && this.runLen >= 8 && this.runDisp >= 12) this.fwd = d;
+    if (this.fwd && this.runLen >= 5) this.dir = d === this.fwd ? 1 : -1;
+  } else if (Math.abs(this.m) < 0.15) { this.moving = false; this.runLen = 0; }   // หยุดนิ่ง: คงทิศเดิมไว้
 };
 LabelCounter.prototype.flipDir = function () { if (this.fwd) { this.fwd = -this.fwd; this.dir = -this.dir; } };
-// v = ความสว่างเฉลี่ยของแถบ (0..255) · t = เวลา (วินาที) · คืนค่า +1/-1 เมื่อนับได้เพิ่ม/ลด 1 แผ่น, 0 = ไม่เปลี่ยน
+// นับ "รอบ" ของสัญญาณ: เมื่อค่าลงต่ำกว่าเส้นล่างแล้วขึ้นข้ามเส้นบน = ผ่านไป 1 แผ่น
+// ไม่ต้องรู้ว่าช่องว่าง/แถบดำมืดหรือสว่างกว่า หรือกว้างแค่ไหน — ใช้กรอบสูง-ต่ำจากหน้าต่างเวลาล่าสุด (เปอร์เซ็นไทล์ 3%–97% ตัดสไปก์ทิ้ง)
+// v = ความสว่างเฉลี่ยของแถบ (0..255) · t = เวลา (วินาที) · คืนค่า +1/-1 เมื่อนับเพิ่ม/ลด 1 แผ่น, 0 = ไม่เปลี่ยน
 LabelCounter.prototype.push = function (v, t) {
   this.n++;
-  if (this.base === null) this.base = v;
-  var dev = v - this.base;
-  this.base += (v - this.base) * (this.n < 30 ? 0.1 : this.moving ? 0.02 : 0.002);  // baseline ปรับตามแสงที่เปลี่ยน · หยุดนิ่งแทบไม่ปรับ
+  this.win.push(v); if (this.win.length > 300) this.win.shift();
+  if (this.win.length < 20) return 0;
+  var srt = this.win.slice().sort(function (x, y) { return x - y; }), L = srt.length;
+  var lo = srt[Math.floor(0.03 * (L - 1))], hi = srt[Math.ceil(0.97 * (L - 1))];
+  this.amp = hi - lo; this.center = (hi + lo) / 2; this.h = 0.3 * this.amp;
   if (this.series.length > 240) this.series.shift();
-  this.series.push(dev);
-  // หาขั้วของสัญญาณ (ช่องว่างแคบ → ความเบ้ไปด้านช่องว่าง) จาก ~1.5 วินาทีแรก แล้วย้อนนับเฟรมที่เก็บไว้
-  if (!this.pol) {
-    this.devs.push([dev, t, this.dir]);
-    if (this.devs.length >= 45) {
-      var m = 0, s2 = 0, s3 = 0, i, d = this.devs;
-      for (i = 0; i < d.length; i++) m += d[i][0]; m /= d.length;
-      for (i = 0; i < d.length; i++) { var x = d[i][0] - m; s2 += x * x; s3 += x * x * x; }
-      var sk = s3 / d.length / Math.pow(s2 / d.length + 1e-9, 1.5);
-      this.pol = Math.abs(sk) < 0.15 ? 0 : (sk > 0 ? 1 : -1);
-      if (!this.pol) { if (this.devs.length > 120) this.devs.shift(); return 0; }
-      var before = this.count;
-      for (i = 0; i < d.length; i++) this.step(d[i][0], d[i][1], d[i][2]);
-      this.devs = [];
-      return this.count - before;
-    }
-    return 0;
-  }
-  return this.step(dev, t, this.dir);
-};
-LabelCounter.prototype.pulseRef = function () {
-  if (this.pulses.length < 4) return 0;
-  var a = this.pulses.slice().sort(function (p, q) { return p - q; });
-  return a[Math.floor(a.length * 0.8)];
-};
-LabelCounter.prototype.step = function (dev, t, dir) {
-  var x2 = dev * this.pol, fl = this.floor();
-  var per = this.period(), minGap = per ? per * 0.5 : 0.06;
-  if (this.state === 0) {
-    if (x2 > fl) { this.state = 1; this.peak = x2; }
-    return 0;
-  }
-  if (x2 > this.peak) this.peak = x2;
-  if (x2 < this.peak * 0.4 || x2 < fl * 0.5) {              // จบช่วงกระเด้ง 1 ครั้ง
-    this.state = 0;
-    var ref = this.pulseRef(), need = ref ? Math.max(fl, ref * 0.5) : fl * 1.15;   // ต้องสูงพอเทียบกับช่องว่างจริงที่เคยเห็น
-    if (this.peak >= need && t - this.lastT >= minGap) {
-      if (this.lastT > 0 && t - this.lastT < 5) { this.periods.push(t - this.lastT); if (this.periods.length > 15) this.periods.shift(); }
-      this.pulses.push(this.peak); if (this.pulses.length > 12) this.pulses.shift();
-      this.lastT = t; this.count += dir; return dir;
-    }
+  this.series.push(v - this.center);
+  if (this.amp < this.minAmp()) { this.armed = false; return 0; }
+  if (v < this.center - this.h) { this.armed = true; return 0; }
+  if (this.armed && v > this.center + this.h) {
+    this.armed = false;
+    var per = this.period(), minGap = per ? per * 0.5 : 0.06;
+    if (t - this.lastT < minGap) return 0;
+    if (this.lastT > 0 && t - this.lastT < 5) { this.periods.push(t - this.lastT); if (this.periods.length > 15) this.periods.shift(); }
+    this.lastT = t; this.count += this.dir; if (this.dir > 0) this.up++; else this.down++;
+    return this.dir;
   }
   return 0;
 };
