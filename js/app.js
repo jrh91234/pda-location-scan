@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-1031'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-1059'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5962,6 +5962,29 @@ function renderKdLoc() {
       });
     };
   }
+  // ปุ่ม "ช่องนี้ว่าง": ไม่มีของในช่อง → ถ่ายรูปเป็นหลักฐานแล้วปิดครั้งนี้ (ซ่อนเมื่อครั้งนี้มีรายการสแกนแล้ว)
+  var emp = $('kdEmptyBtn');
+  if (S.backTo === 'stock' && $('kdBackStock') && !isPubLoc(S.location)) {
+    if (!emp) {
+      emp = document.createElement('button'); emp.className = 'btn back-stock'; emp.id = 'kdEmptyBtn'; emp.type = 'button'; emp.textContent = '⬜ ช่องนี้ว่าง (ไม่มีของ)';
+      el.parentNode.insertBefore(emp, el);
+      emp.onclick = function () {
+        var l = S.location, pass = kdCurrentPass(l);
+        if (!S.user) { openUserModal(); return; }
+        if (kdSameCounter(l)) { beep(false); toast(kdSameMsg(l).replace(/<[^>]+>/g, ''), 4500); return; }
+        if (stockAllRawItems().some(function (it) { return it.loc === l && it.pass === pass && !isTestUser(it.by); })) { beep(false); toast('ครั้งนี้มีรายการสแกนไว้แล้ว — ลบรายการก่อน จึงจะระบุว่าช่องว่างได้', 3500); return; }
+        kdConfirmEmpty(l, pass, function () {
+          emp.disabled = true;
+          api('markBinCounted', l, true, S.user, pass > 1 ? 2 : 1).then(function (d) {
+            setKdCount(d); setBackTo(''); setDraft(null); S.view = 'stock'; render();
+            toast('บันทึก ' + virtName(l) + ' = ว่าง (' + kdPassText(pass) + ') แล้ว', 3000);
+          }, function (err) { emp.disabled = false; toast(err.message, 3000); });
+        });
+      };
+    }
+    var hasIt = stockAllRawItems().some(function (it) { return it.loc === S.location && it.pass === kdCurrentPass(S.location) && !isTestUser(it.by); });
+    emp.style.display = hasIt ? 'none' : '';
+  } else if (emp) emp.style.display = 'none';
   // มีคนสแกนครั้งนี้ไว้แล้วแต่ยังไม่กด "นับช่องนี้เสร็จ" → บอกชัดๆ ว่าครั้งนี้ยังไม่ปิด (ไม่ใช่รอบ 2) เพื่อไม่ให้ปนกัน
   var roNote = $('kdRoNote'), roLb = S.backTo === 'stock' ? kdSameCounter(S.location) : null;
   if (roLb && !roNote) { roNote = document.createElement('div'); roNote.id = 'kdRoNote'; roNote.className = 'msg err small'; el.parentNode.insertBefore(roNote, el); }
