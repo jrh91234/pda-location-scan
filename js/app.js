@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0351'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0356'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -986,7 +986,7 @@ function openLabelCounter(onUse, prevQty, host) {
   var lc = new LabelCounter({ sens: Number(store('pda_lc_sens2') || 0.7), perRow: Number(store('pda_lc_per') || 1), auto: store('pda_lc_auto') !== '0', shape: store('pda_lc_shape') !== '0' }), prevProf = null;
   var running = false, stream = null, alive = true, lastCount = 0, manual = 0;
   var lcHtml = ('<h3>🎞 นับลาเบลด้วยกล้อง</h3>' +
-    '<div class="cam-wrap" id="lcWrap"><video id="lcV" playsinline muted autoplay></video><div class="lc-band" id="lcBand"></div></div>' +
+    '<div class="cam-wrap" id="lcWrap"><video id="lcV" playsinline muted autoplay></video><div class="lc-band" id="lcBand"></div><canvas id="lcOv" class="lc-ov"></canvas></div>' +
     '<div class="lc-count"><b id="lcN">0</b> <span class="muted">แผ่น</span><div class="small" id="lcDirTxt">— รอการเคลื่อนที่</div><div class="small muted" id="lcUD"></div></div>' +
     '<canvas id="lcSig" width="320" height="50" class="lc-sig"></canvas>' +
     '<div class="actions wrap"><button class="btn primary" id="lcGo">▶ เริ่มนับ</button><button class="btn" id="lcMinus">−1</button><button class="btn" id="lcPlus">+1</button><button class="btn" id="lcReset">รีเซ็ต</button></div>' +
@@ -1006,6 +1006,7 @@ function openLabelCounter(onUse, prevQty, host) {
     var ud = $('lcUD'); if (ud) ud.textContent = 'เพิ่ม ▲ ' + lc.up + ' · ถอย ▼ ' + lc.down + (!lc.auto && lc.perRow > 1 ? ' · ' + lc.perRow + ' ดวง/แถว' : '') + (manual ? ' · แก้มือ ' + (manual > 0 ? '+' : '') + manual : '') + (lc.shape ? ' · ตัดทิ้ง ' + (lc.rej + (lc.subs ? lc.subs.reduce(function (n, x) { return n + x.rej; }, 0) : 0)) : '') + (lc.amp ? ' · ความต่างภาพ ' + Math.round(lc.amp) + (lc.amp < lc.minAmp() ? ' (ต่ำไป — เพิ่มความไว/ปรับแสง)' : '') : '');
     var cc = $('lcCols'); if (cc) cc.textContent = !lc.auto ? '' : lc.subs ? '✓ พบ ' + lc.subs.length + ' คอลัมน์ — นับแยกแต่ละคอลัมน์' : lc.groups ? '✓ พบ 1 คอลัมน์' : 'กำลังตรวจคอลัมน์… (หมุนม้วนต่อเนื่องสักครู่)';
     var pr = $('lcPerRow'); if (pr) pr.style.opacity = lc.auto ? 0.45 : 1;
+    overlay();
     var sg = $('lcSig'), g = sg && sg.getContext('2d'); if (!g) return;
     g.clearRect(0, 0, 320, 50);
     var a = lc.series, n = a.length, mx = Math.max(8, (lc.amp || 0) * 0.8), i;
@@ -1017,6 +1018,26 @@ function openLabelCounter(onUse, prevQty, host) {
     g.strokeStyle = '#2563eb'; g.beginPath();
     for (i = 0; i < n; i++) { var x = i * 320 / 240, y = 25 - Math.max(-mx, Math.min(mx, a[i])) / mx * 22; if (i) g.lineTo(x, y); else g.moveTo(x, y); }
     g.stroke();
+  }
+  // วาดทับภาพกล้อง: กรอบคอลัมน์ที่ตรวจพบ (เขียวเมื่อนับได้ · แดงเมื่อตัดทิ้งเพราะรูปร่างไม่ใช่ขอบลาเบล) + จำนวนต่อคอลัมน์
+  function overlay() {
+    var cvs = $('lcOv'); if (!cvs) return;
+    var w = cvs.clientWidth, h = cvs.clientHeight; if (!w || !h) return;
+    if (cvs.width !== w) cvs.width = w; if (cvs.height !== h) cvs.height = h;
+    var g = cvs.getContext('2d'); g.clearRect(0, 0, w, h);
+    if (!lc.auto || !lc.groups || !lc.cross) return;
+    var m = lc.cross.length, vw = video.videoWidth || 1, vh = video.videoHeight || 1;
+    var sc0 = Math.max(w / vw, h / vh), dw = vw * sc0, dh = vh * sc0, ox = (w - dw) / 2, oy = (h - dh) / 2;   // object-fit: cover
+    function px(f) { return ox + f * dw; } function py(f) { return oy + f * dh; }
+    g.font = 'bold 14px sans-serif'; g.textAlign = 'center'; g.lineWidth = 2;
+    lc.groups.forEach(function (gr, i) {
+      var sc = lc.subs ? lc.subs[i] : lc, ok = sc.n - sc.lastOk < 8, bad = sc.n - sc.lastRej < 8, a = gr[0] / m, b = gr[1] / m;
+      var rx = horiz ? px(0.46) : px(a), ry = horiz ? py(a) : py(0.46), rw = horiz ? dw * 0.08 : dw * (b - a), rh = horiz ? dh * (b - a) : dh * 0.08;
+      g.strokeStyle = bad ? '#ff3b30' : ok ? '#34c759' : 'rgba(255,255,255,.85)'; g.fillStyle = bad ? 'rgba(255,59,48,.35)' : ok ? 'rgba(52,199,89,.4)' : 'rgba(255,255,255,.1)';
+      g.fillRect(rx, ry, rw, rh); g.strokeRect(rx, ry, rw, rh);
+      g.fillStyle = '#fff'; g.shadowColor = '#000'; g.shadowBlur = 4;
+      g.fillText(String(sc.count), rx + rw / 2, horiz ? ry + rh / 2 + 5 : ry - 6); g.shadowBlur = 0;
+    });
   }
   function band() { var b = $('lcBand'); if (b) b.className = 'lc-band' + (horiz ? ' h' : ''); }
   band();
