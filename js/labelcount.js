@@ -6,6 +6,7 @@ function LabelCounter(opts) {
   opts = opts || {};
   this.perRow = Math.max(1, Math.round(opts.perRow || 1)); // ดวงต่อแถว (ม้วนที่เรียงหลายดวงขวางหน้ากว้าง): 1 รอบสัญญาณ = 1 แถว
   this.sub = !!opts._sub;
+  this.inv = !!opts.inv;                                   // true = ทิศแรกที่หมุนถือเป็น "ถอยหลัง" (ทิศไปข้างหน้า = ตรงข้าม)
   this.shape = opts.shape !== false;                       // ตรวจรูปร่าง: ขอบลาเบลต้องตรงพร้อมกันทั้งความกว้างคอลัมน์ (ตัวหนังสือ/บาร์โค้ดไม่นับ)
   this.rej = 0; this.dmax = 0; this.lastOk = -999; this.lastRej = -999;
   this.auto = opts.auto !== false && !opts._sub;          // อัตโนมัติ: แยกคอลัมน์ดวงเอง แล้วนับทีละคอลัมน์ (ดวงที่หลุดหายไปจึงไม่ถูกนับ)
@@ -36,7 +37,7 @@ LabelCounter.prototype.motion = function (dx) {
     var d = this.m > 0 ? 1 : -1;
     if (d === this.runDir) { this.runLen++; this.runDisp += Math.abs(this.m); } else { this.runDir = d; this.runLen = 1; this.runDisp = Math.abs(this.m); }
     this.moving = true;
-    if (!this.fwd && this.runLen >= 8 && this.runDisp >= 12) this.fwd = d;
+    if (!this.fwd && this.runLen >= 8 && this.runDisp >= 12) this.fwd = this.inv ? -d : d;
     if (this.fwd && this.runLen >= 5) this.dir = d === this.fwd ? 1 : -1;
   } else if (Math.abs(this.m) < 0.15) { this.moving = false; this.runLen = 0; }   // หยุดนิ่ง: คงทิศเดิมไว้
 };
