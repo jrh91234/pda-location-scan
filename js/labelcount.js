@@ -7,7 +7,7 @@ function LabelCounter(opts) {
   this.perRow = Math.max(1, Math.round(opts.perRow || 1)); // ดวงต่อแถว (ม้วนที่เรียงหลายดวงขวางหน้ากว้าง): 1 รอบสัญญาณ = 1 แถว
   this.sub = !!opts._sub;
   this.shape = opts.shape !== false;                       // ตรวจรูปร่าง: ขอบลาเบลต้องตรงพร้อมกันทั้งความกว้างคอลัมน์ (ตัวหนังสือ/บาร์โค้ดไม่นับ)
-  this.rej = 0; this.dmax = 0;
+  this.rej = 0; this.dmax = 0; this.lastOk = -999; this.lastRej = -999;
   this.auto = opts.auto !== false && !opts._sub;          // อัตโนมัติ: แยกคอลัมน์ดวงเอง แล้วนับทีละคอลัมน์ (ดวงที่หลุดหายไปจึงไม่ถูกนับ)
   this.sens = opts.sens || 0.7;       // ความไว (มาก = จับง่ายขึ้น) · ค่าเริ่มต้นค่อนข้างเข้มเพื่อกันนับเกิน
   this.reset();
@@ -127,11 +127,11 @@ LabelCounter.prototype.pushWhole = function (v, t, disp) {
   if (v < this.center - this.h) { if (!this.armed) this.dmax = 0; this.armed = true; if (disp > this.dmax) this.dmax = disp; return 0; }
   if (this.armed && v > this.center + this.h) {
     this.armed = false;
-    if (this.shape && disp !== undefined && this.dmax > 0.4 * this.amp) { this.rej++; return 0; }   // ผิวไม่เรียบทั้งความกว้าง = ตัวหนังสือ/บาร์โค้ด ไม่ใช่ขอบลาเบล
+    if (this.shape && disp !== undefined && this.dmax > 0.4 * this.amp) { this.rej++; this.lastRej = this.n; return 0; }   // ผิวไม่เรียบทั้งความกว้าง = ตัวหนังสือ/บาร์โค้ด ไม่ใช่ขอบลาเบล
     var per = this.period(), minGap = per ? per * 0.5 : 0.06;
     if (t - this.lastT < minGap) return 0;
     if (this.lastT > 0 && t - this.lastT < 5) { this.periods.push(t - this.lastT); if (this.periods.length > 15) this.periods.shift(); }
-    this.lastT = t;
+    this.lastT = t; this.lastOk = this.n;
     return this.dir * this.perRow;
   }
   return 0;
