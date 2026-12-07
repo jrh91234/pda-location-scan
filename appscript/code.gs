@@ -20,7 +20,7 @@ const MAX_BATCH = 50;
 
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
-  uploadPhoto: uploadPhoto, getPhoto: getPhoto, deletePhoto: deletePhoto,
+  uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
   getCountState: getCountState, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountLocation: updateCountLocation,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels,
@@ -693,6 +693,15 @@ function uploadPhoto(p) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/** คืนรหัสรูป (ที่ยังไม่ถูกลบ) ของแต่ละ scan_id — ใช้ดูรูปแนบของรายการนับสต๊อก */
+function getScanPhotos(scanIds) {
+  const want = {};
+  (Array.isArray(scanIds) ? scanIds : [scanIds]).slice(0, 200).forEach(function (x) { want[clean_(x, 120)] = 1; });
+  const all = photosByScan_(), out = {};
+  Object.keys(want).forEach(function (k) { if (all[k] && all[k].length) out[k] = all[k]; });
+  return { photos: out };
 }
 
 /** คืนรูปเป็น data URL สำหรับแสดงในหน้าเว็บ */
