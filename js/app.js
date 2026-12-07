@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0356'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0359'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -983,7 +983,7 @@ function openQtyModal(opts) {
 function openLabelCounter(onUse, prevQty, host) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('เบราว์เซอร์นี้เปิดกล้องไม่ได้ (ต้องเปิดผ่าน https)', 3500); return; }
   var horiz = store('pda_lc_dir') === 'h';                  // true = ลาเบลเคลื่อนที่แนวนอนในภาพ
-  var lc = new LabelCounter({ sens: Number(store('pda_lc_sens2') || 0.7), perRow: Number(store('pda_lc_per') || 1), auto: store('pda_lc_auto') !== '0', shape: store('pda_lc_shape') !== '0' }), prevProf = null;
+  var lc = new LabelCounter({ sens: Number(store('pda_lc_sens2') || 0.7), perRow: Number(store('pda_lc_per') || 1), auto: store('pda_lc_auto') !== '0', shape: store('pda_lc_shape') !== '0', inv: store('pda_lc_inv') !== '0' }), prevProf = null;
   var running = false, stream = null, alive = true, lastCount = 0, manual = 0;
   var lcHtml = ('<h3>🎞 นับลาเบลด้วยกล้อง</h3>' +
     '<div class="cam-wrap" id="lcWrap"><video id="lcV" playsinline muted autoplay></video><div class="lc-band" id="lcBand"></div><canvas id="lcOv" class="lc-ov"></canvas></div>' +
@@ -1100,7 +1100,7 @@ function openLabelCounter(onUse, prevQty, host) {
   $('lcPerP').onclick = function () { setPer(lc.perRow + 1); };
   $('lcSens').oninput = function () { lc.sens = Number(this.value); store('pda_lc_sens2', String(lc.sens)); };
   $('lcDir').onclick = function () { horiz = !horiz; store('pda_lc_dir', horiz ? 'h' : 'v'); this.textContent = horiz ? '↔ ลาเบลวิ่งแนวนอน' : '↕ ลาเบลวิ่งแนวตั้ง'; band(); lc.reset(); lc.fwd = 0; prevProf = null; manual = 0; paint(); };
-  $('lcFlip').onclick = function () { lc.flipDir(); toast(lc.fwd ? 'สลับทิศไปข้างหน้าแล้ว' : 'ยังไม่รู้ทิศ — หมุนม้วนก่อน', 1800); };
+  $('lcFlip').onclick = function () { lc.inv = !lc.inv; store('pda_lc_inv', lc.inv ? '1' : '0'); lc.flipDir(); toast(lc.fwd ? 'สลับทิศไปข้างหน้าแล้ว' : 'ยังไม่รู้ทิศ — หมุนม้วนก่อน', 1800); };
   if ($('lcCancel')) $('lcCancel').onclick = function () { stop(); closeModal(); onUse(null); };
   if ($('lcUse')) $('lcUse').onclick = function () { var n = total(); stop(); closeModal(); if (!n) { toast('ยังไม่มียอดที่นับ', 2000); onUse(null); return; } onUse(n); };
 }
