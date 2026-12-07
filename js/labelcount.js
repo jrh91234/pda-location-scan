@@ -41,6 +41,11 @@ LabelCounter.prototype.motion = function (dx) {
     if (this.fwd && this.runLen >= 5) this.dir = d === this.fwd ? 1 : -1;
   } else if (Math.abs(this.m) < 0.15) { this.moving = false; this.runLen = 0; }   // หยุดนิ่ง: คงทิศเดิมไว้
 };
+// เปลี่ยนช่องสัญญาณที่ใช้วัด (ความสว่าง/แดง/เขียว/น้ำเงิน): ล้างหน้าต่างที่เรียนรู้ไว้ แต่เก็บยอดนับเดิม
+LabelCounter.prototype.retarget = function () {
+  this.win = []; this.series = []; this.armed = false; this.periods = []; this.lastT = -1e9; this.amp = 0;
+  this.ring = []; this.sum = null; this.sum2 = null; this.cand = ''; this.candN = 0; this.groups = null; this.subs = null; this.frames = 0;
+};
 LabelCounter.prototype.flipDir = function () { if (this.fwd) { this.fwd = -this.fwd; this.dir = -this.dir; } };
 // ตั้งโปรไฟล์ความสว่างตามแนวขวาง (ข้ามหน้ากว้างของม้วน) ของเฟรมปัจจุบัน — เรียกก่อน push ทุกเฟรม (ใช้แยกคอลัมน์ดวง)
 LabelCounter.prototype.setCross = function (prof) { this.cross = prof; };
@@ -125,10 +130,10 @@ LabelCounter.prototype.pushWhole = function (v, t, disp) {
   if (this.series.length > 240) this.series.shift();
   this.series.push(v - this.center);
   if (this.amp < this.minAmp()) { this.armed = false; return 0; }
-  if (v < this.center - this.h) { if (!this.armed) this.dmax = 0; this.armed = true; if (disp > this.dmax) this.dmax = disp; return 0; }
+  if (v < this.center - this.h) { if (!this.armed) { this.dmax = 0; this.vmin = 1e9; } this.armed = true; if (v < this.vmin) { this.vmin = v; if (disp !== undefined) this.dmax = disp; } return 0; }
   if (this.armed && v > this.center + this.h) {
     this.armed = false;
-    if (this.shape && disp !== undefined && this.dmax > 0.4 * this.amp) { this.rej++; this.lastRej = this.n; return 0; }   // ผิวไม่เรียบทั้งความกว้าง = ตัวหนังสือ/บาร์โค้ด ไม่ใช่ขอบลาเบล
+    if (this.shape && disp !== undefined && this.dmax > 0.5 * this.amp) { this.rej++; this.lastRej = this.n; return 0; }   // ผิวไม่เรียบทั้งความกว้าง = ตัวหนังสือ/บาร์โค้ด ไม่ใช่ขอบลาเบล
     var per = this.period(), minGap = per ? per * 0.5 : 0.06;
     if (t - this.lastT < minGap) return 0;
     if (this.lastT > 0 && t - this.lastT < 5) { this.periods.push(t - this.lastT); if (this.periods.length > 15) this.periods.shift(); }
