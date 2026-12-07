@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0927'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-1014'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5315,7 +5315,7 @@ function kdAgeOf(loc, y) {
   });
   lots.forEach(function (l) { var t = kdLotDate(l); if (t && (!lotT || t < lotT)) lotT = t; });
   var appT = y.a && y.a.at0 ? kdTs(y.a.at0) : 0, t = 0, min = false;
-  if (before) { t = kdTs(KDA.start) || 0; min = true; }
+  if (before) { t = lotT || kdTs(KDA.start) || 0; min = !lotT; } // เข้าช่องก่อนเริ่มติดตาม → ใช้วันที่จริงของ Lot (ไม่ใช่วันเริ่มติดตามที่ทำให้ทุกช่องขึ้น ~20 วัน)
   else if (kdT) t = kdT;
   if (appT && (!t || appT < t)) t = appT;
   if (!t) return null;
