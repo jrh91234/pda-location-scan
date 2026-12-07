@@ -5721,7 +5721,7 @@ function kdAdopt(loc, pass) {
     var pin = $('adPin').value.trim(); if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); $('adPin').focus(); return; }
     var b = this; b.disabled = true;
     api('setCountAdopt', loc, cancel ? 0 : pass, S.user, pin).then(function (d) {
-      setKdCount(d); closeModal(); kdRefreshViews(); toast(cancel ? 'ยกเลิกการยึดยอดแล้ว' : 'ยึดยอดครั้งที่ ' + pass + ' แล้ว');
+      setKdCount(d); closeModal(); kdRefreshViews(); try { renderStockTags(); renderKdLoc(); } catch (e) { /* ไม่อยู่หน้านี้ */ } toast(cancel ? 'ยกเลิกการยึดยอดแล้ว' : 'ยึดยอดครั้งที่ ' + pass + ' แล้ว');
     }, function (err) { b.disabled = false; beep(false); toast(err.message, 3000); $('adPin').value = ''; });
   };
 }
