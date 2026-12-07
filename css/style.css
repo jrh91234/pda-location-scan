@@ -900,3 +900,4 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 
 /* ช่องที่มีหมายเหตุ/คอมเมนท์ของคนนับ: สามเหลี่ยมแดงมุมขวาบน (เหมือน note ใน Excel) */
 .cell.has-note::before { content: ''; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 9px 9px 0; border-color: transparent #e00 transparent transparent; z-index: 2; pointer-events: none; }
+.tv-mode .cell.has-note::before { border-width: 0 16px 16px 0; }
