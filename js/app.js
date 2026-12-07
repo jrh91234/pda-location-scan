@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0755'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0820'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4385,21 +4385,23 @@ function tagGridHtml(tags, open) {
   }
   var list = Object.keys(locs).sort(function (a, b) { var x = tagNo(a), y = tagNo(b); return x.length - y.length || (x < y ? -1 : x > y ? 1 : 0); });
   if (!list.length) return rg === null ? '<div class="small muted">กำลังโหลดทะเบียนป้าย…</div>' : '';
+  // สี/กฎเดียวกับผังช่องบนชั้นวาง: เขียว = ตรง (จบ) เท่านั้น · นับครั้งเดียวยังไม่มีใครยืนยัน = ครั้งที่ 1 (น้ำเงิน) ต้องมีคนอื่นนับซ้ำ
+  // นับซ้ำแล้วตรงกับครั้งก่อนหน้า = เขียว · ไม่ตรง = ส้ม/แดง/ม่วงตามจำนวนครั้ง · ตัวเลข = ครั้งที่นับ
   var done = 0, prog = 0, none = 0, bad = 0;
   var tiles = list.map(function (l) {
-    // ตัวเลขในช่อง = ครั้งที่นับ (ไม่ใช่จำนวนพาร์ท): นับเสร็จ ✔ ครั้งที่ปิดล่าสุด · กำลังนับ = ครั้งที่กำลังนับอยู่
     var t = tags[l], n = t ? t.n : 0, mk = marks[l], m2 = marks2[l], rd = mk ? 1 + (Array.isArray(m2) ? m2.length : 0) : 0, mp = 0;
     if (t) t.items.forEach(function (it) { if (it.pass > mp) mp = it.pass; });
-    var st = rd && rd >= mp ? 'done' : n ? 'prog' : 'none';
-    if (st === 'done' && rd >= 2) {   // นับซ้ำแล้ว: ครั้งที่ปิดล่าสุดต้องตรงกับครั้งใดครั้งหนึ่งก่อนหน้า ไม่งั้น = ไม่ตรง ต้องนับซ้ำอีก
-      var pp = PP[l] || {}, okm = false, pq;
+    var cls, txt, tip;
+    if (rd && rd >= mp) {                       // ปิดครั้งล่าสุดแล้ว
+      var okm = false, pp = PP[l] || {}, pq;
       for (pq = 1; pq < rd; pq++) if (sameP(pp[pq], pp[rd])) okm = true;
-      if (!okm) st = 'diff';
-    }
-    if (st === 'done') done++; else if (st === 'diff') bad++; else if (st === 'prog') prog++; else none++;
-    return '<button type="button" class="tag-t tag-' + st + '" data-tagno="' + esc(l) + '" title="' + esc(virtName(l)) + (st === 'diff' ? ' · ไม่ตรงกับครั้งก่อน — ต้องนับซ้ำ (ครั้งที่ ' + (rd + 1) + ')' : st === 'done' ? ' · นับเสร็จ ครั้งที่ ' + rd : n ? ' · กำลังนับ ครั้งที่ ' + Math.max(mp, rd + 1) : ' · ยังไม่นับ') + '"><b>' + esc(tagNo(l)) + '</b><span>' + (st === 'diff' ? '⚠ ครั้ง ' + rd : st === 'done' ? '✔ ครั้ง ' + rd : st === 'prog' ? 'ครั้ง ' + Math.max(mp, rd + 1) : '·') + '</span></button>';
+      if (okm) { cls = 'kd-rd-ok'; txt = '✔ ครั้ง ' + rd; tip = 'ตรง (จบ) · นับ ' + rd + ' ครั้ง'; done++; }
+      else { cls = 'kd-rd' + Math.min(rd, 4); txt = 'ครั้ง ' + rd; tip = (rd === 1 ? 'นับครั้งที่ 1 แล้ว — ต้องให้อีกคนนับซ้ำ' : 'ครั้งที่ ' + rd + ' ยังไม่ตรง — ต้องนับซ้ำอีก (ครั้งที่ ' + (rd + 1) + ')'); bad++; }
+    } else if (n) { cls = 'kd-prog'; txt = 'ครั้ง ' + Math.max(mp, rd + 1); tip = 'กำลังนับ ครั้งที่ ' + Math.max(mp, rd + 1); prog++; }
+    else { cls = 'kd-stk-todo'; txt = '·'; tip = 'ยังไม่นับ'; none++; }
+    return '<button type="button" class="tag-t ' + cls + '" data-tagno="' + esc(l) + '" title="' + esc(virtName(l) + ' · ' + tip) + '"><b>' + esc(tagNo(l)) + '</b><span>' + txt + '</span></button>';
   }).join('');
-  return '<div class="small tag-sum">ผังกอง/พาเลท · ✔ นับเสร็จ <b>' + done + '</b> · ⚠ ไม่ตรง <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · ⬜ ยังไม่นับ <b>' + none + '</b>' + (open ? ' <span class="muted">(ตัวเลขในช่อง = ครั้งที่นับ · ⚠ = นับซ้ำแล้วยอดไม่ตรงกัน ต้องนับอีกครั้ง · แตะเพื่อนับ/ดูต่อ)</span>' : '') + '</div>' + (open ? '<div class="tag-grid">' + tiles + '</div>' : '');
+  return '<div class="small tag-sum">ผังกอง/พาเลท · 🟢 ตรง(จบ) <b>' + done + '</b> · 🔁 ต้องนับซ้ำ <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · ⬜ ยังไม่นับ <b>' + none + '</b>' + (open ? ' <span class="muted">(สีเหมือนผังช่อง: เขียว = ตรงกัน · น้ำเงิน/ส้ม/แดง/ม่วง = นับครั้งที่ 1/2/3/4+ ยังไม่ตรง ต้องนับซ้ำ · ตัวเลข = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ)</span>' : '') + '</div>' + (open ? '<div class="tag-grid">' + tiles + '</div>' : '');
 }
 function renderStockTags() {
   var el = $('stkTagCard'); if (!el) return;
