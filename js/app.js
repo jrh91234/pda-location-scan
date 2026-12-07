@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261206-1411'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0125'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2562,6 +2562,7 @@ function renderMap() {
   if (!MAP.zone || zones.indexOf(MAP.zone) < 0) MAP.zone = (S.location && zones.indexOf(S.location.split('-')[0]) >= 0) ? S.location.split('-')[0] : zones[0];
   store('pda_map_zone', MAP.zone);
   var KDV = isKdView(), STV = S.view === 'stock';
+  if (!STV) document.body.classList.remove('tv-mode');
   $('main').innerHTML =
     '<section class="map-top">' +
       '<div id="mapSum" class="map-sum muted small">กำลังโหลด…</div>' +
@@ -2591,6 +2592,7 @@ function renderMap() {
       '<div id="rpPanel"></div>') +
     '</section>' +
     // คำอธิบายสีช่อง (legend) อยู่ใต้การ์ดความเคลื่อนไหวล่าสุด ติดกับผัง
+    (STV ? '<div id="tvPanel"></div>' : '') +
     (KDV ? '<div id="mapOut"></div>' : '<div id="mapRecent"></div>' +
       '<div id="mapLegend" class="map-legend small"><span><i class="lg empty"></i>ว่าง</span><span><i class="lg used"></i>มีของ</span>' +
         '<span><i class="lg today"></i>สแกน/แก้ ' + esc(mapRangeLabel()) + '</span><span><i class="lg cur"></i>Location ปัจจุบัน</span>' +
@@ -2624,7 +2626,7 @@ function renderMap() {
     toast(MAP.live ? 'เปิดอัปเดตอัตโนมัติ (ทุก 30 วินาที)' : 'ปิดอัปเดตอัตโนมัติ');
   };
   if ($('mapTrail')) $('mapTrail').onclick = function () { MAP.trail = !MAP.trail; store('pda_map_trail', MAP.trail ? '1' : '0'); renderMap(); };
-  if (STV) { stkHelpInit(); renderKdSnap(); renderKdRound(); bindKdFind(); $('stkPick').onclick = function () { openLocationPicker({ title: 'เลือกช่องที่จะนับ', current: S.location, onPick: startCountCell }); }; kdCheck(); loadCount(); loadCountScans(); } else if (KDV) { bindKdTop(); kdCheck(); loadCount(); }
+  if (STV) { stkTvInit(); stkHelpInit(); renderKdSnap(); renderKdRound(); bindKdFind(); $('stkPick').onclick = function () { openLocationPicker({ title: 'เลือกช่องที่จะนับ', current: S.location, onPick: startCountCell }); }; kdCheck(); loadCount(); loadCountScans(); } else if (KDV) { bindKdTop(); kdCheck(); loadCount(); }
   bindMapSearch();
   if ($('mapScanCam')) $('mapScanCam').onclick = function () { openCameraScanner(mapScanCheck); };
   bindMapScanOut();
@@ -4452,6 +4454,63 @@ function kdTopHtml() {
 }
 // หน้า "นับสต๊อก" (แยกจากแท็บ Kingdee): รอบนับ + ความคืบหน้า + รายการต้องตรวจ / ต้องนับซ้ำ + ผังสีตามผลนับ
 // คำอธิบายวิธีใช้ในหน้านับสต๊อก ซ่อนได้ (จำค่าไว้) — ตารางสีช่องแสดงเสมอ
+// ===== โหมด TV (หน้านับสต๊อก): จอใหญ่ดูความคืบหน้า — ตัวเลขรวม + แยกตามจำนวนครั้งที่นับ (นับ 1, 2, 3, 4+) + อันดับคนนับ =====
+function stkTvOn() { return S.view === 'stock' && store('pda_stk_tv') === '1'; }
+function stkTvApply() {
+  var on = stkTvOn(); document.body.classList.toggle('tv-mode', on);
+  var f = Number(store('pda_tv_zoom') || 100); document.body.style.setProperty('--tv-zoom', (f / 100).toString());
+  if (on && document.documentElement.requestFullscreen && !document.fullscreenElement) { try { document.documentElement.requestFullscreen().catch(function () {}); } catch (e) { /* ไม่รองรับ */ } }
+  if (!on && document.fullscreenElement && document.exitFullscreen) { try { document.exitFullscreen(); } catch (e2) { /* ignore */ } }
+}
+function stkTvInit() {
+  var b = $('stkTvBtn'); if (b) b.onclick = function () { store('pda_stk_tv', '1'); stkTvApply(); kdRefreshViews(); };
+  document.body.classList.toggle('tv-mode', stkTvOn());
+  document.body.style.setProperty('--tv-zoom', (Number(store('pda_tv_zoom') || 100) / 100).toString());
+}
+function tvBreakdown(x) {
+  // จำนวนช่องแยกตาม "นับไปแล้วกี่ครั้ง": k = 1..3, 4 = 4+ · แต่ละกลุ่มแยก ตรง(จบ) / ยังไม่ตรง
+  var g = { 1: [0, 0], 2: [0, 0], 3: [0, 0], 4: [0, 0] }, none = 0, prog = 0, total = 0, ok = 0;
+  Object.keys(x.bins).forEach(function (c) {
+    var b = x.bins[c]; if (!b.sc) return; total++;
+    var rd = b.marked ? 1 + (b.marked2 ? b.marked2.length : 0) : 0;
+    if (!rd) { if (b.na) prog++; else none++; return; }
+    var k = Math.min(rd, 4), isOk = b.st === 'match'; g[k][isOk ? 0 : 1]++; if (isOk) ok++;
+  });
+  return { g: g, none: none, prog: prog, total: total, ok: ok };
+}
+function renderTvPanel(x, nOk) {
+  var el = $('tvPanel'); if (!el) return;
+  if (!stkTvOn()) { el.innerHTML = ''; return; }
+  var t = tvBreakdown(x), s = x.sum, done = 0; for (var k = 1; k <= 4; k++) done += t.g[k][0] + t.g[k][1];
+  var pct = t.total ? Math.round(done * 100 / t.total) : 0, okPct = t.total ? t.ok * 100 / t.total : 0;
+  var d = new Date(), z = function (n) { return ('0' + n).slice(-2); };
+  var rows = [1, 2, 3, 4].map(function (k) {
+    var a = t.g[k][0], b = t.g[k][1];
+    return '<div class="tv-rd"><span class="tv-rd-chip kd-rd' + k + '">' + (k === 4 ? 'นับ 4+ ครั้ง' : 'นับ ' + k + ' ครั้ง') + '</span>' +
+      '<b class="tv-rd-n">' + (a + b) + '</b><span class="tv-rd-sub">🟢 ตรง ' + a + ' · ไม่ตรง ' + b + '</span></div>';
+  }).join('');
+  var ranks = stkWhoData().map(function (o) {
+    var n = 0; o.locs.forEach(function (l) { n += Object.keys(o.cells[l]).length; });
+    return { name: o.name, n: n, last: o.last };
+  }).sort(function (a, b) { return b.n - a.n; }).slice(0, 10);
+  el.innerHTML = '<div class="tv-wrap"><div class="tv-main">' +
+    '<div class="tv-head"><div class="tv-title">📦 นับสต๊อก <span class="muted">' + z(d.getDate()) + '/' + z(d.getMonth() + 1) + '</span></div>' +
+      '<div class="tv-big"><b>' + done.toLocaleString() + '</b><span>/' + t.total.toLocaleString() + ' ช่อง</span><em>' + pct + '%</em></div>' +
+      '<div class="tv-clock">' + z(d.getHours()) + ':' + z(d.getMinutes()) + '</div></div>' +
+    '<div class="stk-bar tv-bar"><i class="done" style="width:' + okPct + '%"></i><i class="prog" style="width:' + (pct - okPct) + '%"></i></div>' +
+    '<div class="tv-sum"><span>✔ ตรงแล้ว <b>' + t.ok + '</b></span><span>⚠ ไม่ตรง <b>' + (done - t.ok) + '</b></span><span>… กำลังนับ <b>' + t.prog + '</b></span><span>☐ ยังไม่นับ <b>' + t.none + '</b></span></div>' +
+    '<div class="tv-rds">' + rows + '</div></div>' +
+    '<div class="tv-side">' +
+    '<h3>👥 ใครนับไปกี่ครั้ง</h3>' + (ranks.length ? '<ol class="tv-rank">' + ranks.map(function (r) {
+      return '<li><span>' + esc(r.name) + '</span><b>' + r.n + '</b><small>' + (r.last ? esc(String(r.last).slice(11, 16)) : '') + '</small></li>';
+    }).join('') + '</ol>' : '<div class="muted small">ยังไม่มีใครนับ</div>') +
+    '<div class="tv-tools"><button type="button" class="btn small" id="tvZm">A−</button><button type="button" class="btn small" id="tvZp">A+</button>' +
+    '<button type="button" class="btn small" id="tvExit">✕ ออก</button></div>' +
+    '<div class="muted small">อัปเดตเองทุก 5 วินาที</div></div></div>';
+  function zoom(dv) { var f = Math.max(60, Math.min(200, Number(store('pda_tv_zoom') || 100) + dv)); store('pda_tv_zoom', String(f)); document.body.style.setProperty('--tv-zoom', (f / 100).toString()); }
+  $('tvZm').onclick = function () { zoom(-10); }; $('tvZp').onclick = function () { zoom(10); };
+  $('tvExit').onclick = function () { store('pda_stk_tv', '0'); stkTvApply(); kdRefreshViews(); };
+}
 function stkHelpInit() {
   var b = $('stkHelpBtn'); if (!b) return;
   function paint() { var on = store('pda_stk_help') === '1'; document.body.classList.toggle('stk-help-on', on); b.textContent = on ? 'ℹ️ ซ่อนคำอธิบาย' : 'ℹ️ แสดงคำอธิบาย'; }
@@ -4461,7 +4520,7 @@ function stkHelpInit() {
 function stockTopHtml() {
   return '<div id="kdSnap" class="small muted kd-snap"></div><div id="kdStale"></div>' +
     '<div id="kdRound" class="kd-round"></div>' +
-    '<button type="button" class="btn small stk-helpbtn" id="stkHelpBtn"></button>' +
+    '<button type="button" class="btn small stk-helpbtn" id="stkHelpBtn"></button> <button type="button" class="btn small" id="stkTvBtn">📺 โหมด TV</button>' +
     '<div class="small muted stock-how stk-help">ขั้นตอน: <b>1</b> แตะช่อง (หรือสแกน QR ช่อง / สแกน-พิมพ์ชื่อพาร์ทในช่องค้นหา) แล้วสแกนของได้เลย (บันทึกลงชีท <code>CountScans</code> แยกต่างหาก ไม่กระทบยอดเก่า) → <b>2</b> กด "✔ สแกนครบ นับช่องนี้เสร็จ" → <b>3</b> ช่องที่ไม่ตรงไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' +
     '<button type="button" class="btn primary stk-pick" id="stkPick">📍 เลือก Location ที่จะนับ' + (S.location ? ' <span class="muted small">(ล่าสุด ' + esc(S.location) + ')</span>' : '') + '</button>' +
     '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="kdfQ" class="field" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="สแกน / พิมพ์ รหัส · Lot · ชื่อพาร์ท · Spec · ช่อง" value="' + esc(KDF.q) + '">' +
@@ -4719,7 +4778,7 @@ function openKdRound() {
   };
 }
 // หน้านับสต๊อก: ใครนับช่องไหนไปแล้วบ้าง (จากรายการที่สแกน แยกตามครั้งที่นับ) → แตะช่องเพื่อไปช่องนั้น
-function stkWhoHtml() {
+function stkWhoData() {
   var P = {};
   stockAllRawItems().forEach(function (it) {
     if (isTestUser(it.by) || !it.loc) return;
@@ -4730,6 +4789,10 @@ function stkWhoHtml() {
   });
   var list = Object.keys(P).map(function (k) { var o = P[k]; o.locs = Object.keys(o.cells).sort(); return o; })
     .sort(function (a, b) { return b.locs.length - a.locs.length || a.name.localeCompare(b.name); });
+  return list;
+}
+function stkWhoHtml() {
+  var list = stkWhoData();
   if (!list.length) return '<div class="muted small">ยังไม่มีใครนับในรอบนี้</div>';
   var me = String(S.user || '').trim().toLowerCase();
   return '<div class="stk-who"><div class="small muted">นับแล้ว <b>' + list.length + '</b> คน</div>' +
@@ -4885,6 +4948,7 @@ function renderKdSummary(x) {
     (s.recount || s.fixed ? '<br>นับซ้ำ: 🔁 ยังต้องนับซ้ำ <b>' + s.recount + '</b> ช่อง · 🟢 นับซ้ำจนตรงแล้ว <b>' + s.fixed + '</b> ช่อง' : '') +
     (MAP.err ? ' <span class="err-text">(อัปเดตผังไม่ได้: ' + esc(MAP.err) + ')</span>' : '') +
     (!KD.rows.length && !KD.loading ? ' <span class="err-text">· ยังไม่มียอด Kingdee</span>' : '');
+  renderTvPanel(x, nOk);
   renderKdList(x);
 }
 function kdCellHtml(code, x) {

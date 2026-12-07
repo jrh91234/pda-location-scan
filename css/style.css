@@ -833,3 +833,29 @@ body.stk-help-on .stk-help{display:block}
 .lang-pick{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 12px}
 .lang-pick .chip{min-width:64px;background:#eef2f8;color:#1f3b63;border:1px solid #c9d4e5}
 .lang-pick .chip.on{background:#1f5fbf;color:#fff;border-color:#1f5fbf}
+
+/* ===== โหมด TV (หน้านับสต๊อก) ===== */
+#tvPanel:empty { display: none; }
+body.tv-mode { --tv-zoom: 1; background: #fff; }
+body.tv-mode header.top, body.tv-mode .tabs, body.tv-mode .map-top, body.tv-mode #kdList, body.tv-mode #mapRecent, body.tv-mode #mapLegend, body.tv-mode #mapOut > p { display: none !important; }
+body.tv-mode main { max-width: none; padding: 10px 16px; zoom: var(--tv-zoom); }
+body.tv-mode .tv-wrap { display: grid; grid-template-columns: 1fr 300px; gap: 14px; margin-bottom: 8px; }
+.tv-head { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.tv-title { font-size: 26px; font-weight: 800; }
+.tv-big b { font-size: 56px; line-height: 1; } .tv-big span { font-size: 26px; color: var(--muted); } .tv-big em { font-style: normal; font-size: 32px; font-weight: 800; color: #22a35a; margin-left: 12px; }
+.tv-clock { margin-left: auto; font-size: 40px; font-weight: 800; }
+.tv-bar { height: 22px !important; margin: 8px 0; }
+.tv-sum { display: flex; gap: 22px; flex-wrap: wrap; font-size: 22px; margin-bottom: 8px; }
+.tv-rds { display: flex; gap: 10px; flex-wrap: wrap; }
+.tv-rd { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 2px solid var(--line); border-radius: 12px; background: var(--card); }
+.tv-rd-chip { color: #fff; font-weight: 700; font-size: 18px; padding: 3px 12px; border-radius: 999px; }
+.tv-rd-chip.kd-rd4 { background: #8a4fd6; }
+.tv-rd-n { font-size: 34px; line-height: 1; } .tv-rd-sub { font-size: 14px; color: var(--muted); }
+.tv-side h3 { margin: 0 0 6px; font-size: 18px; }
+.tv-rank { margin: 0 0 8px; padding: 0; list-style: none; counter-reset: r; }
+.tv-rank li { counter-increment: r; display: flex; align-items: baseline; gap: 8px; font-size: 18px; border-bottom: 1px solid var(--line); padding: 2px 0; }
+.tv-rank li::before { content: counter(r) '.'; color: var(--muted); width: 24px; }
+.tv-rank li span { flex: 1; } .tv-rank li small { color: var(--muted); }
+.tv-tools { display: flex; gap: 6px; margin: 6px 0; }
+body.tv-mode .rack-head { font-size: 14px; }
+body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
