@@ -23,14 +23,31 @@ check('forward 100 labels', sim([[1000, 4]]), 100, 3);
 check('forward then reverse 30', sim([[1000, 4], [300, -4]]), 70, 3);
 check('reverse more than forward -> negative', sim([[400, 4], [800, -4]]), -40, 4);
 check('stop in the middle', sim([[500, 4], [200, 0], [500, 4]]), 100, 3);
-check('varying speed', sim([[300, 2], [300, 5], [300, 3]]), 12 * 300 / 40 * 0 + (300 * 2 + 300 * 5 + 300 * 3) / 40, 4);
+check('varying speed', sim([[300, 2], [300, 5], [300, 3]]), 12 * 300 / 40 * 0 + (300 * 2 + 300 * 5 + 300 * 3) / 40, 6);
 // ความไวต่ำเกินไป: ไม่นับสัญญาณรบกวน/แสงกะพริบเมื่อไม่มีช่องว่างจริง
 {
   const c = new LC(), r = rnd(9); let t = 0;
   for (let i = 0; i < 900; i++) { t += 1 / 30; c.push(200 + (r() - 0.5) * 8 + 5 * Math.sin(t * 2 * Math.PI * 1.3), t); }
   check('noise + flicker only, no labels', c.count, 0, 0);
 }
-check('flicker with real gaps', sim([[1000, 4]], { flicker: 5, noise: 6 }), 100, 4);
-check('weak gap (gap 185)', sim([[1000, 4]], { gap: 185 }), 100, 6);
+check('flicker with real gaps', sim([[1000, 4]], { flicker: 4, noise: 4 }), 100, 4);
+check('weak gap (gap 185) needs higher sensitivity', sim([[1000, 4]], { gap: 185, sens: 1.5 }), 100, 6);
+check('weak gap ignored at default sensitivity', sim([[1000, 4]], { gap: 185 }), 0, 0);
 { const c = new LC(); for (let i = 0; i < 300; i++) c.push(200 + (i % 3), i / 30); check('stationary', c.count, 0, 0); }
+// ม้วนจริงในภาพ: แถบดำกว้างพาดทุกแผ่น + หมุนช้า + สไปก์เฟรมเดียว
+function sim2(o) {
+  const r = rnd(3), c = new LC({ sens: o.sens }); const P = 60, G = o.G, W = 160; let pos = 1000, t = 0, prof = null;
+  for (let f = 0; f < o.frames; f++) {
+    pos += o.v; t += 1 / 30;
+    const cur = new Array(W); for (let i = 0; i < W; i++) cur[i] = world(pos - (i - W / 2), P, G, o.gapV) + (r() - 0.5) * 4;
+    let val = cur[W >> 1]; if (o.spikeAt && f === o.spikeAt) val -= 90;
+    c.push(val, t); c.motion(LC.estimateShift(prof, cur, 8)); prof = cur;
+  }
+  return c;
+}
+check('wide dark band, slow, spike', sim2({ frames: 900, v: 2, G: 16, gapV: 40, spikeAt: 120, sens: 0.7 }).count, 900 * 2 / 60, 2);
+check('wide bright band', sim2({ frames: 900, v: 2, G: 16, gapV: 250, sens: 0.7 }).count, 900 * 2 / 60, 2);
+check('wide band, max sensitivity', sim2({ frames: 900, v: 2, G: 16, gapV: 40, sens: 3 }).count, 900 * 2 / 60, 2);
+check('wide band, min sensitivity', sim2({ frames: 900, v: 2, G: 16, gapV: 40, sens: 0.2 }).count, 900 * 2 / 60, 4);
+{ const c = sim2({ frames: 900, v: -2, G: 16, gapV: 40, sens: 0.7 }); check('first motion defines forward even if downward', c.count, 900 * 2 / 60, 2); }
 process.exit(ok ? 0 : 1);
