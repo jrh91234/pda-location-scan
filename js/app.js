@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0728'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0751'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4364,7 +4364,7 @@ function tagCompute() {
 }
 // ผังกอง/พาเลท: ช่องสี่เหลี่ยมต่อป้ายเลขที่ออกไว้ในรอบนี้ (+ ป้ายที่นับแล้วแต่ไม่อยู่ในทะเบียน) · สี = ยังไม่นับ / กำลังนับ / นับเสร็จ
 function tagGridHtml(tags) {
-  var rk = tagRoundKey(), rg = KD.tagRanges && KD.tagRanges.rk === rk ? KD.tagRanges.ranges : null, marks = (KD.count && KD.count.marks) || {}, locs = {}, i;
+  var rk = tagRoundKey(), rg = KD.tagRanges && KD.tagRanges.rk === rk ? KD.tagRanges.ranges : null, marks = (KD.count && KD.count.marks) || {}, marks2 = (KD.count && KD.count.marks2) || {}, locs = {}, i;
   if (!rk) return '';
   (rg || []).forEach(function (r) {
     for (i = r.from; i <= r.to && i - r.from < 2000; i++) { var no = String(i); while (no.length < (r.digits || 4)) no = '0' + no; locs['TAG-' + rk + '-' + no] = 1; }
@@ -4374,11 +4374,14 @@ function tagGridHtml(tags) {
   if (!list.length) return rg === null ? '<div class="small muted">กำลังโหลดทะเบียนป้าย…</div>' : '';
   var done = 0, prog = 0, none = 0;
   var tiles = list.map(function (l) {
-    var t = tags[l], n = t ? t.n : 0, mk = marks[l], st = mk ? 'done' : n ? 'prog' : 'none';
+    // ตัวเลขในช่อง = ครั้งที่นับ (ไม่ใช่จำนวนพาร์ท): นับเสร็จ ✔ ครั้งที่ปิดล่าสุด · กำลังนับ = ครั้งที่กำลังนับอยู่
+    var t = tags[l], n = t ? t.n : 0, mk = marks[l], m2 = marks2[l], rd = mk ? 1 + (Array.isArray(m2) ? m2.length : 0) : 0, mp = 0;
+    if (t) t.items.forEach(function (it) { if (it.pass > mp) mp = it.pass; });
+    var st = rd && rd >= mp ? 'done' : n ? 'prog' : 'none';
     if (st === 'done') done++; else if (st === 'prog') prog++; else none++;
-    return '<button type="button" class="tag-t tag-' + st + '" data-tagno="' + esc(l) + '" title="' + esc(virtName(l)) + (n ? ' · ' + n + ' รายการ' : ' · ยังไม่นับ') + '"><b>' + esc(tagNo(l)) + '</b><span>' + (st === 'done' ? '✔' + n : n ? n : '·') + '</span></button>';
+    return '<button type="button" class="tag-t tag-' + st + '" data-tagno="' + esc(l) + '" title="' + esc(virtName(l)) + (st === 'done' ? ' · นับเสร็จ ครั้งที่ ' + rd : n ? ' · กำลังนับ ครั้งที่ ' + Math.max(mp, rd + 1) : ' · ยังไม่นับ') + '"><b>' + esc(tagNo(l)) + '</b><span>' + (st === 'done' ? '✔ ครั้ง ' + rd : st === 'prog' ? 'ครั้ง ' + Math.max(mp, rd + 1) : '·') + '</span></button>';
   }).join('');
-  return '<div class="small tag-sum">ผังกอง/พาเลท · ✔ นับเสร็จ <b>' + done + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · ⬜ ยังไม่นับ <b>' + none + '</b> <span class="muted">(ตัวเลขในช่อง = จำนวนรายการที่สแกน · แตะเพื่อนับ/ดูต่อ)</span></div><div class="tag-grid">' + tiles + '</div>';
+  return '<div class="small tag-sum">ผังกอง/พาเลท · ✔ นับเสร็จ <b>' + done + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · ⬜ ยังไม่นับ <b>' + none + '</b> <span class="muted">(ตัวเลขในช่อง = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ)</span></div><div class="tag-grid">' + tiles + '</div>';
 }
 function renderStockTags() {
   var el = $('stkTagCard'); if (!el) return;
