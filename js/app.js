@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0820'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0858'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4210,7 +4210,7 @@ function kdIco(b) { return b.stage === 'recount' ? KD_STAGE.recount[0] : KD_ST[b
 function kdLabel(b) { return b.stage === 'recount' ? 'ต้องนับซ้ำ' + (b.rc ? ' (ครั้งที่ ' + (b.rc + 1) + ')' : '') : b.stage ? KD_STAGE[b.stage][1] : KD_ST[b.st][1]; }
 function kdLastBy(b) { return b.marked2 ? b.marked2[b.marked2.length - 1] : b.marked; } // คนนับล่าสุด [at, by]
 function setKdCount(d) {
-  KD.count = { round: d.round, marks: d.marks || {}, marks2: d.marks2 || {}, base: d.base === 'first' ? 'first' : 'kingdee' }; storeJson('pda_kd_count', KD.count); kdCompute.key = null;
+  KD.count = { round: d.round, marks: d.marks || {}, marks2: d.marks2 || {}, adopt: d.adopt || {}, base: d.base === 'first' ? 'first' : 'kingdee' }; storeJson('pda_kd_count', KD.count); kdCompute.key = null;
 }
 
 function loadKd(force) {
@@ -4326,7 +4326,8 @@ function stockAllItems() {
   var all = stockAllRawItems(), maxPass = {};
   all.forEach(function (it) { if (!maxPass[it.loc] || it.pass > maxPass[it.loc]) maxPass[it.loc] = it.pass; });
   // ต่อช่อง: ใช้ยอดของการนับครั้งล่าสุดที่มีการสแกนในช่องนั้น (รอบแรก = 1, นับซ้ำ = 2, 3, ...)
-  return all.filter(function (it) { return it.pass === (maxPass[it.loc] || 1); });
+  var ad = (KD.count && KD.count.adopt) || {};
+  return all.filter(function (it) { var a = ad[it.loc]; return it.pass === (a && a[0] ? a[0] : (maxPass[it.loc] || 1)); }); // แอดมินยึดครั้งไหน ใช้ครั้งนั้น
 }
 // ===== Public area: ป้ายเลขงาน (PUB-<เลขงาน>) สแกน/พิมพ์ → ใช้เป็นช่องเสมือน นับรายการแล้วจับคู่กับยอด Public ของ Kingdee =====
 function isPubLoc(c) { return /^PUB-/.test(String(c || '').toUpperCase()); }
@@ -4391,8 +4392,9 @@ function tagGridHtml(tags, open) {
   var tiles = list.map(function (l) {
     var t = tags[l], n = t ? t.n : 0, mk = marks[l], m2 = marks2[l], rd = mk ? 1 + (Array.isArray(m2) ? m2.length : 0) : 0, mp = 0;
     if (t) t.items.forEach(function (it) { if (it.pass > mp) mp = it.pass; });
-    var cls, txt, tip;
-    if (rd && rd >= mp) {                       // ปิดครั้งล่าสุดแล้ว
+    var cls, txt, tip, ad = (KD.count && KD.count.adopt || {})[l];
+    if (ad && ad[0]) { cls = 'kd-rd-ok'; txt = '📌 ครั้ง ' + ad[0]; tip = 'แอดมินยึดยอดครั้งที่ ' + ad[0] + ' (โดย ' + (ad[2] || '-') + ')'; done++; }
+    else if (rd && rd >= mp) {                       // ปิดครั้งล่าสุดแล้ว
       var okm = false, pp = PP[l] || {}, pq;
       for (pq = 1; pq < rd; pq++) if (sameP(pp[pq], pp[rd])) okm = true;
       if (okm) { cls = 'kd-rd-ok'; txt = '✔ ครั้ง ' + rd; tip = 'ตรง (จบ) · นับ ' + rd + ' ครั้ง'; done++; }
@@ -4581,7 +4583,7 @@ function kdCompute() {
   var stockMode = S.view === 'stock' || isStockScan();
   var items = (stockMode ? stockAllItems() : mapAllItems()).filter(function (it) { return !isTestUser(it.by); });
   var cnt = S.view === 'kd' ? {} : KD.count || {}, round = cnt.round, marks = cnt.marks || {}, marks2 = cnt.marks2 || {}; // แท็บ Kingdee = เทียบยอดล้วน ไม่สนรอบนับ
-  var key = [stockMode ? 'S' : 'K', KD.rows.length, KD.snapshotAt, KD.mode, stockMode ? KD.countItemsSig : MAP.itemsSig, items.length, JSON.stringify([round, marks, marks2, kdBase()]), stockMode ? KD.countItemsLoadedAt : MAP.loadedAt].join('|');
+  var key = [stockMode ? 'S' : 'K', KD.rows.length, KD.snapshotAt, KD.mode, stockMode ? KD.countItemsSig : MAP.itemsSig, items.length, JSON.stringify([round, marks, marks2, kdBase(), cnt.adopt || {}]), stockMode ? KD.countItemsLoadedAt : MAP.loadedAt].join('|');
   if (kdCompute.key === key && kdCompute.v) return kdCompute.v;
   var lot = KD.mode === 'lot', K = {}, A = {};
   function kk(part, l) { return lot ? part + '|' + l : part; }
@@ -4637,11 +4639,13 @@ function kdCompute() {
         nd = nd2; st = nd ? 'diff' : 'match';
       }
     }
+    var adopted = (cnt.adopt || {})[loc] || null;
+    if (adopted && adopted[0] && (marked || na)) { st = 'match'; nd = 0; } // แอดมินตัดสินยึดยอดครั้งที่ N แล้ว → จบ
     var bad = st === 'diff' || st === 'missing' || st === 'extra';
     // ขั้นนับซ้ำ: ไม่ตรง + กดนับรอบแรกแล้ว → ต้องนับซ้ำ (ไม่ตรงอีกก็นับซ้ำต่อจนกว่าจะตรง) · ตรงหลังนับซ้ำ = เสร็จ
-    var stage = bad ? (marked ? 'recount' : null) : (st === 'match' && marked2 ? 'fixed' : null);
+    var stage = bad ? (marked ? 'recount' : null) : (st === 'match' && (marked2 || (adopted && adopted[0])) ? 'fixed' : null);
     var sc = stockMode ? LOCATION_SET[loc] || nk > 0 : nk > 0; // อยู่ในขอบเขตที่ต้องนับ (ตัวหารความคืบหน้า)
-    out[loc] = { loc: loc, st: st, keys: keys, nk: nk, na: na, nd: nd, marked: marked, marked2: marked2, rc: marked2 ? marked2.length : 0, stage: stage, counted: counted, last: last, sc: !!sc };
+    out[loc] = { loc: loc, st: st, keys: keys, nk: nk, na: na, nd: nd, marked: marked, marked2: marked2, adopted: adopted, rc: marked2 ? marked2.length : 0, stage: stage, counted: counted, last: last, sc: !!sc };
     sum[st]++; if (stage) sum[stage]++; else if (bad) sum.check++;
     if (nk) sum.kHave++;
     if (sc) { sum.kBins++; if (st !== 'todo') sum.counted++; }
@@ -5699,9 +5703,28 @@ function kdBoxFormula(c) {
 document.addEventListener('click', function (e) {
   var t = e.target && e.target.closest && e.target.closest('[data-reopen]');
   if (t) { e.preventDefault(); kdReopenLast(t.getAttribute('data-reopen')); }
+  var ta = e.target && e.target.closest && e.target.closest('[data-adopt]');
+  if (ta) { e.preventDefault(); var ap = ta.getAttribute('data-adopt').split('|'); kdAdopt(ap[0], Number(ap[1])); }
   var tp = e.target && e.target.closest && e.target.closest('[data-cphotos]');
   if (tp) { e.preventDefault(); openCountPhotos(tp.getAttribute('data-cphotos').split(',')); }
 });
+// แอดมินเลือกว่าจะยึดยอดครั้งที่ไหนเป็นยอดจริงของช่อง/กอง (เมื่อแต่ละครั้งไม่ตรงกัน) · ใส่รหัสแอดมิน · ยึดซ้ำครั้งเดิม = ยกเลิก
+function kdAdopt(loc, pass) {
+  if (!S.user) { openUserModal(); return; }
+  var cur = (((KD.count || {}).adopt || {})[loc] || [])[0] || 0, cancel = cur === pass;
+  openModal('<h3>📌 ' + (cancel ? 'ยกเลิกการยึดยอด' : 'ยึดยอดครั้งที่ ' + pass) + '</h3>' +
+    '<p>' + esc(virtName(loc)) + '<br>' + (cancel ? 'กลับไปใช้การตัดสินแบบปกติ (เทียบกันเอง/Kingdee)' : 'ใช้ยอด<b>ครั้งที่ ' + pass + '</b> เป็นยอดจริงของที่นี่ แล้วถือว่าจบ (ไม่ต้องนับซ้ำ)') + '</p>' +
+    '<label>🔒 รหัสแอดมิน</label><input id="adPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
+    '<div class="actions"><button class="btn primary" id="adOk">' + (cancel ? 'ยกเลิกการยึด' : 'ยึดยอดนี้') + '</button><button class="btn" id="mCancel">ปิด</button></div>');
+  $('mCancel').onclick = closeModal;
+  $('adOk').onclick = function () {
+    var pin = $('adPin').value.trim(); if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); $('adPin').focus(); return; }
+    var b = this; b.disabled = true;
+    api('setCountAdopt', loc, cancel ? 0 : pass, S.user, pin).then(function (d) {
+      setKdCount(d); closeModal(); kdRefreshViews(); try { renderStockTags(); renderKdLoc(); } catch (e) { /* ไม่อยู่หน้านี้ */ } toast(cancel ? 'ยกเลิกการยึดยอดแล้ว' : 'ยึดยอดครั้งที่ ' + pass + ' แล้ว');
+    }, function (err) { b.disabled = false; beep(false); toast(err.message, 3000); $('adPin').value = ''; });
+  };
+}
 function kdReopenLast(loc) {
   if (!S.user) { openUserModal(); return; }
   var cnt = KD.count || {}, m1 = (cnt.marks || {})[loc], m2 = (cnt.marks2 || {})[loc] || [];
@@ -5820,8 +5843,10 @@ function kdPassHistHtml(loc) {
   return '<div class="kd-loc"><div class="kd-loc-head"><span>🔢 ยอดที่นับแต่ละครั้ง</span></div><div class="kd-scroll"><table class="kd-table"><thead><tr><th>รหัส · Lot</th>' +
     ps.map(function (p) {
       var cl = closers[p];
-      return '<th class="num">ครั้งที่ ' + p + '<br><span class="small muted">' + (byP[p] ? '👤 ' + esc(byP[p].join(', ')) : '—') + '</span>' +
-        '<br><span class="small ' + (cl ? '' : 'muted') + '">' + (cl ? '✔ ปิด ' + esc(String(cl[0]).slice(11, 16)) : 'ยังไม่ปิด') + '</span></th>';
+      var adp = ((cnt.adopt || {})[loc] || [])[0] === p;
+      return '<th class="num">' + (adp ? '📌 ' : '') + 'ครั้งที่ ' + p + '<br><span class="small muted">' + (byP[p] ? '👤 ' + esc(byP[p].join(', ')) : '—') + '</span>' +
+        '<br><span class="small ' + (cl ? '' : 'muted') + '">' + (cl ? '✔ ปิด ' + esc(String(cl[0]).slice(11, 16)) : 'ยังไม่ปิด') + '</span>' +
+        (byP[p] ? '<br><button type="button" class="btn small" data-adopt="' + esc(loc) + '|' + p + '">' + (adp ? '✓ ยึดอยู่' : '📌 ยึดยอดนี้') + '</button>' : '') + '</th>';
     }).join('') + '</tr></thead><tbody>' +
     (order.length ? order.map(function (k) {
       var r = rows[k];
