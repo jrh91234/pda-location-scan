@@ -61,7 +61,7 @@ check('wide band, min sensitivity', sim2({ frames: 900, v: 2, G: 16, gapV: 40, s
 }
 // หลายคอลัมน์ + ดวงหลุด: ตั้งโปรไฟล์ขวาง แล้วต้องนับเท่าจำนวนดวงที่มีจริง
 function sim2d(o) {
-  const r = rnd(o.seed || 21), c = new LC({ sens: 0.7 }); const Wd = 200, colW = 30, ch = 8, P = 60, H = 44, cols = o.cols || 4;
+  const r = rnd(o.seed || 21), c = new LC({ sens: 0.7, shape: o.shape }); const Wd = 200, colW = 30, ch = 8, P = 60, H = 44, cols = o.cols || 4;
   const rows = o.rows, present = []; let expected = 0;
   for (let i = 0; i < rows; i++) { const row = []; for (let k = 0; k < cols; k++) { let p = r() > (o.miss === undefined ? 0.25 : o.miss); if (o.tail && i >= rows - o.tail.length) p = k < o.tail[i - (rows - o.tail.length)]; row.push(p); if (p) expected++; } present.push(row); }
   const x0 = (Wd - (cols * colW + (cols - 1) * ch)) / 2; let pos = 0, t = 0, prof = null;
@@ -71,7 +71,7 @@ function sim2d(o) {
     const cur = new Array(Wd).fill(0), ys = new Array(Wd);
     for (let x = 0; x < Wd; x++) {
       let v = 90; const k = Math.floor((x - x0) / (colW + ch)), inCol = k >= 0 && k < cols && ((x - x0) % (colW + ch)) < colW;
-      if (inCol) { const y = pos - 300, row = Math.floor(y / P), m = ((y % P) + P) % P; if (row >= 0 && row < rows && m < H && present[row][k]) v = 200; }
+      if (inCol) { const y = pos - 300, row = Math.floor(y / P), m = ((y % P) + P) % P; if (row >= 0 && row < rows && m < H && present[row][k]) v = 200; if (o.text && row >= 0 && row < rows && m > 12 && m < 30 && present[row][k] && (m < 20 || m > 24) && ((x * 7 + Math.floor(y / 3) * 13) % 3 !== 0)) v = 20; }
       cur[x] = v + (r() - 0.5) * 4;
     }
     let mean = 0; for (let x = 0; x < Wd; x++) mean += cur[x]; mean /= Wd;
@@ -83,4 +83,7 @@ function sim2d(o) {
 { const c = sim2d({ rows: 40, seed: 7, miss: 0.4 }); check('2D: 40% missing', c.count, c.expected, 4); }
 { const c = sim2d({ rows: 30, tail: [3, 2], miss: 0 }); check('2D: tail rows with 3 and 2', c.count, c.expected, 4); }
 { const c = sim2d({ rows: 30, miss: 0, seed: 3 }); check('2D: full rows', c.count, c.expected, 4); }
+{ const a = sim2d({ rows: 40, text: true, shape: true }), b = sim2d({ rows: 40, text: true, shape: false });
+  check('2D: printed text inside labels, shape check ON', a.count, a.expected, 6);
+  console.log('  shape off would count', b.count, 'rejected events', a.subs ? a.subs.reduce((n, x) => n + x.rej, 0) : 0); }
 process.exit(ok ? 0 : 1);
