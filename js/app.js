@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-1028'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-1031'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5203,15 +5203,15 @@ function kdWhIndex() {
 function kdWhBarHtml() {
   var w = kdWhIndex();
   if (w.list.length < 2) return '';
-  return '<div class="kd-whbar"><span class="small muted">🏭 คลัง</span>' +
-    '<button type="button" class="kda-chip' + (w.wh ? '' : ' on') + '" data-kdw="">ทั้งหมด</button>' +
-    w.list.map(function (x) { return '<button type="button" class="kda-chip' + (w.wh === x ? ' on' : '') + '" data-kdw="' + esc(x) + '" title="' + esc(x) + '">' + esc(kdPubWhShort(x)) + '</button>'; }).join('') + '</div>';
+  return '<div class="kd-whbar"><label class="small muted" for="kdWhSel">🏭 คลัง</label>' +
+    '<select id="kdWhSel" class="field kd-whsel"><option value="">ทั้งหมด</option>' +
+    w.list.map(function (x) { return '<option value="' + esc(x) + '"' + (w.wh === x ? ' selected' : '') + '>' + esc(kdPubWhShort(x)) + (kdPubWhShort(x) !== x ? ' — ' + esc(x) : '') + '</option>'; }).join('') + '</select>' +
+    (w.wh ? '<span class="small muted">อายุเฉลี่ยและสีนับเฉพาะคลังนี้</span>' : '') + '</div>';
 }
-document.addEventListener('click', function (e) {
-  var t = e.target && e.target.closest && e.target.closest('[data-kdw]');
-  if (!t) return;
-  e.preventDefault(); KDW.wh = t.getAttribute('data-kdw') || ''; store('pda_kd_wh', KDW.wh);
-  if (typeof renderMapGrid === 'function') renderMapGrid();
+document.addEventListener('change', function (e) {
+  var t = e.target; if (!t || t.id !== 'kdWhSel') return;
+  KDW.wh = t.value || ''; store('pda_kd_wh', KDW.wh);
+  kdBinAge.key = null; kdRefreshViews();
 });
 function kdCellHtml(code, x) {
   var b = x.bins[code], cls = 'cell ' + (b ? 'kd-' + b.st : 'empty');
@@ -5361,12 +5361,13 @@ function kdAgeHtml(g) {
 }
 // ทุกช่อง: แถวที่อยู่นานสุด (ของที่ Kingdee มี หรือแอปนับได้)
 function kdBinAge() {
-  var x = kdCompute(), key = kdCompute.key + '|' + KDA.loadedAt + '|' + KDA.start + '|' + Object.keys(KDA.ages).length + '|' + workDay();
+  var x = kdCompute(), key = kdCompute.key + '|' + KDA.loadedAt + '|' + KDA.start + '|' + Object.keys(KDA.ages).length + '|' + workDay() + '|' + (KDW.wh || '');
   if (kdBinAge.key === key && kdBinAge.v) return kdBinAge.v;
   var out = {}, rows = [];
   Object.keys(x.bins).forEach(function (loc) {
     var b = x.bins[loc], best = null;
     b.keys.forEach(function (y) {
+      if (KDW.wh && !(y.k && y.k.wh === KDW.wh)) return; // เลือกคลัง: นับเฉพาะของจากคลังนั้น (อายุเฉลี่ย/สี/รายการ)
       var g = kdAgeOf(loc, y); if (!g) return;
       rows.push({ loc: loc, y: y, g: g });
       if (!best || g.days > best.days) best = g;
