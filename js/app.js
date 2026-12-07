@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0138'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0151'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5475,6 +5475,8 @@ function kdBoxFormula(c) {
 document.addEventListener('click', function (e) {
   var t = e.target && e.target.closest && e.target.closest('[data-reopen]');
   if (t) { e.preventDefault(); kdReopenLast(t.getAttribute('data-reopen')); }
+  var tp = e.target && e.target.closest && e.target.closest('[data-cphotos]');
+  if (tp) { e.preventDefault(); openCountPhotos(tp.getAttribute('data-cphotos').split(',')); }
 });
 function kdReopenLast(loc) {
   if (!S.user) { openUserModal(); return; }
@@ -5495,6 +5497,32 @@ function kdReopenLast(loc) {
     }, function (err) { btn.disabled = false; btn.textContent = '🔓 เปิดกลับ'; toast(err.message, 3000); });
   };
 }
+// ดูรูปแนบของรายการนับ (ตาราง "ยอดที่นับแต่ละครั้ง"): ดึงรหัสรูปของ scan_id จากเซิร์ฟเวอร์ แล้วโหลดรูปมาแสดง (ดูอย่างเดียว) · แตะรูปเพื่อซูม
+function openCountPhotos(scanIds) {
+  var back = function () { openCountPhotos(scanIds); };
+  openModal('<h3>🖼 รูปแนบ <span class="muted small" id="cpCount"></span></h3><div id="cpBody" class="muted small">กำลังโหลด…</div>' +
+    '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
+  $('mCancel').onclick = closeModal;
+  var local = []; scanIds.forEach(function (id) { photosFor(id, null).forEach(function (pid) { local.push([pid, id]); }); });
+  api('getScanPhotos', scanIds).then(function (d) {
+    var seen = {}, list = [];
+    local.concat(Object.keys(d.photos || {}).reduce(function (a, sid) { return a.concat((d.photos[sid] || []).map(function (pid) { return [pid, sid]; })); }, []))
+      .forEach(function (x) { if (!seen[x[0]]) { seen[x[0]] = 1; list.push(x); } });
+    if (!$('cpBody')) return;
+    $('cpCount').textContent = '(' + list.length + ' รูป)';
+    if (!list.length) { $('cpBody').textContent = 'ยังไม่มีรูป'; return; }
+    $('cpBody').className = '';
+    $('cpBody').innerHTML = '<div class="photo-grid">' + list.map(function (x) { return '<div class="photo"><img data-pid="' + esc(x[0]) + '" data-sid="' + esc(x[1]) + '" alt="">' + (isPhotoPending(x[0]) ? '<span class="ptag">รอส่ง</span>' : '') + '</div>'; }).join('') + '</div>';
+    Array.prototype.forEach.call($('cpBody').querySelectorAll('img[data-pid]'), function (img) {
+      img.classList.add('loading');
+      loadPhoto(img.getAttribute('data-pid')).then(function (data) { img.classList.remove('loading'); if (data) img.src = data; },
+        function () { img.classList.remove('loading'); img.alt = 'โหลดไม่ได้'; });
+      img.onclick = function () { if (img.src) viewPhoto(img.src, img.getAttribute('data-sid'), null, back); };
+    });
+  }, function (err) {
+    if ($('cpBody')) $('cpBody').textContent = 'โหลดรูปไม่ได้: ' + (err && err.message || err) + (/action|unknown|ไม่รู้จัก/i.test(String(err && err.message)) ? ' (เซิร์ฟเวอร์ยังไม่อัปเดต)' : '');
+  });
+}
 function kdPassHistHtml(loc) {
   if (!loc) return '';
   var cnt = KD.count || {}, closers = [], m1 = (cnt.marks || {})[loc], m2 = (cnt.marks2 || {})[loc];
@@ -5506,7 +5534,8 @@ function kdPassHistHtml(loc) {
     var k = it.part + '|' + it.lot, r = rows[k];
     if (!r) { r = rows[k] = { part: it.part, lot: it.lot, unit: it.unit || '', q: {}, pkgs: [] }; order.push(k); }
     if (it.qr && !/^MANUAL\|/.test(it.qr)) { try { var pk = (parseQr(it.qr) || {}).pkg_ref; if (pk && r.pkgs.indexOf(pk) < 0) r.pkgs.push(pk); } catch (e) { /* QR อ่านไม่ได้ */ } }
-    var q = kdNum(it.qty), c = r.q[it.pass] || (r.q[it.pass] = { q: 0, n: 0, noQty: 0, qs: [], fs: [] });
+    var q = kdNum(it.qty), c = r.q[it.pass] || (r.q[it.pass] = { q: 0, n: 0, noQty: 0, qs: [], fs: [], pids: [], np: 0 });
+    if (it.id && it.nph) { c.pids.push(it.id); c.np += it.nph; }
     if (q == null) c.noQty++; else { c.q += q; if (it.f) c.fs.push(it.f); else c.qs.push(q); } c.n++;
     var b = byP[it.pass] || (byP[it.pass] = []); if (it.by && b.indexOf(it.by) < 0) b.push(it.by);
     if (it.pass > maxP) maxP = it.pass;
@@ -5527,7 +5556,7 @@ function kdPassHistHtml(loc) {
         (r.lot ? '<br><span class="small">Lot ' + esc(r.lot) + '</span>' : '') +
         (r.pkgs.length ? ' <span class="small muted">· Pkg ' + esc(r.pkgs.slice(0, 6).join(', ') + (r.pkgs.length > 6 ? ' +' + (r.pkgs.length - 6) : '')) + '</span>' : '') + '</td>' + ps.map(function (p) {
         var c = r.q[p];
-        return '<td class="num">' + (c ? (c.noQty && !c.q ? '?' : kdFmt(c.q)) + ' <span class="small muted">' + esc(r.unit) + '</span>' + kdBoxFormula(c) : '—') + '</td>';
+        return '<td class="num">' + (c ? (c.noQty && !c.q ? '?' : kdFmt(c.q)) + ' <span class="small muted">' + esc(r.unit) + '</span>' + kdBoxFormula(c) + (c.np ? '<br><button type="button" class="pchip" data-cphotos="' + esc(c.pids.join(',')) + '">🖼 ' + c.np + ' รูป</button>' : '') : '—') + '</td>';
       }).join('') + '</tr>';
     }).join('') : '<tr><td colspan="' + (ps.length + 1) + '" class="muted small">ไม่มีรายการ (ปิดโดยไม่พบของ)</td></tr>') +
     '</tbody></table></div>' +
