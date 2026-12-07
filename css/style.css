@@ -866,3 +866,5 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .tv-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 18px; margin-bottom: 8px; }
 .tv-lg { display: inline-flex; align-items: center; gap: 6px; } .tv-lg b { font-size: 22px; }
 .tv-lg .lg { display: inline-block; width: 18px; height: 18px; border-radius: 4px; }
+.tv-sub { font-size: 16px; color: var(--muted); margin-top: 6px; }
+.tv-bar2 { height: 28px !important; }

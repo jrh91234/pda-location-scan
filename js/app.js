@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0131'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0138'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4484,12 +4484,14 @@ function renderTvPanel(x, nOk) {
   var t = tvBreakdown(x), s = x.sum, done = 0; for (var k = 1; k <= 4; k++) done += t.g[k][0] + t.g[k][1];
   var pct = t.total ? Math.round(done * 100 / t.total) : 0;
   var d = new Date(), z = function (n) { return ('0' + n).slice(-2); };
-  // แถบ progress แบ่งช่วงสี: ตรง(จบ) · ไม่ตรงครั้งที่ 1/2/3/4+ · กำลังนับ · ยังไม่นับ — ความกว้าง = สัดส่วนช่อง, ตัวเลข = จำนวนช่อง
-  var segs = [['kd-rd-ok', 'ตรงกัน (จบ)', t.ok]];
-  [1, 2, 3, 4].forEach(function (k) { segs.push(['kd-rd' + k, k === 4 ? 'ครั้งที่ 4+ ไม่ตรง' : 'นับ ' + k + ' ครั้ง ไม่ตรง' + (k < 3 ? ' → รอนับ ' + (k + 1) : ''), t.g[k][1]]); });
-  segs.push(['kd-prog', 'กำลังนับ', t.prog], ['kd-stk-todo', 'ยังไม่นับ', t.none]);
-  var barHtml = segs.map(function (g) { return g[2] ? '<i class="' + g[0] + '" style="width:' + (t.total ? g[2] * 100 / t.total : 0) + '%">' + (t.total && g[2] * 100 / t.total >= 4 ? g[2] : '') + '</i>' : ''; }).join('');
-  var legHtml = segs.map(function (g) { return '<span class="tv-lg"><i class="lg ' + g[0] + '"></i>' + g[1] + ' <b>' + g[2] + '</b></span>'; }).join('');
+  // แถบที่ 1 = progress รวม: ตรง(จบ) · ไม่ตรง · กำลังนับ · ยังไม่นับ
+  var bad = done - t.ok;
+  var seg1 = [['kd-rd-ok', 'ตรงกัน (จบ)', t.ok], ['kd-rd2', 'ไม่ตรง', bad], ['kd-prog', 'กำลังนับ', t.prog], ['kd-stk-todo', 'ยังไม่นับ', t.none]];
+  // แถบที่ 2 = breakdown แยกตามจำนวนครั้งที่นับ (ทุกช่องที่นับแล้ว ไม่ว่าตรงหรือไม่): นับ 1, 2, 3, 4+ ครั้ง
+  var seg2 = [1, 2, 3, 4].map(function (k) { return ['kd-rd' + k, k === 4 ? 'นับ 4+ ครั้ง' : 'นับ ' + k + ' ครั้ง', t.g[k][0] + t.g[k][1]]; });
+  function barOf(segs, tot) { return segs.map(function (g) { var w = tot ? g[2] * 100 / tot : 0; return g[2] ? '<i class="' + g[0] + '" style="width:' + w + '%">' + (w >= 4 ? g[2] : '') + '</i>' : ''; }).join(''); }
+  function legOf(segs) { return segs.map(function (g) { return '<span class="tv-lg"><i class="lg ' + g[0] + '"></i>' + g[1] + ' <b>' + g[2] + '</b></span>'; }).join(''); }
+  var barHtml = barOf(seg1, t.total), legHtml = legOf(seg1), bar2Html = barOf(seg2, done), leg2Html = legOf(seg2);
   var ranks = stkWhoData().map(function (o) {
     var n = 0; o.locs.forEach(function (l) { n += Object.keys(o.cells[l]).length; });
     return { name: o.name, n: n, last: o.last };
@@ -4499,6 +4501,8 @@ function renderTvPanel(x, nOk) {
       '<div class="tv-big"><b>' + done.toLocaleString() + '</b><span>/' + t.total.toLocaleString() + ' ช่อง</span><em>' + pct + '%</em></div>' +
       '<div class="tv-clock">' + z(d.getHours()) + ':' + z(d.getMinutes()) + '</div></div>' +
     '<div class="stk-bar tv-bar tv-seg">' + barHtml + '</div><div class="tv-legend">' + legHtml + '</div>' +
+    '<div class="tv-sub">Breakdown ตามจำนวนครั้งที่นับ (ช่องที่นับแล้ว ' + done + ' ช่อง)</div>' +
+    '<div class="stk-bar tv-bar tv-seg tv-bar2">' + bar2Html + '</div><div class="tv-legend">' + leg2Html + '</div>' +
     '<div class="tv-sum"><span>✔ ตรงแล้ว <b>' + t.ok + '</b></span><span>⚠ ไม่ตรง <b>' + (done - t.ok) + '</b></span><span>… กำลังนับ <b>' + t.prog + '</b></span><span>☐ ยังไม่นับ <b>' + t.none + '</b></span></div>' +
     '</div>' +
     '<div class="tv-side">' +
