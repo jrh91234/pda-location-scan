@@ -859,3 +859,10 @@ body.tv-mode .tv-wrap { display: grid; grid-template-columns: 1fr 300px; gap: 14
 .tv-tools { display: flex; gap: 6px; margin: 6px 0; }
 body.tv-mode .rack-head { font-size: 14px; }
 body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
+.tv-bar.tv-seg { height: 34px !important; border-radius: 8px; }
+.tv-seg i { display: flex; align-items: center; justify-content: center; color: #fff; font-style: normal; font-weight: 800; font-size: 20px; overflow: hidden; }
+.tv-seg i.kd-rd-ok { background: #22a35a; } .tv-seg i.kd-rd1 { background: #2563eb; } .tv-seg i.kd-rd2 { background: #e67e22; } .tv-seg i.kd-rd3 { background: #dc3545; } .tv-seg i.kd-rd4 { background: #8a4fd6; }
+.tv-seg i.kd-prog { background: #dbeafe; color: #1d4ed8; } .tv-seg i.kd-stk-todo { background: #cfd6e2; color: #374151; }
+.tv-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 18px; margin-bottom: 8px; }
+.tv-lg { display: inline-flex; align-items: center; gap: 6px; } .tv-lg b { font-size: 22px; }
+.tv-lg .lg { display: inline-block; width: 18px; height: 18px; border-radius: 4px; }
