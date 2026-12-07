@@ -888,3 +888,12 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .tag-t.tag-prog { background: #dbeafe; border-color: #2563eb; color: #1e3a8a; }
 .tag-t.tag-done { background: #d9f2e0; border-color: #2e9e57; color: #14532d; }
 .tag-t.tag-diff { background: #ffe9cc; border-color: #e67e22; color: #7a3d00; }
+
+.tag-t.kd-stk-todo { background: #cfd6e2; border-color: #9aa6b8; color: #374151; }
+.tag-t.kd-prog { background: #dbeafe; border: 2px dashed #3b82f6; color: #1d4ed8; }
+.tag-t.kd-rd-ok { background: #22a35a; border-color: #1b8a4b; color: #fff; }
+.tag-t.kd-rd1 { background: #2563eb; border-color: #1d4ed8; color: #fff; }
+.tag-t.kd-rd2 { background: #e67e22; border-color: #cf6d17; color: #fff; }
+.tag-t.kd-rd3 { background: #dc3545; border-color: #c02a39; color: #fff; }
+.tag-t.kd-rd4 { background: #8a4fd6; border-color: #7740c0; color: #fff; }
+.tag-t.kd-rd-ok, .tag-t.kd-rd1, .tag-t.kd-rd2, .tag-t.kd-rd3, .tag-t.kd-rd4 { font-weight: 800; }
