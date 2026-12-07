@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, setCountAdopt: setCountAdopt, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountLocation: updateCountLocation,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
@@ -959,7 +959,41 @@ function getCountState() {
       else { delete marks[loc]; delete marks2[loc]; } // ยกเลิกรอบแรก → ล้างการนับซ้ำของช่องนั้นด้วย
     });
   }
-  return { round: round, marks: marks, marks2: marks2, base: countBase_(), now: fmt_(new Date()) };
+  return { round: round, marks: marks, marks2: marks2, base: countBase_(), adopt: countAdopt_(round), now: fmt_(new Date()) };
+}
+// ===== แอดมินเลือก "ยึดยอดครั้งที่ N" ของช่อง/กอง (ใช้ตัดสินเมื่อแต่ละครั้งไม่ตรงกัน) =====
+const ADOPT_SHEET = 'CountAdopt';
+const ADOPT_HEADERS = ['at', 'location', 'pass', 'by'];
+function countAdopt_(round) {
+  const ss = book_(), sh = ss.getSheetByName(ADOPT_SHEET), out = {};
+  if (!sh || sh.getLastRow() < 2) return out;
+  const stz = ss.getSpreadsheetTimeZone() || TZ;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach(function (r) {
+    const at = r[0] instanceof Date ? Utilities.formatDate(r[0], stz, 'yyyy-MM-dd HH:mm:ss') : String(r[0] || ''), loc = String(r[1] || ''), pass = Number(r[2]) || 0;
+    if (!loc || (round && round.start && at < round.start)) return;
+    if (pass > 0) out[loc] = [pass, at, String(r[3] || '')]; else delete out[loc]; // pass 0 = ยกเลิกการยึด
+  });
+  return out;
+}
+/** แอดมินยึดยอดของ "ครั้งที่ pass" เป็นยอดจริงของช่อง/กอง (pass 0 = ยกเลิก) */
+function setCountAdopt(loc, pass, by, pin) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  loc = clean_(loc, 30);
+  if (!/^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/.test(loc) && !/^(PUB|TAG)-[A-Z0-9][A-Z0-9_-]{0,30}$/.test(loc)) throw new Error('Location ไม่ถูกต้อง');
+  pass = Math.max(0, Math.min(99, Math.floor(Number(pass) || 0)));
+  const ss = book_();
+  let sh = ss.getSheetByName(ADOPT_SHEET);
+  if (!sh) sh = ss.insertSheet(ADOPT_SHEET);
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, ADOPT_HEADERS.length).setValues([ADOPT_HEADERS]);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, sh.getMaxRows(), 2).setNumberFormat('@');
+    sh.getRange(1, 4, sh.getMaxRows(), 1).setNumberFormat('@');
+  }
+  const row = sh.getLastRow() + 1;
+  sh.getRange(row, 1).setNumberFormat('@');
+  sh.getRange(row, 1, 1, 4).setValues([[fmt_(new Date()), loc, pass, clean_(by, 60)]]);
+  return getCountState();
 }
 /** เริ่มรอบนับใหม่: start = 'yyyy-MM-dd HH:mm' (ว่าง = ตอนนี้) */
 function setCountRound(opt, by) {
