@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0405'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0609'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4639,6 +4639,7 @@ function stkTvApply() {
   if (!on && document.fullscreenElement && document.exitFullscreen) { try { document.exitFullscreen(); } catch (e2) { /* ignore */ } }
 }
 function stkTvInit() {
+  var ab = $('stkAccBtn'); if (ab) ab.onclick = kdAccuracyModal;
   var b = $('stkTvBtn'); if (b) b.onclick = function () { store('pda_stk_tv', '1'); stkTvApply(); kdRefreshViews(); };
   document.body.classList.toggle('tv-mode', stkTvOn());
   document.body.style.setProperty('--tv-zoom', (Number(store('pda_tv_zoom') || 100) / 100).toString());
@@ -4701,7 +4702,7 @@ function stkHelpInit() {
 function stockTopHtml() {
   return '<div id="kdSnap" class="small muted kd-snap"></div><div id="kdStale"></div>' +
     '<div id="kdRound" class="kd-round"></div>' +
-    '<button type="button" class="btn small stk-helpbtn" id="stkHelpBtn"></button> <button type="button" class="btn small" id="stkTvBtn">📺 โหมด TV</button>' +
+    '<button type="button" class="btn small stk-helpbtn" id="stkHelpBtn"></button> <button type="button" class="btn small" id="stkTvBtn">📺 โหมด TV</button> <button type="button" class="btn small" id="stkAccBtn">📊 สรุปคนนับผิด</button>' +
     '<div class="small muted stock-how stk-help">ขั้นตอน: <b>1</b> แตะช่อง (หรือสแกน QR ช่อง / สแกน-พิมพ์ชื่อพาร์ทในช่องค้นหา) แล้วสแกนของได้เลย (บันทึกลงชีท <code>CountScans</code> แยกต่างหาก ไม่กระทบยอดเก่า) → <b>2</b> กด "✔ สแกนครบ นับช่องนี้เสร็จ" → <b>3</b> ช่องที่ไม่ตรงไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' +
     '<button type="button" class="btn primary stk-pick" id="stkPick">📍 เลือก Location ที่จะนับ' + (S.location ? ' <span class="muted small">(ล่าสุด ' + esc(S.location) + ')</span>' : '') + '</button>' +
     '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="kdfQ" class="field" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="สแกน / พิมพ์ รหัส · Lot · ชื่อพาร์ท · Spec · ช่อง" value="' + esc(KDF.q) + '">' +
@@ -5698,6 +5699,57 @@ function openCountPhotos(scanIds) {
   }, function (err) {
     if ($('cpBody')) $('cpBody').textContent = 'โหลดรูปไม่ได้: ' + (err && err.message || err) + (/action|unknown|ไม่รู้จัก/i.test(String(err && err.message)) ? ' (เซิร์ฟเวอร์ยังไม่อัปเดต)' : '');
   });
+}
+// ===== สรุปความแม่นยำการนับรายคน =====
+// อ้างอิงเฉพาะช่องที่ "ยืนยันตรงแล้ว" (กดนับเสร็จ + ตรงกับเกณฑ์ที่เลือก) · ยอดอ้างอิง = ยอดของครั้งสุดท้ายที่ปิดช่อง (ซึ่งตรงแล้ว)
+// ทุกบรรทัด (ช่อง × ครั้งที่นับ × รหัส/Lot) ที่คนนับต่างจากยอดอ้างอิง = นับผิด 1 ครั้ง · diff = ยอดที่นับ − ยอดที่ถูก (ติดลบ = นับขาด)
+function kdAccuracy() {
+  var x = kdCompute(), lot = KD.mode === 'lot', per = {}, bins = 0;
+  function kk(part, l) { return lot ? part + '|' + l : part; }
+  var byLoc = {};
+  stockAllRawItems().forEach(function (it) {
+    if (isTestUser(it.by) || !it.by || isVirtLoc(it.loc)) return;
+    var b = x.bins[it.loc]; if (!b || b.st !== 'match' || !b.marked) return;      // เฉพาะช่องที่ยืนยันตรงแล้ว
+    var q = kdNum(it.qty); if (q == null) return;
+    var L = byLoc[it.loc] || (byLoc[it.loc] = { maxP: 0, p: {} });
+    var key = kk(it.part, it.lot), P = L.p[it.pass] || (L.p[it.pass] = {}), K = P[key] || (P[key] = { part: it.part, lot: it.lot, unit: it.unit || '', q: 0, by: {} });
+    K.q += q; K.by[it.by] = (K.by[it.by] || 0) + q;
+    if (it.pass > L.maxP) L.maxP = it.pass;
+  });
+  Object.keys(byLoc).sort().forEach(function (loc) {
+    var L = byLoc[loc], ref = L.p[L.maxP] || {}; bins++;
+    Object.keys(L.p).forEach(function (pn) {
+      var P = L.p[pn], keys = {}; Object.keys(P).forEach(function (k) { keys[k] = 1; }); Object.keys(ref).forEach(function (k) { keys[k] = 1; });
+      var people = {}; Object.keys(P).forEach(function (k) { Object.keys(P[k].by).forEach(function (n) { people[n] = 1; }); });
+      Object.keys(keys).forEach(function (k) {
+        var c = P[k], r = ref[k], cq = c ? c.q : 0, rq = r ? r.q : 0, ok = kdQtyEq(rq, cq) || (rq === 0 && cq === 0);
+        var who = c ? Object.keys(c.by) : Object.keys(people);   // รหัสที่ไม่ได้บันทึกเลย (นับตก) → โทษทุกคนที่นับครั้งนั้นในช่อง
+        who.forEach(function (n) {
+          var o = per[n] || (per[n] = { name: n, lines: 0, wrong: 0, abs: 0, inc: [] });
+          o.lines++;
+          if (!ok) { o.wrong++; o.abs += Math.abs(cq - rq); o.inc.push({ loc: loc, pass: Number(pn), part: (c || r).part, lot: (c || r).lot, unit: (c || r).unit, counted: cq, right: rq, diff: cq - rq, shared: who.length > 1 }); }
+        });
+      });
+    });
+  });
+  var list = Object.keys(per).map(function (n) { return per[n]; }).sort(function (a, b) { return b.wrong - a.wrong || b.abs - a.abs; });
+  return { list: list, bins: bins };
+}
+function kdAccuracyModal() {
+  var A = kdAccuracy();
+  function fq(n) { return (n > 0 ? '+' : n < 0 ? '−' : '') + kdFmt(Math.abs(n)); }
+  var body = !A.list.length ? '<p class="muted">ยังไม่มีช่องที่ยืนยันตรงแล้ว จึงยังสรุปไม่ได้</p>' :
+    '<div class="kd-scroll"><table class="kd-table"><thead><tr><th>คนนับ</th><th class="num">ตรวจ<br>(บรรทัด)</th><th class="num">นับผิด<br>(ครั้ง)</th><th class="num">ผิด %</th><th class="num">diff รวม<br>(ค่าสัมบูรณ์)</th></tr></thead><tbody>' +
+    A.list.map(function (o) {
+      return '<tr><td><b>👤 ' + esc(o.name) + '</b></td><td class="num">' + o.lines + '</td><td class="num"><b' + (o.wrong ? ' style="color:#c62f2f"' : '') + '>' + o.wrong + '</b></td><td class="num">' + (o.lines ? Math.round(o.wrong / o.lines * 1000) / 10 : 0) + '%</td><td class="num">' + (o.wrong ? kdFmt(o.abs) : '—') + '</td></tr>' +
+        (o.inc.length ? '<tr><td colspan="5" class="small"><details><summary>ดูรายการที่ผิด (' + o.inc.length + ')</summary>' +
+          o.inc.map(function (i) { return '<div>• ' + esc(i.loc) + ' · ครั้งที่ ' + i.pass + ' · <b>' + esc(i.part) + '</b>' + (i.lot ? ' Lot ' + esc(i.lot) : '') + ' — นับ ' + kdFmt(i.counted) + ' ถูก ' + kdFmt(i.right) + ' <b style="color:#c62f2f">diff ' + fq(i.diff) + '</b> ' + esc(i.unit) + (i.shared ? ' <span class="muted">(นับร่วมกับคนอื่น)</span>' : '') + '</div>'; }).join('') +
+          '</details></td></tr>' : '');
+    }).join('') + '</tbody></table></div>';
+  openModal('<h3>📊 สรุปความแม่นยำการนับรายคน</h3>' +
+    '<p class="small muted">อิงจาก <b>' + A.bins + '</b> ช่องที่ยืนยันตรงแล้ว · ยอดถูก = ยอดของครั้งสุดท้ายที่ปิดช่อง · diff = ยอดที่นับ − ยอดที่ถูก (ติดลบ = นับขาด)</p>' + body +
+    '<div class="actions"><button class="btn primary" id="mOk">ปิด</button></div>');
+  if ($('mOk')) $('mOk').onclick = closeModal;
 }
 function kdPassHistHtml(loc) {
   if (!loc) return '';
