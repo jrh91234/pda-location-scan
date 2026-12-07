@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-1353'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-1457'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4373,6 +4373,8 @@ function tagGridHtml(tags, open) {
     for (i = r.from; i <= r.to && i - r.from < 2000; i++) { var no = String(i); while (no.length < (r.digits || 4)) no = '0' + no; locs['TAG-' + rk + '-' + no] = 1; }
   });
   Object.keys(tags).forEach(function (l) { locs[l] = 1; });
+  var act = (KD.tagActive && KD.tagActive.rk === rk && KD.tagActive.map) || {}, nAct = 0;
+  Object.keys(act).forEach(function (l) { locs[l] = 1; });
   // ยอดแต่ละครั้งที่นับ ต่อกอง (รหัส|Lot → จำนวน) ไว้เทียบว่าครั้งที่ปิดล่าสุดตรงกับครั้งก่อนหน้าหรือไม่
   var PP = {}, lotMode = KD.mode === 'lot';
   stockAllRawItems().forEach(function (it) {
@@ -4402,16 +4404,18 @@ function tagGridHtml(tags, open) {
       if (okm) { cls = 'kd-rd-ok'; txt = '✔ ครั้ง ' + rd; tip = 'ตรง (จบ) · นับ ' + rd + ' ครั้ง'; done++; }
       else { cls = 'kd-rd' + Math.min(rd, 4); txt = 'ครั้ง ' + rd; tip = (rd === 1 ? 'นับครั้งที่ 1 แล้ว — ต้องให้อีกคนนับซ้ำ' : 'ครั้งที่ ' + rd + ' ยังไม่ตรง — ต้องนับซ้ำอีก (ครั้งที่ ' + (rd + 1) + ')'); bad++; }
     } else if (n) { cls = 'kd-prog'; txt = 'ครั้ง ' + Math.max(mp, rd + 1); tip = 'กำลังนับ ครั้งที่ ' + Math.max(mp, rd + 1); prog++; }
+    else if (act[l]) { cls = 'kd-act'; txt = '🏷'; tip = 'แปะป้ายแล้ว (Active โดย ' + (act[l][1] || '-') + ') · ยังไม่นับ'; nAct++; }
     else { cls = 'kd-stk-todo'; txt = '·'; tip = 'ยังไม่นับ'; none++; }
     return '<button type="button" class="tag-t ' + cls + '" data-tagno="' + esc(l) + '" title="' + esc(virtName(l) + ' · ' + tip) + '"><b>' + esc(tagNo(l)) + '</b><span>' + txt + '</span></button>';
   }).join('');
-  return '<div class="small tag-sum">ผังกอง/พาเลท · 🟢 ตรง(จบ) <b>' + done + '</b> · 🔁 ต้องนับซ้ำ <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · ⬜ ยังไม่นับ <b>' + none + '</b>' + (open ? ' <span class="muted">(สีเหมือนผังช่อง: เขียว = ตรงกัน · น้ำเงิน/ส้ม/แดง/ม่วง = นับครั้งที่ 1/2/3/4+ ยังไม่ตรง ต้องนับซ้ำ · ตัวเลข = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ)</span>' : '') + '</div>' + (open ? '<div class="tag-grid">' + tiles + '</div>' : '');
+  return '<div class="small tag-sum">ผังกอง/พาเลท · 🟢 ตรง(จบ) <b>' + done + '</b> · 🔁 ต้องนับซ้ำ <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · 🏷 แปะแล้วยังไม่นับ <b>' + nAct + '</b> · ⬜ ยังไม่แปะ <b>' + none + '</b>' + (open ? ' <span class="muted">(สีเหมือนผังช่อง: เขียว = ตรงกัน · น้ำเงิน/ส้ม/แดง/ม่วง = นับครั้งที่ 1/2/3/4+ ยังไม่ตรง ต้องนับซ้ำ · ตัวเลข = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ)</span>' : '') + '</div>' + (open ? '<div class="tag-grid">' + tiles + '</div>' : '');
 }
 function renderStockTags() {
   var el = $('stkTagCard'); if (!el) return;
   var rk0 = tagRoundKey();
   if (rk0 && (!KD.tagRanges || KD.tagRanges.rk !== rk0) && !renderStockTags.loading) {   // โหลดทะเบียนป้ายที่ออกในรอบนี้ครั้งเดียว แล้ววาดผังใหม่
     renderStockTags.loading = true;
+    api('getTagActive', rk0).then(function (d) { KD.tagActive = { rk: rk0, map: (d && d.active) || {} }; }, function () { /* เซิร์ฟเวอร์ยังเป็นรุ่นเก่า */ });
     api('getTagLabels', rk0).then(function (d) { KD.tagRanges = { rk: rk0, ranges: (d && d.ranges) || [] }; }, function () { KD.tagRanges = { rk: rk0, ranges: [] }; })
       .then(function () { renderStockTags.loading = false; renderStockTags(); });
   }
@@ -4420,6 +4424,9 @@ function renderStockTags() {
     (open ? '<div class="small muted">ของที่ไม่มีช่องบนชั้นวาง: แปะป้ายเลข + QR ที่กอง/พาเลท แล้วสแกนป้าย (หรือพิมพ์เลข) → สแกน/ใส่จำนวนของในกองนั้น · ใช้กติการอบนับและคนละคนเหมือนช่องปกติ</div>' +
       '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="tagNo" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="สแกน / พิมพ์ เลขกอง"></div>' +
       '<button class="btn primary" id="tagGo">นับกองนี้</button><button class="btn" id="tagCam" title="สแกนด้วยกล้อง">📸</button></div>' +
+      '<div class="kd-loc"><div class="small"><b>🏷 สแกนตอนแปะป้าย (Active)</b> — สแกนป้ายหนึ่งครั้งตอนแปะ เพื่อให้รู้ว่าเลขนี้ถูกใช้แล้วแต่ยังไม่ได้นับ <span class="muted">(ไม่ใช่การนับ)</span></div>' +
+        '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="tagAct" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="สแกนป้ายที่แปะ (ต่อเนื่อง)"></div><button class="btn" id="tagActCam" title="สแกนด้วยกล้อง">📸</button></div>' +
+        '<div class="small muted" id="tagActInfo"></div></div>' +
       '<div class="actions"><button type="button" class="btn small" id="tagPrint">🖨️ พิมพ์ป้ายเลข + QR</button></div>' +
       (list.length ? '<div class="small muted">กองที่นับแล้ว:</div><div class="kd-chips">' + list.map(function (j) {
         var ps = kdCurrentPass(j), mk = (KD.count && KD.count.marks || {})[j];
@@ -4433,6 +4440,24 @@ function renderStockTags() {
   $('tagNo').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(this.value); } });
   $('tagCam').onclick = function () { openCameraScanner(function (raw) { go(checkScan(raw).text || raw); }); };
   $('tagPrint').onclick = openTagPrint;
+  function actInfo() {
+    var m = (KD.tagActive && KD.tagActive.rk === tagRoundKey() && KD.tagActive.map) || {}, n = Object.keys(m).length, cnt = tagCompute(), c = Object.keys(m).filter(function (l) { return cnt[l]; }).length;
+    $('tagActInfo').innerHTML = 'แปะป้าย (Active) แล้ว <b>' + n + '</b> ใบ · นับแล้ว <b>' + c + '</b> · <b>ยังไม่นับ ' + (n - c) + '</b>';
+  }
+  actInfo();
+  function activate(v) {
+    tagCode.err = ''; var c = tagCode(v);
+    if (!c || !isTagLoc(c)) { beep(false); toast(tagCode.err || 'เลขกองไม่ถูกต้อง', 4500); return; }
+    if (!S.user) { openUserModal(); return; }
+    var rk = tagRoundKey(); $('tagAct').value = '';
+    api('activateTag', rk, c, S.user).then(function (d) {
+      KD.tagActive = { rk: rk, map: (d && d.active) || {} }; beep(true);
+      toast((d && d.new === false ? '🏷 ป้าย ' + tagNo(c) + ' เคย Active แล้ว' : '🏷 ป้าย ' + tagNo(c) + ' Active แล้ว (ยังไม่นับ)'), 2500);
+      renderStockTags(); if ($('tagAct')) $('tagAct').focus();
+    }, function (err) { beep(false); toast(err.message, 4000); });
+  }
+  $('tagAct').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); activate(this.value); } });
+  $('tagActCam').onclick = function () { openCameraScanner(function (raw) { activate(checkScan(raw).text || raw); }); };
 }
 // 🖨️ ป้ายกอง: ออกเลขใหม่จากเซิร์ฟเวอร์ (ทะเบียนกลาง แยกตามรอบนับ → ไม่ซ้ำแม้หลายเครื่อง) หรือพิมพ์ซ้ำเลขที่ออกไปแล้ว
 function openTagPrint() {
