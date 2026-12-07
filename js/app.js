@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0609'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0728'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4362,10 +4362,34 @@ function tagCompute() {
   });
   return tags;
 }
+// ผังกอง/พาเลท: ช่องสี่เหลี่ยมต่อป้ายเลขที่ออกไว้ในรอบนี้ (+ ป้ายที่นับแล้วแต่ไม่อยู่ในทะเบียน) · สี = ยังไม่นับ / กำลังนับ / นับเสร็จ
+function tagGridHtml(tags) {
+  var rk = tagRoundKey(), rg = KD.tagRanges && KD.tagRanges.rk === rk ? KD.tagRanges.ranges : null, marks = (KD.count && KD.count.marks) || {}, locs = {}, i;
+  if (!rk) return '';
+  (rg || []).forEach(function (r) {
+    for (i = r.from; i <= r.to && i - r.from < 2000; i++) { var no = String(i); while (no.length < (r.digits || 4)) no = '0' + no; locs['TAG-' + rk + '-' + no] = 1; }
+  });
+  Object.keys(tags).forEach(function (l) { locs[l] = 1; });
+  var list = Object.keys(locs).sort(function (a, b) { var x = tagNo(a), y = tagNo(b); return x.length - y.length || (x < y ? -1 : x > y ? 1 : 0); });
+  if (!list.length) return rg === null ? '<div class="small muted">กำลังโหลดทะเบียนป้าย…</div>' : '';
+  var done = 0, prog = 0, none = 0;
+  var tiles = list.map(function (l) {
+    var t = tags[l], n = t ? t.n : 0, mk = marks[l], st = mk ? 'done' : n ? 'prog' : 'none';
+    if (st === 'done') done++; else if (st === 'prog') prog++; else none++;
+    return '<button type="button" class="tag-t tag-' + st + '" data-tagno="' + esc(l) + '" title="' + esc(virtName(l)) + (n ? ' · ' + n + ' รายการ' : ' · ยังไม่นับ') + '"><b>' + esc(tagNo(l)) + '</b><span>' + (st === 'done' ? '✔' + n : n ? n : '·') + '</span></button>';
+  }).join('');
+  return '<div class="small tag-sum">ผังกอง/พาเลท · ✔ นับเสร็จ <b>' + done + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · ⬜ ยังไม่นับ <b>' + none + '</b> <span class="muted">(ตัวเลขในช่อง = จำนวนรายการที่สแกน · แตะเพื่อนับ/ดูต่อ)</span></div><div class="tag-grid">' + tiles + '</div>';
+}
 function renderStockTags() {
   var el = $('stkTagCard'); if (!el) return;
+  var rk0 = tagRoundKey();
+  if (rk0 && (!KD.tagRanges || KD.tagRanges.rk !== rk0) && !renderStockTags.loading) {   // โหลดทะเบียนป้ายที่ออกในรอบนี้ครั้งเดียว แล้ววาดผังใหม่
+    renderStockTags.loading = true;
+    api('getTagLabels', rk0).then(function (d) { KD.tagRanges = { rk: rk0, ranges: (d && d.ranges) || [] }; }, function () { KD.tagRanges = { rk: rk0, ranges: [] }; })
+      .then(function () { renderStockTags.loading = false; renderStockTags(); });
+  }
   var tags = tagCompute(), list = Object.keys(tags).sort(), open = store('pda_stk_tag') === '1';
-  el.innerHTML = '<div class="find-box stk-pubbox"><button type="button" class="kd-loc-head" id="stkTagT"><span>🏷️ <b>กอง / พาเลท</b> — นับตามป้ายเลข · นับแล้ว ' + list.length + ' กอง</span><span>' + (open ? '▲' : '▼') + '</span></button>' +
+  el.innerHTML = '<div class="find-box stk-pubbox"><button type="button" class="kd-loc-head" id="stkTagT"><span>🏷️ <b>กอง / พาเลท</b> — นับตามป้ายเลข · นับแล้ว ' + list.length + ' กอง</span><span>' + (open ? '▲' : '▼') + '</span></button>' + tagGridHtml(tags) +
     (open ? '<div class="small muted">ของที่ไม่มีช่องบนชั้นวาง: แปะป้ายเลข + QR ที่กอง/พาเลท แล้วสแกนป้าย (หรือพิมพ์เลข) → สแกน/ใส่จำนวนของในกองนั้น · ใช้กติการอบนับและคนละคนเหมือนช่องปกติ</div>' +
       '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="tagNo" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="สแกน / พิมพ์ เลขกอง"></div>' +
       '<button class="btn primary" id="tagGo">นับกองนี้</button><button class="btn" id="tagCam" title="สแกนด้วยกล้อง">📸</button></div>' +
@@ -4375,13 +4399,13 @@ function renderStockTags() {
         return '<button type="button" class="find-zone" data-tagno="' + esc(j) + '">' + esc(tagNo(j)) + ' (' + tags[j].n + ')' + (mk ? ' ✔ รอบ ' + (ps - 1) + ' เสร็จ' : ' · ยังไม่กดเสร็จ') + '</button>';
       }).join('') + '</div>' : '') : '') + '</div>';
   $('stkTagT').onclick = function () { store('pda_stk_tag', open ? '0' : '1'); renderStockTags(); };
+  Array.prototype.forEach.call(el.querySelectorAll('[data-tagno]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-tagno')); }; });
   if (!open) return;
   function go(v) { tagCode.err = ''; var c = tagCode(v); if (!c) { beep(false); toast(tagCode.err || 'เลขกองไม่ถูกต้อง', 4500); return; } startCountCell(c); }
   $('tagGo').onclick = function () { go($('tagNo').value); };
   $('tagNo').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(this.value); } });
   $('tagCam').onclick = function () { openCameraScanner(function (raw) { go(checkScan(raw).text || raw); }); };
   $('tagPrint').onclick = openTagPrint;
-  Array.prototype.forEach.call(el.querySelectorAll('[data-tagno]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-tagno')); }; });
 }
 // 🖨️ ป้ายกอง: ออกเลขใหม่จากเซิร์ฟเวอร์ (ทะเบียนกลาง แยกตามรอบนับ → ไม่ซ้ำแม้หลายเครื่อง) หรือพิมพ์ซ้ำเลขที่ออกไปแล้ว
 function openTagPrint() {
