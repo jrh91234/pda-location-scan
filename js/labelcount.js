@@ -4,6 +4,7 @@
 // ไม่ผูกกับ DOM — ทดสอบด้วย node ได้ (tools/test-labelcount.js)
 function LabelCounter(opts) {
   opts = opts || {};
+  this.perRow = Math.max(1, Math.round(opts.perRow || 1)); // ดวงต่อแถว (ม้วนที่เรียงหลายดวงขวางหน้ากว้าง): 1 รอบสัญญาณ = 1 แถว
   this.sens = opts.sens || 0.7;       // ความไว (มาก = จับง่ายขึ้น) · ค่าเริ่มต้นค่อนข้างเข้มเพื่อกันนับเกิน
   this.reset();
 }
@@ -52,8 +53,9 @@ LabelCounter.prototype.push = function (v, t) {
     var per = this.period(), minGap = per ? per * 0.5 : 0.06;
     if (t - this.lastT < minGap) return 0;
     if (this.lastT > 0 && t - this.lastT < 5) { this.periods.push(t - this.lastT); if (this.periods.length > 15) this.periods.shift(); }
-    this.lastT = t; this.count += this.dir; if (this.dir > 0) this.up++; else this.down++;
-    return this.dir;
+    var k = this.perRow;
+    this.lastT = t; this.count += this.dir * k; if (this.dir > 0) this.up += k; else this.down += k;
+    return this.dir * k;
   }
   return 0;
 };

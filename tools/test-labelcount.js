@@ -50,4 +50,13 @@ check('wide bright band', sim2({ frames: 900, v: 2, G: 16, gapV: 250, sens: 0.7 
 check('wide band, max sensitivity', sim2({ frames: 900, v: 2, G: 16, gapV: 40, sens: 3 }).count, 900 * 2 / 60, 2);
 check('wide band, min sensitivity', sim2({ frames: 900, v: 2, G: 16, gapV: 40, sens: 0.2 }).count, 900 * 2 / 60, 4);
 { const c = sim2({ frames: 900, v: -2, G: 16, gapV: 40, sens: 0.7 }); check('first motion defines forward even if downward', c.count, 900 * 2 / 60, 2); }
+{ const c = sim2({ frames: 900, v: 2, G: 16, gapV: 40, sens: 0.7 }); }
+{ // 4 ดวงต่อแถว: นับแถวแล้วคูณ 4
+  const r = rnd(11), c = new LC({ sens: 0.7, perRow: 4 }); let pos = 1000, t = 0;
+  for (let f = 0; f < 900; f++) { pos += 2; t += 1 / 30; c.push(world(pos, 60, 16, 170) + (r() - 0.5) * 4, t); }
+  check('4 per row', c.count, 4 * (900 * 2 / 60), 8);
+  const d = new LC({ sens: 0.7, perRow: 4 }); pos = 1000; t = 0; d.motion(0);
+  for (let f = 0; f < 300; f++) { pos += 2; t += 1 / 30; d.push(world(pos, 60, 16, 170) + (r() - 0.5) * 4, t); }
+  check('perRow default returns row multiple', Math.abs(d.count % 4), 0, 0);
+}
 process.exit(ok ? 0 : 1);
