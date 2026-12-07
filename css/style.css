@@ -940,3 +940,9 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
   main.view-kd > #mapOut { grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); }
   main.view-kd .cell { height: 38px; font-size: 14px; }
 }
+
+/* เลือกคลังบนผัง Kingdee */
+.kd-whbar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; margin-bottom: 8px; }
+.kd-whbar .kda-chip { cursor: pointer; border: 1px solid var(--line); background: #f4f7fb; }
+.kd-whbar .kda-chip.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.cell.wh-dim { opacity: .18; filter: grayscale(.8); }

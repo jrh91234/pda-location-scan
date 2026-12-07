@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-1023'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-1028'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3200,7 +3200,7 @@ function renderMapGrid() {
   // เก็บตำแหน่งเลื่อนแนวนอนของแต่ละแถว (มือถือ) ไว้ เพื่อไม่ให้เด้งกลับตอนอัปเดตอัตโนมัติ
   var keepScroll = {};
   Array.prototype.forEach.call(out.querySelectorAll('.rack-scroll'), function (el, i) { if (el.scrollLeft) keepScroll[i] = el.scrollLeft; });
-  out.innerHTML = (shown.length > 1 ? shown.map(function (z) {
+  out.innerHTML = (KDV ? kdWhBarHtml() : '') + (shown.length > 1 ? shown.map(function (z) {
     return '<div class="zone-col"><div class="zone-head">โซน ' + esc(z) + '</div>' + zoneHtml(z) + '</div>';
   }).join('') : zoneHtml(MAP.zone)) + (S.view === 'stock' ? '<p class="muted small center">ตัวเลขในช่อง = นับไปแล้วกี่ครั้ง · เขียว = ตรง Kingdee (จบ) · แตะช่องเพื่อเริ่มสแกนนับ</p>' : KDV ? '<p class="muted small center">ตัวเลขในช่อง: ⚪ = จำนวนรายการใน Kingdee · 🟡 = จำนวนรายการที่ไม่ตรง · 🟣 = จำนวนรายการที่เกิน · แตะช่องเพื่อดูตารางเทียบ</p>'
     : '<p class="muted small center">ตัวเลขในช่อง = จำนวนกล่อง (ถ้ามากกว่า 1) · แตะช่องเพื่อดูของในช่องนั้น</p>');
@@ -5186,6 +5186,33 @@ function renderKdSummary(x) {
   renderTvPanel(x, nOk);
   renderKdList(x);
 }
+// เลือกคลัง (Warehouse ของ Kingdee) บนผัง: ช่องที่ไม่มีของจากคลังที่เลือกจะจางลง
+var KDW = { wh: store('pda_kd_wh') || '', sig: '', locs: {}, list: [] };
+function kdWhIndex() {
+  var sig = KD.rows.length + '|' + KD.snapshotAt;
+  if (KDW.sig === sig) return KDW;
+  var locs = {}, cnt = {};
+  KD.rows.forEach(function (r) {
+    if (r[0] === 'Public area' || !LOCATION_SET[r[0]] || !r[7]) return;
+    (locs[r[0]] = locs[r[0]] || {})[r[7]] = 1; cnt[r[7]] = (cnt[r[7]] || 0) + 1;
+  });
+  KDW.sig = sig; KDW.locs = locs; KDW.list = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; });
+  if (KDW.wh && KDW.list.indexOf(KDW.wh) < 0) KDW.wh = '';
+  return KDW;
+}
+function kdWhBarHtml() {
+  var w = kdWhIndex();
+  if (w.list.length < 2) return '';
+  return '<div class="kd-whbar"><span class="small muted">🏭 คลัง</span>' +
+    '<button type="button" class="kda-chip' + (w.wh ? '' : ' on') + '" data-kdw="">ทั้งหมด</button>' +
+    w.list.map(function (x) { return '<button type="button" class="kda-chip' + (w.wh === x ? ' on' : '') + '" data-kdw="' + esc(x) + '" title="' + esc(x) + '">' + esc(kdPubWhShort(x)) + '</button>'; }).join('') + '</div>';
+}
+document.addEventListener('click', function (e) {
+  var t = e.target && e.target.closest && e.target.closest('[data-kdw]');
+  if (!t) return;
+  e.preventDefault(); KDW.wh = t.getAttribute('data-kdw') || ''; store('pda_kd_wh', KDW.wh);
+  if (typeof renderMapGrid === 'function') renderMapGrid();
+});
 function kdCellHtml(code, x) {
   var b = x.bins[code], cls = 'cell ' + (b ? 'kd-' + b.st : 'empty');
   var ag = kdColor() === 'age' && b ? kdBinAge().bins[code] : null;
@@ -5198,6 +5225,7 @@ function kdCellHtml(code, x) {
     if (!rd) cls = 'cell ' + (b.na ? 'kd-prog' : 'kd-stk-todo');
     else cls = 'cell kd-rd ' + (b.st === 'match' ? 'kd-rd-ok' : 'kd-rd' + Math.min(rd, 4));
   }
+  if (KDW.wh && b && !((kdWhIndex().locs[code] || {})[KDW.wh])) cls += ' wh-dim';
   if (x.moved && x.moved[code]) cls += ' kd-moved';
   if (KDF.hits && KDF.hits[code]) cls += KDF.hits[code] === 'lot' ? ' kdf-hit' : ' kdf-hit2';
   if (KDF.pkgState === 'found' && KDF.pkgRecs.some(function (x) { return x.location === code; })) cls += ' kdf-pkg-cell';
