@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261207-0359'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261207-0405'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -1003,7 +1003,7 @@ function openLabelCounter(onUse, prevQty, host) {
   function total() { return lc.count + manual; }
   function paint() {
     $('lcN').textContent = total();
-    var ud = $('lcUD'); if (ud) ud.textContent = 'เพิ่ม ▲ ' + lc.up + ' · ถอย ▼ ' + lc.down + (!lc.auto && lc.perRow > 1 ? ' · ' + lc.perRow + ' ดวง/แถว' : '') + (manual ? ' · แก้มือ ' + (manual > 0 ? '+' : '') + manual : '') + (lc.shape ? ' · ตัดทิ้ง ' + (lc.rej + (lc.subs ? lc.subs.reduce(function (n, x) { return n + x.rej; }, 0) : 0)) : '') + (lc.amp ? ' · ความต่างภาพ ' + Math.round(lc.amp) + (lc.amp < lc.minAmp() ? ' (ต่ำไป — เพิ่มความไว/ปรับแสง)' : '') : '');
+    var ud = $('lcUD'); if (ud) ud.textContent = 'เพิ่ม ▲ ' + lc.up + ' · ถอย ▼ ' + lc.down + (!lc.auto && lc.perRow > 1 ? ' · ' + lc.perRow + ' ดวง/แถว' : '') + (manual ? ' · แก้มือ ' + (manual > 0 ? '+' : '') + manual : '') + (lc.shape ? ' · ตัดทิ้ง ' + (lc.rej + (lc.subs ? lc.subs.reduce(function (n, x) { return n + x.rej; }, 0) : 0)) : '') + (' · ช่อง' + FN[feat] + (lc.amp ? ' · ความต่างภาพ ' + Math.round(lc.amp) + (lc.amp < lc.minAmp() ? ' (ต่ำไป — เพิ่มความไว/ปรับแสง)' : '') : ''));
     var cc = $('lcCols'); if (cc) cc.textContent = !lc.auto ? '' : lc.subs ? '✓ พบ ' + lc.subs.length + ' คอลัมน์ — นับแยกแต่ละคอลัมน์' : lc.groups ? '✓ พบ 1 คอลัมน์' : 'กำลังตรวจคอลัมน์… (หมุนม้วนต่อเนื่องสักครู่)';
     var pr = $('lcPerRow'); if (pr) pr.style.opacity = lc.auto ? 0.45 : 1;
     overlay();
@@ -1044,26 +1044,40 @@ function openLabelCounter(onUse, prevQty, host) {
   function stop() { alive = false; running = false; if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); }
   if (host) { window.lcStopInline = stop; window.lcApi = { total: total, reset: function () { lc.reset(); manual = 0; paint(); } }; }
   // ดึงค่าความสว่างเฉลี่ยของแถบแคบกลางภาพ (ขวางทิศที่ลาเบลวิ่ง) + โปรไฟล์ความสว่างตามแนวเคลื่อนที่ (ใช้หาทิศ)
+  // ช่องสัญญาณที่ใช้วัด: 0 = ความสว่าง, 1 = แดง, 2 = เขียว, 3 = น้ำเงิน — เลือกช่องที่ภาพตัดกันมากที่สุดเอง
+  // (เช่น ลาเบลเหลืองบนพื้นเทา สว่างพอ ๆ กัน แต่ช่องน้ำเงินต่างกันมาก)
+  var FN = ['สว่าง', 'แดง', 'เขียว', 'น้ำเงิน'], feat = 0, fc = [0, 0, 0, 0], fcN = 0;
   function sample() {
     var vw = video.videoWidth, vh = video.videoHeight; if (!vw || !vh) return null;
     var W = 160, H = Math.round(160 * vh / vw); if (cv.width !== W) { cv.width = W; cv.height = H; }
     ctx.drawImage(video, 0, 0, W, H);
-    var d = ctx.getImageData(0, 0, W, H).data, n = horiz ? W : H, m = horiz ? H : W, prof = new Array(n), x, y, lo = Math.round(m * 0.25), hi = Math.round(m * 0.75);
-    for (var i = 0; i < n; i++) {
-      var sum = 0;
-      for (var j = lo; j < hi; j++) { var k = ((horiz ? j : i) * W + (horiz ? i : j)) * 4; sum += 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2]; }
-      prof[i] = sum / (hi - lo);
+    var d = ctx.getImageData(0, 0, W, H).data, n = horiz ? W : H, m = horiz ? H : W, x, f, i, j, q;
+    var lo = Math.round(m * 0.25), hi = Math.round(m * 0.75), bw = Math.max(1, Math.round(n * 0.03)), c0 = Math.round(n / 2 - bw / 2), c1 = c0 + bw;
+    function val(k, ff) { return ff === 0 ? 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2] : d[k + ff - 1]; }
+    var profs = [], res = [];
+    for (f = 0; f < 4; f++) {
+      var prof = new Array(n);
+      for (i = 0; i < n; i++) {
+        var sum = 0;
+        for (j = lo; j < hi; j++) sum += val(((horiz ? j : i) * W + (horiz ? i : j)) * 4, f);
+        prof[i] = sum / (hi - lo);
+      }
+      profs.push(prof);
+      var srt = prof.slice().sort(function (a1, b1) { return a1 - b1; });
+      fc[f] += ((srt[Math.floor(0.95 * (n - 1))] - srt[Math.floor(0.05 * (n - 1))]) - fc[f]) * (fcN ? 0.08 : 1);
     }
-    var bw = Math.max(1, Math.round(n * 0.03)), c0 = Math.round(n / 2 - bw / 2), bs = 0;
-    for (x = c0; x < c0 + bw; x++) bs += prof[x];
-    // โปรไฟล์ตามแนวขวาง (ข้ามหน้ากว้างม้วน) เฉลี่ยตามแถบแคบกลางภาพ — ใช้แยกคอลัมน์ดวง
-    var cross = new Array(m), c1 = c0 + bw;
-    for (var q = 0; q < m; q++) {
+    fcN++;
+    var best = 0; for (f = 1; f < 4; f++) if (fc[f] > fc[best]) best = f;
+    if (best !== feat && fc[best] > fc[feat] * 1.4 + 6 && fcN > 20) { feat = best; lc.retarget(); prevProf = null; }
+    var prof0 = profs[feat], bs = 0;
+    for (x = c0; x < c1; x++) bs += prof0[x];
+    var cross = new Array(m);
+    for (q = 0; q < m; q++) {
       var cs = 0;
-      for (x = c0; x < c1; x++) { var k2 = ((horiz ? q : x) * W + (horiz ? x : q)) * 4; cs += 0.299 * d[k2] + 0.587 * d[k2 + 1] + 0.114 * d[k2 + 2]; }
+      for (x = c0; x < c1; x++) cs += val(((horiz ? q : x) * W + (horiz ? x : q)) * 4, feat);
       cross[q] = cs / bw;
     }
-    return { v: bs / bw, prof: prof, cross: cross };
+    return { v: bs / bw, prof: prof0, cross: cross };
   }
   function tick() {
     if (!alive) return;
