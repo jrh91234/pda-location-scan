@@ -675,9 +675,10 @@ function uploadPhoto(p) {
     const scan = readAll_(sheet_()).filter(function (r) { return String(r.scan_id) === scanId; })[0];
     const cscan = scan ? null : readCountScans_(countScansSheet_()).filter(function (r) { return String(r.scan_id) === scanId; })[0];
     const pallet = (scan || cscan) ? null : scrapFind_(scanId); // รูปของพาเลท Scrap ใช้ระบบรูปเดียวกัน (scan_id = เลขพาเลท)
-    const emp = (scan || cscan || pallet) ? null : scanId.match(/^EMPTY~([^~]+)~(\d+)~/); // รูปยืนยันช่องว่าง (ปิดโดยไม่พบของ)
-    const loc = scan ? String(scan.location) : cscan ? String(cscan.location) : pallet ? 'SCRAP' : emp ? emp[1] : '';
-    const part = scan ? String(scan.part_code) : cscan ? String(cscan.part_code) : pallet ? scanId : emp ? 'EMPTY-P' + emp[2] : '';
+    const tga = (scan || cscan || pallet) ? null : scanId.match(/^TAGACT~([^~]+)~/); // รูปตำแหน่งป้ายกองที่แปะ (Active)
+    const emp = (scan || cscan || pallet || tga) ? null : scanId.match(/^EMPTY~([^~]+)~(\d+)~/); // รูปยืนยันช่องว่าง (ปิดโดยไม่พบของ)
+    const loc = scan ? String(scan.location) : cscan ? String(cscan.location) : pallet ? 'SCRAP' : tga ? tga[1] : emp ? emp[1] : '';
+    const part = scan ? String(scan.part_code) : cscan ? String(cscan.part_code) : pallet ? scanId : tga ? 'TAG-ACTIVE' : emp ? 'EMPTY-P' + emp[2] : '';
     const now = new Date();
     const name = [loc || 'NOLOC', (part || 'item').replace(/[\/:*?"<>|]/g, '_').slice(0, 40),
                   Utilities.formatDate(now, TZ, 'yyyyMMdd-HHmmss'), id.slice(0, 6)].join('_') + (mime === 'image/png' ? '.png' : '.jpg');
@@ -915,15 +916,15 @@ function issueTagLabels(roundKey, count, digits, by) {
 }
 // ===== ป้ายกอง/พาเลท: สแกนตอนแปะป้าย = "Active" (เลขนี้ถูกใช้แล้ว แต่ยังไม่ได้นับ) กันสับสนว่ามีกี่พาเลท =====
 const TAGACT_SHEET = 'TagActive';
-const TAGACT_HEADERS = ['at', 'location', 'by'];
+const TAGACT_HEADERS = ['at', 'location', 'by', 'photo_sid'];
 function tagActMap_(roundKey) {
   const sh = book_().getSheetByName(TAGACT_SHEET), out = {};
   if (!sh || sh.getLastRow() < 2) return out;
   const pre = 'TAG-' + roundKey + '-';
-  sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(function (r) {
+  sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach(function (r) {
     const loc = String(r[1] || '');
     if (loc.indexOf(pre) !== 0 || out[loc]) return;
-    out[loc] = [r[0] instanceof Date ? Utilities.formatDate(r[0], book_().getSpreadsheetTimeZone() || TZ, 'yyyy-MM-dd HH:mm:ss') : String(r[0] || ''), String(r[2] || '')];
+    out[loc] = [r[0] instanceof Date ? Utilities.formatDate(r[0], book_().getSpreadsheetTimeZone() || TZ, 'yyyy-MM-dd HH:mm:ss') : String(r[0] || ''), String(r[2] || ''), String(r[3] || '')];
   });
   return out;
 }
@@ -933,7 +934,9 @@ function getTagActive(roundKey) {
   return { round_key: roundKey, active: tagActMap_(roundKey) };
 }
 /** สแกนป้ายตอนแปะ → จดว่า Active (ซ้ำได้ ไม่เขียนทับ) */
-function activateTag(roundKey, loc, by) {
+function activateTag(roundKey, loc, by, photoSid) {
+  photoSid = clean_(photoSid, 64);
+  if (photoSid && photoSid.indexOf('TAGACT~' + String(loc || '').toUpperCase() + '~') !== 0) photoSid = '';
   roundKey = clean_(roundKey, 20); loc = clean_(loc, 40).toUpperCase();
   if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
   if (!new RegExp('^TAG-' + roundKey + '-[A-Z0-9][A-Z0-9_-]{0,12}$').test(loc)) throw new Error('เลขป้ายไม่ถูกต้อง');
@@ -944,9 +947,9 @@ function activateTag(roundKey, loc, by) {
     if (!cur[loc]) {
       const ss = book_();
       let sh = ss.getSheetByName(TAGACT_SHEET);
-      if (!sh) { sh = ss.insertSheet(TAGACT_SHEET); sh.getRange(1, 1, 1, 3).setValues([TAGACT_HEADERS]); sh.setFrozenRows(1); sh.getRange(1, 1, sh.getMaxRows(), 3).setNumberFormat('@'); }
-      sh.appendRow([fmt_(new Date()), loc, clean_(by, 60)]);
-      cur[loc] = [fmt_(new Date()), clean_(by, 60)];
+      if (!sh) { sh = ss.insertSheet(TAGACT_SHEET); sh.getRange(1, 1, 1, 4).setValues([TAGACT_HEADERS]); sh.setFrozenRows(1); sh.getRange(1, 1, sh.getMaxRows(), 4).setNumberFormat('@'); }
+      sh.appendRow([fmt_(new Date()), loc, clean_(by, 60), photoSid]);
+      cur[loc] = [fmt_(new Date()), clean_(by, 60), photoSid];
       return { new: true, active: cur };
     }
     return { new: false, active: cur };
