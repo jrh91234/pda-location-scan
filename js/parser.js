@@ -5,8 +5,6 @@
 //  3) ข้อความ  Material code: X|Lot: Y|Qty: 10
 //  4) อย่างอื่น → เก็บข้อความเดิมเป็นรหัสสินค้า
 
-var LOCATION_SET = {};
-(window.LOCATIONS || []).forEach(function (c) { LOCATION_SET[c] = true; });
 
 // ช่องที่ไม่มีอยู่จริงแล้ว (ถูกรวมเข้าแถวอื่น) — เลือก/สแกน/บันทึกไม่ได้
 var LOCKED_LOC_PREFIXES = ['CH-01-'];
@@ -16,6 +14,10 @@ function locLocked(loc) {
 }
 function lockedLocMsg(loc) { return '⛔ ช่อง ' + String(loc || '').toUpperCase() + ' ไม่มีจริงแล้ว — เลือกไม่ได้'; }
 
+// ตัดช่องที่ล็อกออกจากรายการช่อง → ผัง / ตัวหารความคืบหน้า (x / 30) / ตัวเลือกช่อง ไม่นับช่องเหล่านี้ (ป้ายช่องที่ล็อกยังถูกรู้จักใน asLocation เพื่อแจ้ง "ไม่มีจริงแล้ว")
+window.LOCATIONS = (window.LOCATIONS || []).filter(function (c) { return !locLocked(c); });
+var LOCATION_SET = {};
+(window.LOCATIONS || []).forEach(function (c) { LOCATION_SET[c] = true; });
 function normalizeScan(text) {
   // DataWedge อาจส่ง CR/LF/TAB ติดมา — ตัดออก
   return String(text || '').replace(/[\r\n\t]+/g, '').trim();
@@ -41,7 +43,9 @@ function checkScan(raw) {
 function asLocation(text) {
   var t = normalizeScan(text).toUpperCase();
   if (/^PUB-[A-Z0-9][A-Z0-9_-]{0,30}$/.test(t)) return t; // Public area: ป้ายเลขงาน (PUB-<เลขงาน>) ใช้เป็นช่องเสมือน
-  return LOCATION_SET[t] ? t : null;
+  if (LOCATION_SET[t]) return t;
+  if (/^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/.test(t) && locLocked(t)) return t;   // ช่องที่ถูกตัดออกแล้ว → ให้ชั้นบนแจ้ง "ไม่มีจริงแล้ว"
+  return null;
 }
 
 var FIELD_KEYS = {
