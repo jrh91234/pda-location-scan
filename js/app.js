@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0456'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0715'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5713,7 +5713,39 @@ function kdWhBarHtml() {
   return '<div class="kd-whbar"><label class="small muted" for="kdWhSel">🏭 คลัง</label>' +
     '<select id="kdWhSel" class="field kd-whsel"><option value="">ทั้งหมด</option>' +
     w.list.map(function (x) { return '<option value="' + esc(x) + '"' + (w.wh === x ? ' selected' : '') + '>' + esc(kdPubWhShort(x)) + (kdPubWhShort(x) !== x ? ' — ' + esc(x) : '') + '</option>'; }).join('') + '</select>' +
-    (w.wh ? '<span class="small muted">อายุเฉลี่ยและสีนับเฉพาะคลังนี้</span>' : '') + '</div>';
+    (w.wh ? '<span class="small muted">อายุเฉลี่ยและสีนับเฉพาะคลังนี้</span>' : '') + ' <button type="button" class="btn small" id="kdMvRow">🛠 รวมแถว</button></div>';
+}
+document.addEventListener('click', function (e) { var t = e.target; if (t && t.id === 'kdMvRow') kdMoveRows(); });
+// แอดมินรวมแถว: ย้ายรายการนับของแถวหนึ่งไปอีกแถวตามเลขช่องเดิม (เช่น CH-01-02A → CH-02-02A) · ช่องที่ชนกันจะข้าม
+function kdMoveRows() {
+  if (!S.user) { openUserModal(); return; }
+  openModal('<h3>🛠 รวมแถว (แอดมิน)</h3>' +
+    '<p class="small">ย้ายรายการนับ <b>รอบปัจจุบัน</b> จากแถวเดิมไปแถวใหม่ <b>เลขช่องเดิม</b> (เช่น CH-01-02A → CH-02-02A) · ช่องปลายทางที่มีการนับอยู่แล้วจะ<b>ข้าม</b> ไม่ผสมยอดให้</p>' +
+    '<div class="grid2"><div><label>จากแถว</label><input id="mvFrom" class="field" value="CH-01-" autocapitalize="characters" autocomplete="off"></div>' +
+    '<div><label>ไปแถว</label><input id="mvTo" class="field" value="CH-02-" autocapitalize="characters" autocomplete="off"></div></div>' +
+    '<div id="mvPrev" class="small muted"></div>' +
+    '<label>🔒 รหัสแอดมิน</label><input id="mvPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
+    '<div class="actions"><button class="btn primary" id="mvOk">ดูตัวอย่าง</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
+  $('mCancel').onclick = closeModal;
+  var stage = 0;
+  ['mvFrom', 'mvTo'].forEach(function (id) { $(id).oninput = function () { stage = 0; $('mvOk').textContent = 'ดูตัวอย่าง'; $('mvPrev').textContent = ''; }; });
+  $('mvOk').onclick = function () {
+    var pin = $('mvPin').value.trim(); if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); $('mvPin').focus(); return; }
+    var b = this, apply = stage === 1; b.disabled = true;
+    api('adminMoveLocPrefix', { from: $('mvFrom').value.trim(), to: $('mvTo').value.trim(), apply: apply }, S.user, pin).then(function (res) {
+      b.disabled = false;
+      var mv = res.moves || [], col = res.collisions || [];
+      if (apply) {
+        closeModal(); if (res.countState) setKdCount(res.countState);
+        loadCountScans(true); kdRefreshViews(); try { renderStockTags(); renderKdLoc(); } catch (e2) { /* ไม่อยู่หน้านี้ */ }
+        toast('ย้ายแล้ว ' + mv.length + ' ช่อง' + (col.length ? ' · ข้าม ' + col.length + ' ช่อง (ชน)' : ''), 4500); return;
+      }
+      if (!mv.length && !col.length) { $('mvPrev').innerHTML = '⚠ ไม่พบรายการนับในแถว ' + esc(res.from) + ' ของรอบนี้'; return; }
+      $('mvPrev').innerHTML = '<b>จะย้าย ' + mv.length + ' ช่อง</b>:<br>' + mv.slice(0, 30).map(function (x) { return esc(x.from) + ' → ' + esc(x.to) + ' (' + x.n + ' รายการ)'; }).join('<br>') + (mv.length > 30 ? '<br>… อีก ' + (mv.length - 30) + ' ช่อง' : '') +
+        (col.length ? '<br><b style="color:#c62f2f">ข้าม ' + col.length + ' ช่อง (ปลายทางมีข้อมูลแล้ว):</b><br>' + col.map(function (x) { return esc(x.from) + ' → ' + esc(x.to) + ' (' + x.n + ' รายการ)'; }).join('<br>') : '');
+      if (mv.length) { stage = 1; b.textContent = '✔ ยืนยันย้าย ' + mv.length + ' ช่อง'; }
+    }, function (err) { b.disabled = false; beep(false); toast(err.message, 3500); $('mvPin').value = ''; });
+  };
 }
 document.addEventListener('change', function (e) {
   var t = e.target; if (!t || t.id !== 'kdWhSel') return;

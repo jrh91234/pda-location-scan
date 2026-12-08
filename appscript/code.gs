@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, activateTag: activateTag, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, activateTag: activateTag, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
@@ -1442,6 +1442,52 @@ function adminSplitPass(opts, by, pin) {
       }
     });
     return { applied: apply, who: who, locs: out, skipped: skipped, countState: apply ? getCountState() : null };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** แอดมินรวมแถว: ย้ายรายการนับ (รอบปัจจุบัน) จากช่อง <from>NN-X ไป <to>NN-X เลขช่องเดิม เช่น CH-01-02A → CH-02-02A
+ *  ช่องปลายทางที่มีการนับ/ปิดนับอยู่แล้ว = ชนกัน → ข้าม (ไม่ผสมยอดเอง) · apply=false → แค่ดูตัวอย่าง */
+function adminMoveLocPrefix(opts, by, pin) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  opts = opts || {};
+  const from = clean_(opts.from, 12).toUpperCase(), to = clean_(opts.to, 12).toUpperCase(), apply = !!opts.apply;
+  if (!/^[A-Z]+-\d+-$/.test(from) || !/^[A-Z]+-\d+-$/.test(to) || from === to) throw new Error('รูปแบบแถวไม่ถูกต้อง (เช่น CH-01- → CH-02-)');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const round = countRound_(), rs = String((round && round.start) || '');
+    if (!rs) throw new Error('ยังไม่มีรอบนับ');
+    const sh = countScansSheet_();
+    const rows = readCountScans_(sh).filter(function (r) { return String(r.status || '') !== 'deleted' && String(r.round_start || '') === rs; });
+    const used = {};   // ช่องปลายทางที่มีข้อมูลอยู่แล้ว
+    rows.forEach(function (r) { const l = String(r.location || ''); if (l.indexOf(to) === 0) used[l] = 1; });
+    const ms = markSheet_(), mrows = ms.getLastRow() > 1 ? ms.getRange(2, 1, ms.getLastRow() - 1, MARK_HEADERS.length).getValues() : [];
+    const marks = [], stz = book_().getSpreadsheetTimeZone() || TZ;   // [แถวในชีต, loc]
+    mrows.forEach(function (m, i) {
+      const l = String(m[1] || ''), at = m[0] instanceof Date ? Utilities.formatDate(m[0], stz, 'yyyy-MM-dd HH:mm:ss') : String(m[0] || '');
+      if (!l || at < rs) return;   // ของรอบเก่า ไม่แตะ (เทียบแบบเดียวกับ getCountState)
+      if (l.indexOf(to) === 0) used[l] = 1;
+      if (l.indexOf(from) === 0) marks.push([i + 2, l]);
+    });
+    const byLoc = {};
+    rows.forEach(function (r) { const l = String(r.location || ''); if (l.indexOf(from) === 0) (byLoc[l] = byLoc[l] || []).push(r); });
+    marks.forEach(function (x) { byLoc[x[1]] = byLoc[x[1]] || []; });
+    const moves = [], collide = [], now = new Date();
+    Object.keys(byLoc).sort().forEach(function (l) {
+      const nl = to + l.slice(from.length);
+      if (used[nl]) { collide.push({ from: l, to: nl, n: byLoc[l].length }); return; }
+      moves.push({ from: l, to: nl, n: byLoc[l].length });
+      if (!apply) return;
+      byLoc[l].forEach(function (r) {
+        const set = function (h, v) { sh.getRange(r._row, COUNT_SCANS_HEADERS.indexOf(h) + 1).setValue(v); };
+        set('location', nl); set('edited_by', clean_(by, 60)); set('edited_at', now);
+        set('edit_note', clean_('[แอดมินรวมแถว] ย้ายจาก ' + l + (r.edit_note ? ' · ' + r.edit_note : ''), 200));
+      });
+      marks.forEach(function (x) { if (x[1] === l) ms.getRange(x[0], 2).setValue(nl); });
+    });
+    return { applied: apply, from: from, to: to, moves: moves, collisions: collide, countState: apply ? getCountState() : null };
   } finally {
     lock.releaseLock();
   }
