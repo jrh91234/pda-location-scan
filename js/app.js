@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0158'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0224'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -507,6 +507,8 @@ function camContinuous(raw) {
   var p = parseQr(text);
   var d = { qr_raw: p.qr_raw, part_code: p.part_code, lot_no: p.lot_no, qty: p.qty, unit: p.unit, pkg_ref: p.pkg_ref,
             scanned_at: new Date().toISOString(), dupChecked: false, dup: null };
+  var oc = kdPkgOtherCounter(d);
+  if (oc) { beep(false); return { cls: 'err', html: kdPkgOtherMsg(oc, d) }; }
   var dup = draftDup(d);
   if (dup) {
     beep(false);
@@ -552,6 +554,22 @@ function pkgKey(v) { return String(v == null ? '' : v).trim().toUpperCase().repl
 function samePkgOf(a, b) {
   return !!(a && b && pkgKey(a.pkg_ref) && String(a.part_code || '').toUpperCase() === String(b.part_code || '').toUpperCase() &&
     String(a.lot_no || '') === String(b.lot_no || '') && pkgKey(a.pkg_ref) === pkgKey(b.pkg_ref) && a.qr_raw !== b.qr_raw);
+}
+// นับสต๊อก: Pkg เดียวกันถูกคนอื่นบันทึกไว้ในช่อง/ครั้งนี้แล้ว (ยังไม่ปิด) → ห้ามสแกนซ้ำข้ามคน (กันยอดเบิ้ลจากผู้นับ 2 คนซ้อนกัน)
+function kdPkgOtherCounter(d) {
+  if (!isStockScan() || !d || !S.location || !S.user || !pkgKey(d.pkg_ref)) return null;
+  var loc = S.location, pass = kdCurrentPass(loc), me = String(S.user).trim().toLowerCase(), hit = null;
+  stockAllRawItems().some(function (it) {
+    if (it.loc !== loc || it.pass !== pass || isTestUser(it.by) || String(it.by || '').trim().toLowerCase() === me) return false;
+    if (String(it.part || '').toUpperCase() !== String(d.part_code || '').toUpperCase() || String(it.lot || '') !== String(d.lot_no || '')) return false;
+    var pk = ''; if (it.qr && !/^MANUAL\|/.test(it.qr)) { try { pk = (parseQr(it.qr) || {}).pkg_ref || ''; } catch (e) { /* QR อ่านไม่ได้ */ } }
+    if (pkgKey(pk) !== pkgKey(d.pkg_ref)) return false;
+    hit = it; return true;
+  });
+  return hit;
+}
+function kdPkgOtherMsg(it, d) {
+  return '⛔ <b>' + esc(d.part_code) + '</b> Pkg ' + esc(d.pkg_ref) + ' ถูก <b>' + esc(it.by) + '</b> บันทึกไว้ในช่อง ' + esc(S.location) + ' ' + esc(kdPassText(it.pass)) + ' แล้ว (ยังไม่ปิด) — ไม่ได้บันทึกซ้ำ<br><span class="small">ให้ ' + esc(it.by) + ' กด "นับเสร็จ" ก่อน แล้วค่อยนับครั้งที่ ' + (it.pass + 1) + ' · หรือแจ้งแอดมิน</span>';
 }
 function localSamePkg(d) {
   if (!PKG_RULE_ON) return [];
@@ -716,6 +734,8 @@ function saveDraft() {
     var cb = $('dCam'); if (cb) { cb.classList.add('warn'); cb.focus(); }
     return;
   }
+  var oc = kdPkgOtherCounter(d);
+  if (oc) { beep(false); setMsg('err', kdPkgOtherMsg(oc, d)); return; }
   var dup = draftDup(d);
   if (dup) { beep(false); setMsg('err', dupMsg(dup)); return; }
   if (!stMode && !d.pkgChoice && draftSamePkg(d).length) { beep(false); setMsg('err', pkgDupMsg(draftSamePkg(d))); renderDraft(); return; }
@@ -5807,6 +5827,8 @@ function kdBoxFormula(c) {
 document.addEventListener('click', function (e) {
   var t = e.target && e.target.closest && e.target.closest('[data-reopen]');
   if (t) { e.preventDefault(); kdReopenLast(t.getAttribute('data-reopen')); }
+  var sp = e.target && e.target.closest && e.target.closest('[data-splitpass]');
+  if (sp) { e.preventDefault(); kdSplitPass(sp.getAttribute('data-splitpass')); return; }
   var td = e.target && e.target.closest && e.target.closest('[data-admdel]');
   if (td) { e.preventDefault(); var dp = td.getAttribute('data-admdel').split('|'); kdAdminDelete(dp[0], Number(dp[1])); }
   var ta = e.target && e.target.closest && e.target.closest('[data-adopt]');
@@ -5816,6 +5838,47 @@ document.addEventListener('click', function (e) {
 });
 // แอดมินเลือกว่าจะยึดยอดครั้งที่ไหนเป็นยอดจริงของช่อง/กอง (เมื่อแต่ละครั้งไม่ตรงกัน) · ใส่รหัสแอดมิน · ยึดซ้ำครั้งเดิม = ยกเลิก
 // แอดมินลบยอดที่ผู้นับบันทึกไว้ (ของครั้งที่ N ในช่อง/กอง) · เลือกรายการได้ · ต้องใส่หมายเหตุ + รหัสแอดมิน
+// แอดมิน: ผู้นับ 2 คนบันทึกซ้อนกันในครั้งที่ 1 (คนแรกยังไม่ปิด) → ย้ายคนที่ 2 ไปเป็นครั้งที่ 2 · ดูตัวอย่างก่อนยืนยัน
+function kdSplitPass(loc) {
+  if (!S.user) { openUserModal(); return; }
+  var names = [];
+  stockAllRawItems().forEach(function (it) { if (it.loc === loc && it.pass === 1 && !isTestUser(it.by) && it.by && names.indexOf(it.by) < 0) names.push(it.by); });
+  if (names.length < 2) { toast('ครั้งที่ 1 ของช่องนี้มีผู้นับคนเดียว', 3000); return; }
+  openModal('<h3>↪ แยกผู้นับเป็นครั้งที่ 2</h3>' +
+    '<p class="small">' + esc(virtName(loc)) + ' · ครั้งที่ 1 มีผู้นับ <b>' + names.map(esc).join(', ') + '</b> บันทึกซ้อนกัน<br>เลือกคนที่จะ <b>ย้ายไปเป็นครั้งที่ 2</b> (ยอดครั้งที่ 1 จะเหลือของคนอื่น)</p>' +
+    names.map(function (n, i) { return '<label class="radio"><input type="radio" name="spWho" value="' + esc(n) + '"' + (i === names.length - 1 ? ' checked' : '') + '> ย้าย <b>' + esc(n) + '</b></label>'; }).join('') +
+    '<label class="radio"><input type="radio" name="spScope" value="loc" checked> เฉพาะช่องนี้</label>' +
+    '<label class="radio"><input type="radio" name="spScope" value="all"> ทุกช่องในรอบนี้ที่คนนี้บันทึกซ้อนกับคนอื่น</label>' +
+    '<div id="spPrev" class="small muted"></div>' +
+    '<label>🔒 รหัสแอดมิน</label><input id="spPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
+    '<div class="actions"><button class="btn primary" id="spOk">ดูตัวอย่าง</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
+  $('mCancel').onclick = closeModal;
+  var stage = 0;
+  function args(apply) {
+    var who = (document.querySelector('input[name=spWho]:checked') || {}).value, sc = (document.querySelector('input[name=spScope]:checked') || {}).value;
+    return { who: who, loc: sc === 'all' ? '' : loc, apply: apply };
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('input[name=spWho],input[name=spScope]'), function (x) { x.onchange = function () { stage = 0; $('spOk').textContent = 'ดูตัวอย่าง'; $('spPrev').textContent = ''; }; });
+  $('spOk').onclick = function () {
+    var pin = $('spPin').value.trim(); if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); $('spPin').focus(); return; }
+    var b = this; b.disabled = true;
+    var apply = stage === 1;
+    api('adminSplitPass', args(apply), S.user, pin).then(function (res) {
+      b.disabled = false;
+      var n = (res.locs || []).length;
+      if (apply) {
+        closeModal(); if (res.countState) setKdCount(res.countState);
+        loadCountScans(true); kdRefreshViews(); try { renderStockTags(); renderKdLoc(); } catch (e) { /* ไม่อยู่หน้านี้ */ }
+        toast('ย้ายแล้ว ' + n + ' ช่อง', 3500); return;
+      }
+      if (!n) { $('spPrev').innerHTML = '⚠ ไม่มีช่องที่ต้องย้าย' + ((res.skipped || []).length ? ' (ข้าม ' + res.skipped.length + ' ช่อง: ' + res.skipped.map(function (x) { return esc(x.loc) + ' ' + esc(x.why); }).join(', ') + ')' : ''); return; }
+      $('spPrev').innerHTML = '<b>จะย้าย ' + n + ' ช่อง</b> (ผู้นับ ' + esc(res.who) + ' → ครั้งที่ 2):<br>' + res.locs.slice(0, 40).map(function (x) {
+        return esc(x.loc) + ' · ย้าย ' + x.moved + ' รายการ · ครั้งที่ 1 เหลือของ ' + esc(x.others.join(', ')) + (x.closePass2 ? ' · ปิดครั้งที่ 2 ให้' : '');
+      }).join('<br>') + (n > 40 ? '<br>… อีก ' + (n - 40) + ' ช่อง' : '') + ((res.skipped || []).length ? '<br>ข้าม ' + res.skipped.length + ' ช่อง (มีครั้งที่ 2 อยู่แล้ว)' : '');
+      stage = 1; b.textContent = '✔ ยืนยันย้าย ' + n + ' ช่อง';
+    }, function (err) { b.disabled = false; beep(false); toast(err.message, 3500); $('spPin').value = ''; });
+  };
+}
 function kdAdminDelete(loc, pass) {
   if (!S.user) { openUserModal(); return; }
   var items = stockAllRawItems().filter(function (it) { return it.loc === loc && it.pass === pass && !isTestUser(it.by); });
@@ -6023,6 +6086,7 @@ function kdPassHistHtml(loc) {
       var adp = ((cnt.adopt || {})[loc] || [])[0] === p;
       return '<th class="num">' + (adp ? '📌 ' : '') + 'ครั้งที่ ' + p + '<br><span class="small muted">' + (byP[p] ? '👤 ' + esc(byP[p].join(', ')) : '—') + '</span>' +
         '<br><span class="small ' + (cl ? '' : 'muted') + '">' + (cl ? '✔ ปิด ' + esc(String(cl[0]).slice(11, 16)) : 'ยังไม่ปิด') + '</span>' +
+        (p === 1 && byP[p] && byP[p].length > 1 ? '<br><button type="button" class="btn small" data-splitpass="' + esc(loc) + '">↪ แยกผู้นับคนที่ 2 เป็นครั้งที่ 2</button>' : '') +
         (byP[p] ? '<br><button type="button" class="btn small danger" data-admdel="' + esc(loc) + '|' + p + '">🗑 ลบยอด</button>' : '') +
         (byP[p] ? '<br><button type="button" class="btn small" data-adopt="' + esc(loc) + '|' + p + '">' + (adp ? '✓ ยึดอยู่' : '📌 ยึดยอดนี้') + '</button>' : '') + '</th>';
     }).join('') + '</tr></thead><tbody>' +

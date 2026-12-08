@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getTagActive: getTagActive, activateTag: activateTag, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, getTagActive: getTagActive, adminSplitPass: adminSplitPass, activateTag: activateTag, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountLocation: updateCountLocation,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
@@ -1392,6 +1392,56 @@ function adminDeleteCountScans(scanIds, by, pin, note) {
   let n = 0;
   ids.forEach(function (id) { deleteCountScan(id, by, '[แอดมินลบ] ' + note); n++; });
   return { deleted: n, countState: getCountState() };
+}
+
+/**
+ * แอดมิน: แยก "ผู้นับคนที่ 2" ที่บันทึกซ้อนอยู่ในครั้งที่ 1 ของช่องเดียวกัน ให้ไปเป็นครั้งที่ 2
+ * opts = { who: ชื่อผู้นับที่จะย้าย, loc: (ว่าง = ทุกช่องในรอบนี้ที่ 'who' ซ้อนกับคนอื่น), apply: true/false (false = ดูตัวอย่าง) }
+ * - ย้ายเฉพาะรายการที่ยังไม่ถูกลบ ในรอบนับปัจจุบัน และอยู่ครั้งที่ 1 · ข้ามช่องที่มีครั้งที่ 2 อยู่แล้ว
+ * - ถ้าครั้งที่ 1 ของช่องนั้นถูกกด "นับเสร็จ" ไว้แล้ว จะบันทึกการปิดครั้งที่ 2 ให้ด้วย (ผู้ปิด = who)
+ */
+function adminSplitPass(opts, by, pin) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  opts = opts || {};
+  const who = clean_(opts.who, 60), wk = who.toLowerCase();
+  if (!who) throw new Error('ระบุชื่อผู้นับที่จะย้าย');
+  const onlyLoc = clean_(opts.loc, 30), apply = !!opts.apply;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const round = countRound_(), rs = String((round && round.start) || '');
+    const sh = countScansSheet_();
+    const rows = readCountScans_(sh).filter(function (r) {
+      return String(r.status || '') !== 'deleted' && String(r.round_start || '') === rs && (!onlyLoc || String(r.location) === onlyLoc);
+    });
+    const byLoc = {};
+    rows.forEach(function (r) { (byLoc[String(r.location)] = byLoc[String(r.location)] || []).push(r); });
+    const st0 = getCountState();   // ช่องที่ครั้งที่ 1 ถูกกดนับเสร็จแล้ว (เฉพาะรอบนี้)
+    const out = [], skipped = [], now = new Date(), nowS = fmt_(now);
+    Object.keys(byLoc).forEach(function (loc) {
+      const rs1 = byLoc[loc].filter(function (r) { return Math.max(1, Number(r.count_pass) || 1) === 1; });
+      const others = rs1.filter(function (r) { return String(r.scanned_by || '').trim().toLowerCase() !== wk; });
+      const mine = rs1.filter(function (r) { return String(r.scanned_by || '').trim().toLowerCase() === wk; });
+      if (!mine.length || !others.length) return;     // ไม่ได้ซ้อนกับคนอื่น
+      if (byLoc[loc].some(function (r) { return (Number(r.count_pass) || 1) >= 2; })) { skipped.push({ loc: loc, why: 'มีครั้งที่ 2 อยู่แล้ว' }); return; }
+      const closeIt = !!(st0.marks && st0.marks[loc]);
+      out.push({ loc: loc, moved: mine.length, keep: others.length, others: Array.from(new Set(others.map(function (r) { return String(r.scanned_by || ''); }))), closePass2: closeIt });
+      if (!apply) return;
+      mine.forEach(function (r) {
+        const set = function (h, v) { sh.getRange(r._row, COUNT_SCANS_HEADERS.indexOf(h) + 1).setValue(v); };
+        set('count_pass', 2); set('edited_by', clean_(by, 60)); set('edited_at', now);
+        set('edit_note', clean_('[แอดมินแยกผู้นับ] ย้ายจากครั้งที่ 1 เป็นครั้งที่ 2 ' + (r.edit_note ? '· ' + r.edit_note : ''), 200));
+      });
+      if (closeIt) {
+        const ms = markSheet_(), row = ms.getLastRow() + 1;
+        ms.getRange(row, 1).setNumberFormat('@');
+        ms.getRange(row, 1, 1, MARK_HEADERS.length).setValues([[nowS, loc, 1, who, 2]]);
+      }
+    });
+    return { applied: apply, who: who, locs: out, skipped: skipped, countState: apply ? getCountState() : null };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function updateCountQty(scanId, newQty, by, note) {
