@@ -37,6 +37,7 @@
   Sheet.prototype.getMaxRows = function () { return 1000; };
   Sheet.prototype.getRange = function (r, c, nr, nc) { return new Range(this, r, c, nr || 1, nc || 1); };
   Sheet.prototype.setFrozenRows = function () {};
+  Sheet.prototype.appendRow = function (row) { sheets[this.name].push(row.slice()); persist(); return this; };
   Sheet.prototype.clearContents = function () { sheets[this.name] = []; persist(); return this; };
   Sheet.prototype.deleteRow = function (r) { sheets[this.name].splice(r - 1, 1); persist(); };
   Sheet.prototype.deleteColumn = function (c) { sheets[this.name].forEach(function (row) { row.splice(c - 1, 1); }); persist(); };

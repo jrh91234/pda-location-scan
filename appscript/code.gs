@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, activateTag: activateTag, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
@@ -701,7 +701,15 @@ function getScanPhotos(scanIds) {
   const want = {};
   (Array.isArray(scanIds) ? scanIds : [scanIds]).slice(0, 200).forEach(function (x) { want[clean_(x, 120)] = 1; });
   const all = photosByScan_(), out = {};
-  Object.keys(want).forEach(function (k) { if (all[k] && all[k].length) out[k] = all[k]; });
+  Object.keys(want).forEach(function (k) {
+    if (/^TAGACT~[^~*]+~\*$/.test(k)) { // ค้นรูปป้าย Active ด้วย prefix (ทะเบียนที่ไม่มี photo_sid ติดมา)
+      const pre = k.slice(0, -1), ids = [];
+      Object.keys(all).forEach(function (sid) { if (sid.indexOf(pre) === 0) Array.prototype.push.apply(ids, all[sid]); });
+      if (ids.length) out[k] = ids;
+      return;
+    }
+    if (all[k] && all[k].length) out[k] = all[k];
+  });
   return { photos: out };
 }
 
@@ -938,7 +946,7 @@ function getTagActive(roundKey) {
 /** สแกนป้ายตอนแปะ → จดว่า Active (ซ้ำได้ ไม่เขียนทับ) */
 function activateTag(roundKey, loc, by, photoSid, note) {
   note = clean_(note, 200);
-  photoSid = clean_(photoSid, 64);
+  photoSid = clean_(photoSid, 100);
   if (photoSid && photoSid.indexOf('TAGACT~' + String(loc || '').toUpperCase() + '~') !== 0) photoSid = '';
   roundKey = clean_(roundKey, 20); loc = clean_(loc, 40).toUpperCase();
   if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
@@ -956,6 +964,26 @@ function activateTag(roundKey, loc, by, photoSid, note) {
       return { new: true, active: cur };
     }
     return { new: false, active: cur };
+  } finally { lock.releaseLock(); }
+}
+/** ป้ายที่ Active ไว้แต่ไม่มีรูปตำแหน่ง (Active ก่อนบังคับรูป) → ผูกรูปที่ถ่ายเพิ่มทีหลัง (เฉพาะช่อง photo_sid ที่ยังว่าง) */
+function setTagActPhoto(roundKey, loc, by, photoSid) {
+  roundKey = clean_(roundKey, 20); loc = clean_(loc, 40).toUpperCase(); photoSid = clean_(photoSid, 100);
+  if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
+  if (!clean_(by, 60)) throw new Error('กรุณาระบุชื่อ');
+  if (photoSid.indexOf('TAGACT~' + loc + '~') !== 0) throw new Error('รหัสรูปไม่ถูกต้อง');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = book_().getSheetByName(TAGACT_SHEET);
+    if (!sh || sh.getLastRow() < 2) throw new Error('ป้ายนี้ยังไม่ได้ Active');
+    const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues();
+    for (let i = 0; i < vals.length; i++) {
+      if (String(vals[i][1] || '').toUpperCase() !== loc) continue;
+      if (!String(vals[i][3] || '')) sh.getRange(i + 2, 4).setValue(photoSid);
+      break; // ใช้แถวแรกของป้าย (เหมือน tagActMap_)
+    }
+    return { active: tagActMap_(roundKey) };
   } finally { lock.releaseLock(); }
 }
 function markSheet_() {
