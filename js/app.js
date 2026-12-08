@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0726'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0143'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4404,11 +4404,66 @@ function tagGridHtml(tags, open) {
       if (okm) { cls = 'kd-rd-ok'; txt = '✔ ครั้ง ' + rd; tip = 'ตรง (จบ) · นับ ' + rd + ' ครั้ง'; done++; }
       else { cls = 'kd-rd' + Math.min(rd, 4); txt = 'ครั้ง ' + rd; tip = (rd === 1 ? 'นับครั้งที่ 1 แล้ว — ต้องให้อีกคนนับซ้ำ' : 'ครั้งที่ ' + rd + ' ยังไม่ตรง — ต้องนับซ้ำอีก (ครั้งที่ ' + (rd + 1) + ')'); bad++; }
     } else if (n) { cls = 'kd-prog'; txt = 'ครั้ง ' + Math.max(mp, rd + 1); tip = 'กำลังนับ ครั้งที่ ' + Math.max(mp, rd + 1); prog++; }
-    else if (act[l]) { cls = 'kd-act'; txt = '🏷'; tip = 'แปะป้ายแล้ว (Active โดย ' + (act[l][1] || '-') + ') · ยังไม่นับ'; nAct++; }
+    else if (act[l]) { cls = 'kd-act'; txt = '🏷'; tip = 'แปะป้ายแล้ว (Active โดย ' + (act[l][1] || '-') + ')' + (act[l][2] ? ' 📷' : '') + ' · ยังไม่นับ'; nAct++; }
     else { cls = 'kd-stk-todo'; txt = '·'; tip = 'ยังไม่นับ'; none++; }
     return '<button type="button" class="tag-t ' + cls + '" data-tagno="' + esc(l) + '" title="' + esc(virtName(l) + ' · ' + tip) + '"><b>' + esc(tagNo(l)) + '</b><span>' + txt + '</span></button>';
   }).join('');
   return '<div class="small tag-sum">ผังกอง/พาเลท · 🟢 ตรง(จบ) <b>' + done + '</b> · 🔁 ต้องนับซ้ำ <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · 🏷 แปะแล้วยังไม่นับ <b>' + nAct + '</b> · ⬜ ยังไม่แปะ <b>' + none + '</b>' + (open ? ' <span class="muted">(สีเหมือนผังช่อง: เขียว = ตรงกัน · น้ำเงิน/ส้ม/แดง/ม่วง = นับครั้งที่ 1/2/3/4+ ยังไม่ตรง ต้องนับซ้ำ · ตัวเลข = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ)</span>' : '') + '</div>' + (open ? '<div class="tag-grid">' + tiles + '</div>' : '');
+}
+// 🏷 Active ป้ายกอง: ต้องถ่ายรูปว่าแปะไว้ตรงไหน แล้วค่อยจดว่า Active (รูปผูกกับ scan_id TAGACT~ป้าย~id)
+function tagActivateFlow(loc, done) {
+  var rk = tagRoundKey();
+  if (!S.user) { openUserModal(); return; }
+  var cur = KD.tagActive && KD.tagActive.rk === rk && KD.tagActive.map && KD.tagActive.map[loc];
+  if (cur) { beep(true); toast('🏷 ป้าย ' + tagNo(loc) + ' เคย Active แล้ว (โดย ' + (cur[1] || '-') + ')', 2500); if (done) done(); return; }
+  var sid = 'TAGACT~' + loc + '~' + uid();
+  openModal('<h3>🏷 Active ป้าย ' + esc(tagNo(loc)) + '</h3>' +
+    '<p class="small">ถ่ายรูปให้เห็นว่าป้ายนี้แปะไว้ที่ <b>ตำแหน่งไหน</b> (เห็นป้ายและของ/พื้นที่รอบ ๆ) เพื่อให้คนนับหาเจอ</p>' +
+    '<div class="draft-photo"><button type="button" class="btn" id="taCam">📷 ถ่ายรูปตำแหน่ง (บังคับ)</button> <span id="taN" class="small muted">ยังไม่มีรูป</span></div>' +
+    '<div class="actions"><button class="btn primary" id="taYes" disabled>✔ Active ป้ายนี้</button><button class="btn" id="taNo">ยกเลิก</button></div>');
+  function cnt() { return S.photoQueue.filter(function (q) { return q.scan_id === sid; }).length; }
+  function upd() { if (!$('taYes')) return; var k = cnt(); $('taYes').disabled = !k; $('taN').textContent = k ? '✅ แนบแล้ว ' + k + ' รูป' : 'ยังไม่มีรูป'; }
+  $('taNo').onclick = closeModal;
+  $('taCam').onclick = function () {
+    var inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/*'; inp.setAttribute('capture', 'environment'); inp.style.display = 'none';
+    document.body.appendChild(inp);
+    inp.onchange = function () {
+      var list = Array.prototype.slice.call(inp.files || []);
+      if (inp.parentNode) inp.parentNode.removeChild(inp);
+      if (!list.length) return;
+      $('taN').textContent = '📷 กำลังบันทึกรูป…';
+      list.reduce(function (p, f) { return p.then(function () { return addPhoto(sid, f, null); }); }, Promise.resolve()).then(upd);
+    };
+    inp.click();
+  };
+  $('taYes').onclick = function () {
+    if (!cnt()) { beep(false); toast('📷 ต้องถ่ายรูปตำแหน่งก่อน', 3000); return; }
+    $('taYes').disabled = true;
+    api('activateTag', rk, loc, S.user, sid).then(function (d) {
+      KD.tagActive = { rk: rk, map: (d && d.active) || {} }; beep(true); closeModal(); flushPhotos();
+      toast('🏷 ป้าย ' + tagNo(loc) + ' Active แล้ว (ยังไม่นับ)', 2500);
+      if (done) done();
+    }, function (err) { $('taYes').disabled = false; beep(false); toast(err.message, 4000); });
+  };
+}
+// ดูรูปตำแหน่งของป้ายที่ Active ไว้
+function tagActPhotosView(loc) {
+  var rec = KD.tagActive && KD.tagActive.map && KD.tagActive.map[loc], sid = rec && rec[2];
+  if (!sid) { toast('ป้ายนี้ไม่มีรูปตำแหน่ง', 2500); return; }
+  var pend = S.photoQueue.filter(function (q) { return q.scan_id === sid; }).map(function (q) { return q.photo_id; });
+  api('getScanPhotos', [sid]).then(function (d) { return ((d && d.photos && d.photos[sid]) || []); }, function () { return []; }).then(function (srv) {
+    var ids = srv.concat(pend.filter(function (x) { return srv.indexOf(x) < 0; }));
+    openModal('<h3>📍 ตำแหน่งป้าย ' + esc(tagNo(loc)) + '</h3><div class="muted small">แปะโดย ' + esc(rec[1] || '-') + ' · ' + esc(rec[0] || '') + '</div>' +
+      (ids.length ? '<div class="photo-grid">' + ids.map(function (id) { return '<div class="photo"><img data-pid="' + esc(id) + '" alt=""></div>'; }).join('') + '</div>' : '<div class="empty-list muted">ยังไม่มีรูป (อาจกำลังอัปโหลด)</div>') +
+      '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
+    $('mCancel').onclick = closeModal;
+    Array.prototype.forEach.call($('modal').querySelectorAll('img[data-pid]'), function (img) {
+      img.classList.add('loading');
+      loadPhoto(img.getAttribute('data-pid')).then(function (data) { img.classList.remove('loading'); if (data) img.src = data; }, function () { img.classList.remove('loading'); img.alt = 'โหลดไม่ได้'; });
+      img.onclick = function () { if (img.src) viewPhoto(img.src, sid, null, function () { tagActPhotosView(loc); }); };
+    });
+  });
 }
 function renderStockTags() {
   var el = $('stkTagCard'); if (!el) return;
@@ -4446,12 +4501,8 @@ function renderStockTags() {
     tagCode.err = ''; var c = tagCode(v);
     if (!c || !isTagLoc(c)) { beep(false); toast(tagCode.err || 'เลขกองไม่ถูกต้อง', 4500); return; }
     if (!S.user) { openUserModal(); return; }
-    var rk = tagRoundKey(); $('tagAct').value = '';
-    api('activateTag', rk, c, S.user).then(function (d) {
-      KD.tagActive = { rk: rk, map: (d && d.active) || {} }; beep(true);
-      toast((d && d.new === false ? '🏷 ป้าย ' + tagNo(c) + ' เคย Active แล้ว' : '🏷 ป้าย ' + tagNo(c) + ' Active แล้ว (ยังไม่นับ)'), 2500);
-      renderStockTags(); if ($('tagAct')) $('tagAct').focus();
-    }, function (err) { beep(false); toast(err.message, 4000); });
+    $('tagAct').value = '';
+    tagActivateFlow(c, function () { renderStockTags(); if ($('tagAct')) $('tagAct').focus(); });
   }
   $('tagAct').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); activate(this.value); } });
   $('tagActCam').onclick = function () { openCameraScanner(function (raw) { activate(checkScan(raw).text || raw); }); };
@@ -6056,16 +6107,12 @@ function renderKdLoc() {
       actB = document.createElement('button'); actB.className = 'btn back-stock'; actB.id = 'kdActBtn'; actB.type = 'button';
       el.parentNode.insertBefore(actB, el);
       actB.onclick = function () {
-        var l = S.location, rk = tagRoundKey();
-        if (!S.user) { openUserModal(); return; }
-        actB.disabled = true;
-        api('activateTag', rk, l, S.user).then(function (d) {
-          actB.disabled = false; KD.tagActive = { rk: rk, map: (d && d.active) || {} }; beep(true);
-          toast('🏷 ป้าย ' + tagNo(l) + ' Active แล้ว (ยังไม่นับ)', 2500); render();
-        }, function (err) { actB.disabled = false; beep(false); toast(err.message, 4000); });
+        var l = S.location;
+        if (KD.tagActive && KD.tagActive.map && KD.tagActive.map[l] && KD.tagActive.map[l][2]) { tagActPhotosView(l); return; }
+        tagActivateFlow(l, function () { render(); });
       };
     }
-    actB.textContent = isAct ? '🏷 ป้ายนี้ Active แล้ว (ยังไม่นับ) ✔' : '🏷 Active ป้ายนี้ (แปะแล้ว ยังไม่นับ)';
+    actB.textContent = isAct ? '🏷 ป้ายนี้ Active แล้ว ✔ — ดูรูปตำแหน่ง' : '🏷 Active ป้ายนี้ (ถ่ายรูปตำแหน่งที่แปะ)';
     actB.style.display = ''; actB.classList.toggle('done', !!isAct);
   } else if (actB) actB.style.display = 'none';
   // มีคนสแกนครั้งนี้ไว้แล้วแต่ยังไม่กด "นับช่องนี้เสร็จ" → บอกชัดๆ ว่าครั้งนี้ยังไม่ปิด (ไม่ใช่รอบ 2) เพื่อไม่ให้ปนกัน
