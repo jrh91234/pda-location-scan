@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getTagActive: getTagActive, adminSplitPass: adminSplitPass, activateTag: activateTag, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, activateTag: activateTag, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountLocation: updateCountLocation,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
@@ -1443,6 +1443,96 @@ function adminSplitPass(opts, by, pin) {
   } finally {
     lock.releaseLock();
   }
+}
+
+// ===== คีเวิร์ดค้นหาพาร์ท (แอดมินเพิ่ม/ลบ) — เก็บกลาง ทุกเครื่องเห็นเหมือนกัน =====
+const PKW_SHEET = 'PartKeywords';
+const PKW_HEADERS = ['at', 'part', 'keyword', 'by', 'status', 'deleted_by', 'deleted_at'];
+const PKW_MAX_PER_PART = 10;
+function pkwNorm_(s) { return String(s || '').toUpperCase().replace(/[\s\-_.\/]/g, ''); }
+function pkwSheet_() {
+  const ss = book_();
+  let sh = ss.getSheetByName(PKW_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(PKW_SHEET);
+    sh.getRange(1, 1, 1, PKW_HEADERS.length).setValues([PKW_HEADERS]);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, sh.getMaxRows(), PKW_HEADERS.length).setNumberFormat('@');
+  }
+  return sh;
+}
+function pkwRows_() {
+  const sh = book_().getSheetByName(PKW_SHEET);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, PKW_HEADERS.length).getValues().map(function (r, i) {
+    return { _row: i + 2, part: String(r[1] || ''), keyword: String(r[2] || ''), status: String(r[4] || 'active') };
+  });
+}
+function pkwMap_() {
+  const m = {};
+  pkwRows_().forEach(function (r) {
+    if (r.status === 'deleted' || !r.part || !r.keyword) return;
+    (m[r.part] = m[r.part] || []).push(r.keyword);
+  });
+  return m;
+}
+function pkwVer_() { return Number(PropertiesService.getScriptProperties().getProperty('PKW_VER') || 0); }
+/** sinceVer = เวอร์ชันที่เครื่องมีอยู่ → ไม่เปลี่ยนก็ตอบ unchanged (ไม่ส่งข้อมูลซ้ำ) */
+function getPartKeywords(sinceVer) {
+  const v = pkwVer_();
+  if (sinceVer && Number(sinceVer) === v && v > 0) return { ver: v, unchanged: true };
+  return { ver: v, kw: pkwMap_() };
+}
+function pkwCheckArgs_(part, pin) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  part = clean_(part, 40);
+  if (!part) throw new Error('ไม่ระบุรหัสพาร์ท');
+  return part;
+}
+function addPartKeywords(part, keywords, by, pin) {
+  part = pkwCheckArgs_(part, pin);
+  const want = [];
+  (Array.isArray(keywords) ? keywords : String(keywords || '').split(/[,\n]/)).forEach(function (k) {
+    k = clean_(k, 40); if (k && want.indexOf(k) < 0) want.push(k);
+  });
+  if (!want.length) throw new Error('ยังไม่ได้ใส่คีเวิร์ด');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const map = pkwMap_(), mine = map[part] || [], have = {};
+    mine.forEach(function (k) { have[pkwNorm_(k)] = 1; });
+    const shared = {}, add = [];
+    want.forEach(function (k) {
+      const n = pkwNorm_(k); if (!n || have[n]) return;
+      have[n] = 1; add.push(k);
+      let c = 0; Object.keys(map).forEach(function (p) { if (p !== part && map[p].some(function (x) { return pkwNorm_(x) === n; })) c++; });
+      if (c) shared[k] = c;
+    });
+    if (mine.length + add.length > PKW_MAX_PER_PART) throw new Error('คีเวิร์ดต่อพาร์ทได้ไม่เกิน ' + PKW_MAX_PER_PART + ' คำ');
+    if (add.length) {
+      const sh = pkwSheet_(), now = fmt_(new Date());
+      sh.getRange(sh.getLastRow() + 1, 1, add.length, PKW_HEADERS.length).setValues(add.map(function (k) { return [now, part, k, clean_(by, 60), 'active', '', '']; }));
+      PropertiesService.getScriptProperties().setProperty('PKW_VER', String(Date.now()));
+    }
+    return { part: part, kw: mine.concat(add), added: add, shared: shared, ver: pkwVer_() };
+  } finally { lock.releaseLock(); }
+}
+function deletePartKeyword(part, keyword, by, pin) {
+  part = pkwCheckArgs_(part, pin);
+  const n = pkwNorm_(keyword);
+  if (!n) throw new Error('ไม่ระบุคีเวิร์ด');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = pkwSheet_(), now = fmt_(new Date());
+    let hit = 0;
+    pkwRows_().forEach(function (r) {
+      if (r.part !== part || r.status === 'deleted' || pkwNorm_(r.keyword) !== n) return;
+      sh.getRange(r._row, 5, 1, 3).setValues([['deleted', clean_(by, 60), now]]); hit++;
+    });
+    if (hit) PropertiesService.getScriptProperties().setProperty('PKW_VER', String(Date.now()));
+    return { part: part, kw: pkwMap_()[part] || [], deleted: hit, ver: pkwVer_() };
+  } finally { lock.releaseLock(); }
 }
 
 function updateCountQty(scanId, newQty, by, note) {
