@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0715'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0752'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5723,27 +5723,30 @@ function kdMoveRows() {
     '<p class="small">ย้ายรายการนับ <b>รอบปัจจุบัน</b> จากแถวเดิมไปแถวใหม่ <b>เลขช่องเดิม</b> (เช่น CH-01-02A → CH-02-02A) · ช่องปลายทางที่มีการนับอยู่แล้วจะ<b>ข้าม</b> ไม่ผสมยอดให้</p>' +
     '<div class="grid2"><div><label>จากแถว</label><input id="mvFrom" class="field" value="CH-01-" autocapitalize="characters" autocomplete="off"></div>' +
     '<div><label>ไปแถว</label><input id="mvTo" class="field" value="CH-02-" autocapitalize="characters" autocomplete="off"></div></div>' +
+    '<label class="radio"><input type="checkbox" id="mvMerge" checked> รวมช่องที่ชนกันด้วย (ข้อมูลซ้ำเก็บตัวเดียว: ครั้งที่/พาร์ท/Lot/จำนวน/Package ตรงกัน)</label>' +
     '<div id="mvPrev" class="small muted"></div>' +
     '<label>🔒 รหัสแอดมิน</label><input id="mvPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
     '<div class="actions"><button class="btn primary" id="mvOk">ดูตัวอย่าง</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
   $('mCancel').onclick = closeModal;
   var stage = 0;
-  ['mvFrom', 'mvTo'].forEach(function (id) { $(id).oninput = function () { stage = 0; $('mvOk').textContent = 'ดูตัวอย่าง'; $('mvPrev').textContent = ''; }; });
+  ['mvFrom', 'mvTo', 'mvMerge'].forEach(function (id) { $(id).oninput = function () { stage = 0; $('mvOk').textContent = 'ดูตัวอย่าง'; $('mvPrev').textContent = ''; }; });
   $('mvOk').onclick = function () {
     var pin = $('mvPin').value.trim(); if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); $('mvPin').focus(); return; }
     var b = this, apply = stage === 1; b.disabled = true;
-    api('adminMoveLocPrefix', { from: $('mvFrom').value.trim(), to: $('mvTo').value.trim(), apply: apply }, S.user, pin).then(function (res) {
+    api('adminMoveLocPrefix', { from: $('mvFrom').value.trim(), to: $('mvTo').value.trim(), apply: apply, merge: $('mvMerge').checked }, S.user, pin).then(function (res) {
       b.disabled = false;
-      var mv = res.moves || [], col = res.collisions || [];
+      var mv = res.moves || [], col = res.collisions || [], mg = res.merged || [];
       if (apply) {
         closeModal(); if (res.countState) setKdCount(res.countState);
         loadCountScans(true); kdRefreshViews(); try { renderStockTags(); renderKdLoc(); } catch (e2) { /* ไม่อยู่หน้านี้ */ }
-        toast('ย้ายแล้ว ' + mv.length + ' ช่อง' + (col.length ? ' · ข้าม ' + col.length + ' ช่อง (ชน)' : ''), 4500); return;
+        toast('ย้ายแล้ว ' + mv.length + ' ช่อง' + (mg.length ? ' · รวม ' + mg.length + ' ช่อง' : '') + (col.length ? ' · ข้าม ' + col.length + ' ช่อง (ชน)' : ''), 4500); return;
       }
-      if (!mv.length && !col.length) { $('mvPrev').innerHTML = '⚠ ไม่พบรายการนับในแถว ' + esc(res.from) + ' ของรอบนี้'; return; }
+      if (!mv.length && !col.length && !mg.length) { $('mvPrev').innerHTML = '⚠ ไม่พบรายการนับในแถว ' + esc(res.from) + ' ของรอบนี้'; return; }
       $('mvPrev').innerHTML = '<b>จะย้าย ' + mv.length + ' ช่อง</b>:<br>' + mv.slice(0, 30).map(function (x) { return esc(x.from) + ' → ' + esc(x.to) + ' (' + x.n + ' รายการ)'; }).join('<br>') + (mv.length > 30 ? '<br>… อีก ' + (mv.length - 30) + ' ช่อง' : '') +
+        (mg.length ? '<br><b>รวม ' + mg.length + ' ช่องที่ชน</b> (ซ้ำเก็บตัวเดียว):<br>' + mg.map(function (x) { return esc(x.from) + ' → ' + esc(x.to) + ' · ย้ายเพิ่ม ' + x.moved + ' · ซ้ำ ' + x.dup + ' (ลบตัวซ้ำ)'; }).join('<br>') : '') +
         (col.length ? '<br><b style="color:#c62f2f">ข้าม ' + col.length + ' ช่อง (ปลายทางมีข้อมูลแล้ว):</b><br>' + col.map(function (x) { return esc(x.from) + ' → ' + esc(x.to) + ' (' + x.n + ' รายการ)'; }).join('<br>') : '');
-      if (mv.length) { stage = 1; b.textContent = '✔ ยืนยันย้าย ' + mv.length + ' ช่อง'; }
+      var tot = mv.length + mg.length;
+      if (tot) { stage = 1; b.textContent = '✔ ยืนยันย้าย/รวม ' + tot + ' ช่อง'; }
     }, function (err) { b.disabled = false; beep(false); toast(err.message, 3500); $('mvPin').value = ''; });
   };
 }

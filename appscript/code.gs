@@ -1452,7 +1452,7 @@ function adminSplitPass(opts, by, pin) {
 function adminMoveLocPrefix(opts, by, pin) {
   if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
   opts = opts || {};
-  const from = clean_(opts.from, 12).toUpperCase(), to = clean_(opts.to, 12).toUpperCase(), apply = !!opts.apply;
+  const from = clean_(opts.from, 12).toUpperCase(), to = clean_(opts.to, 12).toUpperCase(), apply = !!opts.apply, merge = !!opts.merge;
   if (!/^[A-Z]+-\d+-$/.test(from) || !/^[A-Z]+-\d+-$/.test(to) || from === to) throw new Error('รูปแบบแถวไม่ถูกต้อง (เช่น CH-01- → CH-02-)');
   const lock = LockService.getScriptLock();
   lock.waitLock(25000);
@@ -1464,19 +1464,41 @@ function adminMoveLocPrefix(opts, by, pin) {
     const used = {};   // ช่องปลายทางที่มีข้อมูลอยู่แล้ว
     rows.forEach(function (r) { const l = String(r.location || ''); if (l.indexOf(to) === 0) used[l] = 1; });
     const ms = markSheet_(), mrows = ms.getLastRow() > 1 ? ms.getRange(2, 1, ms.getLastRow() - 1, MARK_HEADERS.length).getValues() : [];
-    const marks = [], stz = book_().getSpreadsheetTimeZone() || TZ;   // [แถวในชีต, loc]
+    const destMarked = {}, marks = [], stz = book_().getSpreadsheetTimeZone() || TZ;   // [แถวในชีต, loc]
     mrows.forEach(function (m, i) {
       const l = String(m[1] || ''), at = m[0] instanceof Date ? Utilities.formatDate(m[0], stz, 'yyyy-MM-dd HH:mm:ss') : String(m[0] || '');
       if (!l || at < rs) return;   // ของรอบเก่า ไม่แตะ (เทียบแบบเดียวกับ getCountState)
-      if (l.indexOf(to) === 0) used[l] = 1;
+      if (l.indexOf(to) === 0) { used[l] = 1; destMarked[l] = 1; }
       if (l.indexOf(from) === 0) marks.push([i + 2, l]);
     });
     const byLoc = {};
     rows.forEach(function (r) { const l = String(r.location || ''); if (l.indexOf(from) === 0) (byLoc[l] = byLoc[l] || []).push(r); });
     marks.forEach(function (x) { byLoc[x[1]] = byLoc[x[1]] || []; });
-    const moves = [], collide = [], now = new Date();
+    const moves = [], collide = [], merged = [], now = new Date();
+    // คีย์ตรวจรายการซ้ำ: ครั้งที่นับ + พาร์ท + Lot + จำนวน + หน่วย + Package
+    function dupKey(r) { return [Math.max(1, Number(r.count_pass) || 1), String(r.part_code || '').toUpperCase(), String(r.lot_no || ''), Number(r.qty), String(r.unit || ''), String(r.pkg_ref || '')].join('|'); }
     Object.keys(byLoc).sort().forEach(function (l) {
       const nl = to + l.slice(from.length);
+      if (used[nl] && merge) {   // ช่องชน + เลือกรวม → รวมข้อมูล ตัวที่ซ้ำกับปลายทางเก็บไว้ตัวเดียว (ลบฝั่งที่ย้ายมา)
+        const pool = {};
+        rows.forEach(function (r) { if (String(r.location || '') === nl) { const k = dupKey(r); pool[k] = (pool[k] || 0) + 1; } });
+        const mv = [], dup = [];
+        byLoc[l].forEach(function (r) { const k = dupKey(r); if (pool[k] > 0) { pool[k]--; dup.push(r); } else mv.push(r); });
+        merged.push({ from: l, to: nl, moved: mv.length, dup: dup.length });
+        if (!apply) return;
+        mv.forEach(function (r) {
+          const set = function (h, v) { sh.getRange(r._row, COUNT_SCANS_HEADERS.indexOf(h) + 1).setValue(v); };
+          set('location', nl); set('edited_by', clean_(by, 60)); set('edited_at', now);
+          set('edit_note', clean_('[แอดมินรวมแถว] รวมจาก ' + l + (r.edit_note ? ' · ' + r.edit_note : ''), 200));
+        });
+        dup.forEach(function (r) {
+          const set = function (h, v) { sh.getRange(r._row, COUNT_SCANS_HEADERS.indexOf(h) + 1).setValue(v); };
+          set('status', 'deleted'); set('deleted_by', clean_(by, 60)); set('deleted_at', now);
+          set('delete_reason', clean_('[แอดมินรวมแถว] ซ้ำกับรายการที่ ' + nl + ' (เก็บตัวเดียว) จาก ' + l, 200));
+        });
+        if (!destMarked[nl]) marks.forEach(function (x) { if (x[1] === l) ms.getRange(x[0], 2).setValue(nl); });   // ปลายทางยังไม่ปิดนับ → ใช้สถานะปิดของต้นทาง
+        return;
+      }
       if (used[nl]) { collide.push({ from: l, to: nl, n: byLoc[l].length }); return; }
       moves.push({ from: l, to: nl, n: byLoc[l].length });
       if (!apply) return;
@@ -1487,7 +1509,7 @@ function adminMoveLocPrefix(opts, by, pin) {
       });
       marks.forEach(function (x) { if (x[1] === l) ms.getRange(x[0], 2).setValue(nl); });
     });
-    return { applied: apply, from: from, to: to, moves: moves, collisions: collide, countState: apply ? getCountState() : null };
+    return { applied: apply, from: from, to: to, moves: moves, collisions: collide, merged: merged, countState: apply ? getCountState() : null };
   } finally {
     lock.releaseLock();
   }
