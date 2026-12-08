@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0303'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0327'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -57,7 +57,7 @@ function bomLine(code) {
 function itemLines(r, qtyHtml, locHtml) {
   var b = bomInfo(r.part_code) || {};
   function line(k, v, cls) { return '<div class="il' + (cls ? ' ' + cls : '') + '"><span class="il-k">' + k + '</span><span class="il-v">' + (v || '<span class="muted">-</span>') + '</span></div>'; }
-  return '<div class="ilines">' +
+  return '<div class="ilines">' + partThumbHtml(r.part_code) +
     line('ชื่อ', (b.name || partNameSpec(r.part_code)[0]) ? esc(b.name || partNameSpec(r.part_code)[0]) : '', 'il-name') +
     line('Spec', (b.spec || kdSpecOf(r.part_code)) ? esc(b.spec || kdSpecOf(r.part_code)) : '', 'il-spec') + // BOM ก่อน ไม่มี → ใช้ Spec จาก Kingdee
     line('จำนวน', qtyHtml !== undefined ? qtyHtml : esc(fmtQty(r.qty, r.unit))) +
@@ -2648,6 +2648,56 @@ function partNameSpec(code) {
   var b = (window.BOM && window.BOM[code]) || ['', ''], k = kdPartIndex()[code];
   return [b[0] || (k ? k.name : ''), b[1] || (k && k.specs[0]) || ''];
 }
+// ===== รูป Part จาก WHSYS (ใช้ Apps Script ตัวเดียวกับที่แอป H9 ดึง) — เทียบด้วย Spec ก่อน แล้วค่อยรหัส =====
+var WH_API = 'https://script.google.com/macros/s/AKfycby923XbLtP0TxMmKNG1JyhmtZeMNNALNCCJLXWr1GI70NYH0h7AI27c7yP2-L3h9Ne_zQ/exec';
+var WHIMG = storeJson('pda_whimg');   // { at, checked, ver, img: { wkey(spec|รหัส): [fileId, ...] } }
+function wkey(s) { return String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function whVersion() {
+  return fetch(WH_API + '?action=checkVersion&t=' + Date.now()).then(function (r) { return r.json(); }).then(function (j) { return (j && j.lastUpdated) || 0; });
+}
+var whImgLoading = null;
+function loadWhImg(force) {
+  if (whImgLoading) return whImgLoading;
+  if (!force && WHIMG && Date.now() - (WHIMG.checked || WHIMG.at || 0) < 60000) return Promise.resolve(WHIMG);
+  whImgLoading = (force || !WHIMG ? Promise.resolve(-1) : whVersion().catch(function () { return 0; })).then(function (v) {
+    if (v !== -1 && WHIMG && (!v || v === WHIMG.ver)) { WHIMG.checked = Date.now(); storeJson('pda_whimg', WHIMG); return WHIMG; }   // ไม่เปลี่ยน / ออฟไลน์
+    return fetch(WH_API + '?action=getImages&t=' + Date.now()).then(function (r) { return r.json(); }).then(function (j) {
+      var img = {}, old = WHIMG ? JSON.stringify(WHIMG.img) : '';
+      Object.keys((j && j.images) || {}).forEach(function (k) {
+        var a = (j.images[k] || []).map(function (x) { return x && x.fileId; }).filter(Boolean);
+        if (a.length) img[wkey(k)] = a;
+      });
+      var changed = old !== JSON.stringify(img);
+      WHIMG = { at: Date.now(), checked: Date.now(), ver: v > 0 ? v : 0, img: img }; storeJson('pda_whimg', WHIMG);
+      if (changed) { try { renderRecent(); renderKdLoc(); } catch (e) { /* ไม่อยู่หน้านี้ */ } }
+      return WHIMG;
+    });
+  }).then(function (x) { whImgLoading = null; return x; }, function () { whImgLoading = null; return WHIMG; });
+  return whImgLoading;
+}
+function partImgIds(code) {
+  if (!WHIMG || !WHIMG.img || !code) return [];
+  var sp = (partNameSpec(code) || [])[1] || (typeof kdSpecOf === 'function' ? kdSpecOf(code) : '');
+  return (sp && WHIMG.img[wkey(sp)]) || WHIMG.img[wkey(code)] || [];
+}
+function whImgSrc(fid, size) { return 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=w' + size; }
+// รูปย่อ (แตะเพื่อดูใหญ่) — คืน '' ถ้าไม่มีรูปของ part นี้
+function partThumbHtml(code) {
+  var ids = partImgIds(code); if (!ids.length) return '';
+  return '<img class="part-thumb" loading="lazy" alt="" data-whimg="' + esc(code) + '" src="' + esc(whImgSrc(ids[0], 120)) + '" onerror="this.style.display=\'none\'">';
+}
+function openPartImgs(code) {
+  var ids = partImgIds(code); if (!ids.length) return;
+  var ns = partNameSpec(code);
+  openModal('<h3>' + esc(code) + '</h3><div class="muted small">' + esc(ns[0] || '') + (ns[1] ? ' · ' + esc(ns[1]) : '') + '</div>' +
+    '<div class="photo-grid">' + ids.map(function (f) { return '<div class="photo"><img alt="" src="' + esc(whImgSrc(f, 600)) + '"></div>'; }).join('') + '</div>' +
+    '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
+  $('mCancel').onclick = closeModal;
+}
+document.addEventListener('click', function (e) {
+  var t = e.target && e.target.closest && e.target.closest('[data-whimg]');
+  if (t) { e.preventDefault(); e.stopPropagation(); openPartImgs(t.getAttribute('data-whimg')); }
+}, true);
 function partKnown(code) { return !!((window.BOM && window.BOM[code]) || kdPartIndex()[code]); }
 // ลำดับ: รหัสที่เพิ่งใช้ในเครื่องนี้ → รหัสขึ้นต้นด้วยคำที่พิมพ์ → รหัสมีคำนั้น → Spec ขึ้นต้น → ชื่อ / Spec มีคำนั้น (ไม่สนขีด/ช่องว่าง)
 function suggestParts(q, max) {
@@ -5801,7 +5851,7 @@ function kdTableHtml(b, compact) {
       var info = bomInfo(y.part) || {}, name = (y.k && y.k.name) || info.name || '';
       var diff = y.k && y.a && !y.a.noQty && !y.unitBad ? y.a.q - y.k.q : null;
       var ico = y.eq ? '✅' : !y.a ? (b.st === 'todo' ? '○' : '❌') : !y.k ? '➕' : '⚠';
-      return '<tr class="' + (y.eq ? 'ok' : 'bad') + '"><td><span class="kd-ico">' + ico + '</span><b>' + esc(y.part) + '</b>' + (y.lot ? '<br><span class="small">Lot ' + esc(y.lot) + '</span>' : '') +
+      return '<tr class="' + (y.eq ? 'ok' : 'bad') + '"><td>' + partThumbHtml(y.part) + '<span class="kd-ico">' + ico + '</span><b>' + esc(y.part) + '</b>' + (y.lot ? '<br><span class="small">Lot ' + esc(y.lot) + '</span>' : '') +
           (name ? '<br><span class="small muted">' + esc(name) + '</span>' : '') +
           (kdSpecOf(y.part) ? '<br>' + kdSpecHtml(y.part) : '') +
           (function () { var g = kdAgeOf(b.loc, y); return g ? '<br>' + kdAgeHtml(g) : ''; })() + '</td>' +
@@ -6165,7 +6215,7 @@ function kdPassHistHtml(loc) {
       if (!sp) KD.rows.some(function (x) { if (x[1] === r.part && x[6]) { sp = x[6]; return true; } return false; });
       var nm = (bomInfo(r.part) || {}).name || '';
       if (!nm) KD.rows.some(function (x) { if (x[1] === r.part && x[5]) { nm = x[5]; return true; } return false; });
-      return '<tr><td><b>' + esc(r.part) + '</b>' + (nm ? '<br><span class="small muted">' + esc(nm) + '</span>' : '') + (sp ? '<br><span class="small mono">' + esc(sp) + '</span>' : '') +
+      return '<tr><td>' + partThumbHtml(r.part) + '<b>' + esc(r.part) + '</b>' + (nm ? '<br><span class="small muted">' + esc(nm) + '</span>' : '') + (sp ? '<br><span class="small mono">' + esc(sp) + '</span>' : '') +
         (r.lot ? '<br><span class="small">Lot ' + esc(r.lot) + '</span>' : '') +
         (r.pkgs.length ? ' <span class="small muted">· Pkg ' + esc(r.pkgs.slice(0, 6).join(', ') + (r.pkgs.length > 6 ? ' +' + (r.pkgs.length - 6) : '')) + '</span>' : '') + '</td>' + ps.map(function (p) {
         var c = r.q[p];
@@ -7285,6 +7335,8 @@ window.addEventListener('resize', function () { if (S.view === 'count' && CNT.sr
 
 (function init() {
   render();
+  loadWhImg();
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) loadWhImg(); });
   if (!S.user) openUserModal();
 
   // โฟกัสต้องอยู่ที่ช่องสแกนเสมอ — หลังแตะปุ่ม โฟกัสจะค้างที่ปุ่ม ถ้าไม่ดึงกลับ ค่าที่สแกนจะหาย และ Enter จะไปกดปุ่มนั้นแทน

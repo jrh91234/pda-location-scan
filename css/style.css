@@ -956,3 +956,4 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .draft-remark label { font-size: 14px; color: var(--muted, #666); margin: 0; }
 .draft-remark select { flex: 1 1 160px; min-width: 0; }
 .draft-remark input { flex: 1 1 100%; }
+.part-thumb { float: right; width: 56px; height: 56px; object-fit: cover; border-radius: 8px; margin: 0 0 4px 8px; background: #f1f5f9; cursor: zoom-in; }
