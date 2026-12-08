@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0923'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0926'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4529,8 +4529,58 @@ var KD_STAGE = {
 function kdIco(b) { return b.stage === 'recount' ? KD_STAGE.recount[0] : KD_ST[b.st][0]; }
 function kdLabel(b) { return b.adopted && b.adopted[0] ? '📌 แอดมินตัดสิน (ยึดครั้งที่ ' + b.adopted[0] + ')' : b.stage === 'recount' ? 'ต้องนับซ้ำ' + (b.rc ? ' (ครั้งที่ ' + (b.rc + 1) + ')' : '') : b.stage ? KD_STAGE[b.stage][1] : KD_ST[b.st][1]; }
 function kdLastBy(b) { return b.marked2 ? b.marked2[b.marked2.length - 1] : b.marked; } // คนนับล่าสุด [at, by]
+// ===== คิว "นับเสร็จ" ที่ยังส่งไม่ถึงเซิร์ฟเวอร์ (เซิร์ฟเวอร์ช้า/ยุ่ง) → ปิดในเครื่องก่อน แล้วส่งตามไปเอง (mid กันบันทึกซ้ำ)
+var MARKQ_KEY = 'pda_mark_queue';
+function markQueue() { return storeJson(MARKQ_KEY) || []; }
+function markQueueSet(q) { storeJson(MARKQ_KEY, q.length ? q : null); }
+function markOverlay(c) {
+  var q = markQueue(); if (!q.length || !c) return c;
+  var rs = c.round && c.round.start || '';
+  q.forEach(function (m) {
+    if (m.rs && rs && m.rs !== rs) return; // คนละรอบนับ
+    if (m.pass === 2) { var l = c.marks2[m.loc] || (c.marks2[m.loc] = []); if (!l.some(function (x) { return x[2] === m.mid; })) l.push([m.at, m.by, m.mid]); }
+    else if (!c.marks[m.loc]) c.marks[m.loc] = [m.at, m.by];
+  });
+  return c;
+}
+function kdMarkDone(loc, pass12, cb) {
+  var rs = (KD.count && KD.count.round && KD.count.round.start) || '';
+  var m = { loc: loc, pass: pass12 === 2 ? 2 : 1, by: S.user, mid: 'M' + uid(), at: kdNowText(), rs: rs };
+  var q = markQueue(); q.push(m); markQueueSet(q);
+  var settled = false;
+  function local() { if (settled) return; settled = true; setKdCount(KD.count || { round: null }); cb(null, true); flushMarksSoon(); }
+  var timer = setTimeout(local, 12000); // เซิร์ฟเวอร์ตอบช้า → ปิดในเครื่องไปก่อน ไม่ต้องรอ
+  api('markBinCounted', loc, true, m.by, m.pass, m.mid).then(function (d) {
+    clearTimeout(timer);
+    markQueueSet(markQueue().filter(function (x) { return x.mid !== m.mid; }));
+    setKdCount(d); if (!settled) { settled = true; cb(d, false); } else kdRefreshViews();
+  }, function (err) {
+    clearTimeout(timer);
+    if (!(err.network || err.busy || /ช้า/.test(err.message))) { markQueueSet(markQueue().filter(function (x) { return x.mid !== m.mid; })); if (!settled) { settled = true; cb(null, false, err); } else { setKdCount(KD.count); kdRefreshViews(); setMsg('err', 'ส่ง "นับเสร็จ" ของ ' + esc(loc) + ' ไม่สำเร็จ: ' + esc(err.message)); } return; }
+    local();
+  });
+}
+function kdNowText() { var d = new Date(Date.now() + 7 * 3600000); return d.toISOString().slice(0, 19).replace('T', ' '); }
+var flushMarksT = null;
+function flushMarksSoon() { clearTimeout(flushMarksT); flushMarksT = setTimeout(flushMarks, 8000); }
+function flushMarks() {
+  var q = markQueue(); if (!q.length || flushMarks.busy || !apiUrl()) return;
+  var m = q[0], crs = (KD.count && KD.count.round && KD.count.round.start) || '';
+  if (m.rs && crs && m.rs !== crs) { markQueueSet(q.slice(1)); flushMarks(); return; } // รอบนับเปลี่ยนแล้ว → ทิ้ง
+  flushMarks.busy = true;
+  api('markBinCounted', m.loc, true, m.by, m.pass, m.mid).then(function (d) {
+    flushMarks.busy = false;
+    markQueueSet(markQueue().filter(function (x) { return x.mid !== m.mid; }));
+    setKdCount(d); kdRefreshViews();
+    if (markQueue().length) flushMarks();
+  }, function (err) {
+    flushMarks.busy = false;
+    if (!(err.network || err.busy || /ช้า/.test(err.message))) { markQueueSet(markQueue().filter(function (x) { return x.mid !== m.mid; })); setKdCount(KD.count); kdRefreshViews(); setMsg('err', 'ส่ง "นับเสร็จ" ของ ' + esc(m.loc) + ' ไม่สำเร็จ: ' + esc(err.message)); }
+    flushMarksSoon();
+  });
+}
 function setKdCount(d) {
-  KD.count = { round: d.round, marks: d.marks || {}, marks2: d.marks2 || {}, adopt: d.adopt || {}, base: d.base === 'first' ? 'first' : 'kingdee' }; storeJson('pda_kd_count', KD.count); kdCompute.key = null;
+  KD.count = markOverlay({ round: d.round, marks: d.marks || {}, marks2: d.marks2 || {}, adopt: d.adopt || {}, base: d.base === 'first' ? 'first' : 'kingdee' }); storeJson('pda_kd_count', KD.count); kdCompute.key = null;
 }
 
 function loadKd(force) {
@@ -6250,7 +6300,7 @@ function openKdCellModal(code) {
   function mark(btn, done, pass, sure) {
     if (done && !sure) { kdConfirmEmpty(code, pass === 2 ? kdCurrentPass(code) : 1, function () { mark(btn, done, pass, true); }); return; }
     btn.disabled = true;
-    api('markBinCounted', code, done, S.user, pass).then(function (d) {
+    (done ? new Promise(function (ok, no) { kdMarkDone(code, pass, function (d, queued, err) { if (err) no(err); else ok(d || KD.count); }); }) : api('markBinCounted', code, done, S.user, pass)).then(function (d) {
       if (done && !((d && d.marks) || {})[code]) { btn.disabled = false; setKdCount(d); kdRefreshViews(); beep(false); var rs = (d && d.round && d.round.start) || '', sn = (d && d.now) || '';
         toast(rs && sn && rs > sn ? '⚠ เวลาเริ่มรอบนับ (' + rs.slice(0, 16) + ') อยู่ในอนาคต — เซิร์ฟเวอร์ตอนนี้ ' + sn.slice(0, 16) + ' การกด "นับเสร็จ" ก่อนเวลาเริ่มรอบจึงไม่ถูกนับ ให้แอดมินเริ่มรอบใหม่ด้วยเวลาที่ถูกต้อง'
           : '⚠ เซิร์ฟเวอร์ยังไม่บันทึก "นับเสร็จ" ของ ' + code + ' (เริ่มรอบ ' + (rs.slice(0, 16) || '-') + ' · เวลาเซิร์ฟเวอร์ ' + (sn.slice(0, 16) || '-') + ')', 10000); return; }
@@ -6650,11 +6700,13 @@ function renderKdLoc0() {
       if (!S.user) { openUserModal(); return; }
       if (kdSameCounter(l)) { beep(false); toast(kdSameMsg(l).replace(/<[^>]+>/g, ''), 4500); return; }
       kdConfirmEmpty(l, pass, function () {
-      bk.disabled = true;
-      api('markBinCounted', l, true, S.user, pass > 1 ? 2 : 1).then(function (d) {
-        setKdCount(d); setBackTo(''); setDraft(null); S.view = 'stock'; render();
-        toast('บันทึก' + virtName(l) + ' ' + kdPassText(pass) + ' เสร็จแล้ว', 3000);
-      }, function (err) { bk.disabled = false; toast(err.message, 3000); });
+      bk.disabled = true; bk.textContent = '⏳ กำลังปิด…';
+      kdMarkDone(l, pass > 1 ? 2 : 1, function (d, queued, err) {
+        bk.disabled = false;
+        if (err) { render(); toast(err.message, 3000); return; }
+        setBackTo(''); setDraft(null); S.view = 'stock'; render();
+        toast('บันทึก' + virtName(l) + ' ' + kdPassText(pass) + ' เสร็จแล้ว' + (queued ? ' (เซิร์ฟเวอร์ช้า — จะส่งให้อัตโนมัติ)' : ''), 3000);
+      });
       });
     };
   }
@@ -6671,10 +6723,12 @@ function renderKdLoc0() {
         if (stockAllRawItems().some(function (it) { return it.loc === l && it.pass === pass && !isTestUser(it.by); })) { beep(false); toast('ครั้งนี้มีรายการสแกนไว้แล้ว — ลบรายการก่อน จึงจะระบุว่าช่องว่างได้', 3500); return; }
         kdConfirmEmpty(l, pass, function () {
           emp.disabled = true;
-          api('markBinCounted', l, true, S.user, pass > 1 ? 2 : 1).then(function (d) {
-            setKdCount(d); setBackTo(''); setDraft(null); S.view = 'stock'; render();
-            toast('บันทึก ' + virtName(l) + ' = ว่าง (' + kdPassText(pass) + ') แล้ว', 3000);
-          }, function (err) { emp.disabled = false; toast(err.message, 3000); });
+          kdMarkDone(l, pass > 1 ? 2 : 1, function (d, queued, err) {
+            emp.disabled = false;
+            if (err) { toast(err.message, 3000); return; }
+            setBackTo(''); setDraft(null); S.view = 'stock'; render();
+            toast('บันทึก ' + virtName(l) + ' = ว่าง (' + kdPassText(pass) + ') แล้ว' + (queued ? ' (เซิร์ฟเวอร์ช้า — จะส่งให้อัตโนมัติ)' : ''), 3000);
+          });
         });
       };
     }
@@ -7732,7 +7786,7 @@ window.addEventListener('resize', function () { if (S.view === 'count' && CNT.sr
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { focusScan(); flush(); } });
   window.addEventListener('online', function () { S.online = true; flush(); refreshHeader(); });
   window.addEventListener('offline', function () { S.online = false; refreshScanParts(); });
-  setInterval(function () { flush(); flushPhotos(); }, 8000);
+  setInterval(function () { flush(); flushPhotos(); flushMarks(); }, 8000);
   hintInit();
   flush(); flushPhotos();
   setInterval(checkUpdate, 60000);
