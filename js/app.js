@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0856'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0907'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4813,13 +4813,15 @@ function tagActivateFlow(loc, done) {
   var rk = tagRoundKey();
   if (!S.user) { openUserModal(); return; }
   var cur = KD.tagActive && KD.tagActive.rk === rk && KD.tagActive.map && KD.tagActive.map[loc];
-  if (cur) { beep(true); toast('🏷 ป้าย ' + tagNo(loc) + ' เคย Active แล้ว (โดย ' + (cur[1] || '-') + ')', 2500); if (done) done(); return; }
+  var addMode = !!(cur && !cur[2] && tagActivateFlow.addPhoto === loc); tagActivateFlow.addPhoto = '';
+  if (cur && !addMode) { beep(true); toast('🏷 ป้าย ' + tagNo(loc) + ' เคย Active แล้ว (โดย ' + (cur[1] || '-') + ')', 2500); if (done) done(); return; }
   var sid = 'TAGACT~' + loc + '~' + uid(), notes = [];
-  openModal('<h3>🏷 Active ป้าย ' + esc(tagNo(loc)) + '</h3>' +
+  openModal('<h3>' + (addMode ? '📷 เพิ่มรูปตำแหน่งป้าย ' : '🏷 Active ป้าย ') + esc(tagNo(loc)) + '</h3>' +
+    (addMode ? '<div class="msg warn small">ป้ายนี้ Active โดย ' + esc(cur[1] || '-') + ' แต่ยังไม่มีรูปตำแหน่ง — ถ่ายเพิ่มได้เลย</div>' : '') +
     '<p class="small">ถ่ายรูปให้เห็นว่าป้ายนี้แปะไว้ที่ <b>ตำแหน่งไหน</b> (เห็นป้ายและของ/พื้นที่รอบ ๆ) เพื่อให้คนนับหาเจอ</p>' +
     '<div class="draft-photo"><button type="button" class="btn" id="taCam">📷 ถ่ายรูปตำแหน่ง (บังคับ)</button> <button type="button" class="btn" id="taGal">🖼 เลือกรูป (หลายรูป)</button> <span id="taN" class="small muted">ยังไม่มีรูป</span></div>' +
     '<div id="taThumbs" class="ta-thumbs"></div><div class="small muted">ถ่ายได้หลายรูป — กดปุ่มถ่ายซ้ำเพื่อเพิ่ม · หลังถ่ายจะวงด้วยนิ้ว / ใส่ข้อความบนรูปได้ว่างานอยู่ไหน</div>' +
-    '<div class="actions"><button class="btn primary" id="taYes" disabled>✔ Active ป้ายนี้</button><button class="btn" id="taNo">ยกเลิก</button></div>');
+    '<div class="actions"><button class="btn primary" id="taYes" disabled>' + (addMode ? '✔ บันทึกรูป' : '✔ Active ป้ายนี้') + '</button><button class="btn" id="taNo">ยกเลิก</button></div>');
   function cnt() { return S.photoQueue.filter(function (q) { return q.scan_id === sid; }).length; }
   function upd() {
     if (!$('taYes')) return; var k = cnt(); $('taYes').disabled = !k; $('taN').textContent = k ? '✅ แนบแล้ว ' + k + ' รูป' : 'ยังไม่มีรูป';
@@ -4857,9 +4859,9 @@ function tagActivateFlow(loc, done) {
   $('taYes').onclick = function () {
     if (!cnt()) { beep(false); toast('📷 ต้องถ่ายรูปตำแหน่งก่อน', 3000); return; }
     $('taYes').disabled = true;
-    api('activateTag', rk, loc, S.user, sid, notes.join(' / ').slice(0, 200)).then(function (d) {
+    (addMode ? api('setTagActPhoto', rk, loc, S.user, sid) : api('activateTag', rk, loc, S.user, sid, notes.join(' / ').slice(0, 200))).then(function (d) {
       KD.tagActive = { rk: rk, map: (d && d.active) || {} }; beep(true); closeModal(); flushPhotos();
-      toast('🏷 ป้าย ' + tagNo(loc) + ' Active แล้ว (ยังไม่นับ)', 2500);
+      toast(addMode ? '📷 บันทึกรูปตำแหน่งป้าย ' + tagNo(loc) + ' แล้ว' : '🏷 ป้าย ' + tagNo(loc) + ' Active แล้ว (ยังไม่นับ)', 2500);
       if (done) done();
     }, function (err) { $('taYes').disabled = false; beep(false); toast(err.message, 4000); });
   };
@@ -4888,10 +4890,12 @@ function tagActPhotoDelete(id, loc) {
 // ดูรูปตำแหน่งของป้ายที่ Active ไว้
 function tagActPhotosView(loc) {
   var rec = KD.tagActive && KD.tagActive.map && KD.tagActive.map[loc], sid = rec && rec[2];
-  if (!sid) { toast('ป้ายนี้ไม่มีรูปตำแหน่ง', 2500); return; }
-  var pend = S.photoQueue.filter(function (q) { return q.scan_id === sid; }).map(function (q) { return q.photo_id; });
-  api('getScanPhotos', [sid]).then(function (d) { return ((d && d.photos && d.photos[sid]) || []); }, function () { return []; }).then(function (srv) {
+  if (!rec) { toast('ป้ายนี้ยังไม่ได้ Active', 2500); return; }
+  var pre = 'TAGACT~' + loc + '~', key = sid || pre + '*';   // ทะเบียนไม่มีรหัสรูป → ค้นรูปทุกชุดของป้ายนี้
+  var pend = S.photoQueue.filter(function (q) { return sid ? q.scan_id === sid : String(q.scan_id).indexOf(pre) === 0; }).map(function (q) { return q.photo_id; });
+  api('getScanPhotos', [key]).then(function (d) { return ((d && d.photos && d.photos[key]) || []); }, function () { return []; }).then(function (srv) {
     var ids = srv.concat(pend.filter(function (x) { return srv.indexOf(x) < 0; }));
+    if (!ids.length && !sid) { tagActivateFlow.addPhoto = loc; tagActivateFlow(loc, function () { render(); }); return; } // ไม่มีรูปเลย → ถ่ายเพิ่ม
     openModal('<h3>📍 ตำแหน่งป้าย ' + esc(tagNo(loc)) + '</h3><div class="muted small">แปะโดย ' + esc(rec[1] || '-') + ' · ' + esc(rec[0] || '') + '</div>' + (rec[3] ? '<div class="small">📝 ' + esc(rec[3]) + '</div>' : '') +
       (ids.length ? '<div class="photo-grid">' + ids.map(function (id) { return '<div class="photo"><img data-pid="' + esc(id) + '" alt=""><button class="pdel" data-tadel="' + esc(id) + '" aria-label="ลบรูป">✕</button></div>'; }).join('') + '</div>' : '<div class="empty-list muted">ยังไม่มีรูป (อาจกำลังอัปโหลด)</div>') +
       '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
@@ -6679,13 +6683,13 @@ function renderKdLoc0() {
     api('getTagActive', trk).then(function (d) { KD.tagActive = { rk: trk, map: (d && d.active) || {} }; }, function () { KD.tagActive = { rk: trk, map: {} }; /* เซิร์ฟเวอร์รุ่นเก่า/ออฟไลน์ → ไม่วนโหลดซ้ำ */ }).then(function () { kdActLoading = false; if (S.location === tl) renderKdLoc(); });
   }
   var actHasPhoto = !!(isAct && isAct[2]);   // นับแล้วก็ยังต้องดูรูปตำแหน่งป้ายได้
-  if (S.backTo === 'stock' && isTagLoc(tl) && trk && (!hasAny || actHasPhoto)) {
+  if (S.backTo === 'stock' && isTagLoc(tl) && trk && (!hasAny || isAct)) {
     if (!actB) {
       actB = document.createElement('button'); actB.className = 'btn back-stock'; actB.id = 'kdActBtn'; actB.type = 'button';
       el.parentNode.insertBefore(actB, el);
       actB.onclick = function () {
         var l = S.location;
-        if (KD.tagActive && KD.tagActive.map && KD.tagActive.map[l] && KD.tagActive.map[l][2]) { tagActPhotosView(l); return; }
+        if (KD.tagActive && KD.tagActive.map && KD.tagActive.map[l]) { tagActPhotosView(l); return; } // Active แล้ว → ดูรูป (ไม่มีรูป → ให้ถ่ายเพิ่ม)
         tagActivateFlow(l, function () { render(); });
       };
     }
