@@ -716,7 +716,7 @@ function getPhoto(photoId) {
 }
 
 /** ลบรูป: ทำเครื่องหมายในชีต + ย้ายไฟล์ไปถังขยะ Drive (กู้คืนได้ภายใน 30 วัน) */
-function deletePhoto(photoId, deletedBy) {
+function deletePhoto(photoId, deletedBy, pin) {
   const id = clean_(photoId, 64), by = clean_(deletedBy, 60);
   if (!by) throw new Error('กรุณาระบุชื่อผู้ลบ');
   const lock = LockService.getScriptLock();
@@ -725,6 +725,8 @@ function deletePhoto(photoId, deletedBy) {
     const sh = photoSheet_();
     const row = readPhotos_(sh).filter(function (r) { return String(r.photo_id) === id; })[0];
     if (!row) throw new Error('ไม่พบรูป');
+    // รูปตำแหน่งป้าย Active: ลบได้เฉพาะเจ้าของที่ลง หรือใส่รหัสแอดมิน
+    if (String(row.scan_id).indexOf('TAGACT~') === 0 && String(pin || '') !== COUNT_ADMIN_PIN && String(row.uploaded_by || '') !== by) throw new Error('ลบได้เฉพาะคนที่ลงรูป (' + String(row.uploaded_by || '-') + ') หรือใส่รหัสแอดมิน');
     if (String(row.status) !== 'deleted') {
       sh.getRange(row._row, PHOTO_HEADERS.indexOf('status') + 1, 1, 3).setValues([['deleted', by, new Date()]]);
       try { DriveApp.getFileById(String(row.file_id)).setTrashed(true); } catch (e) { /* ไฟล์หายไปแล้ว */ }
