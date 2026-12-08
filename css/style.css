@@ -949,6 +949,9 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .kd-whbar .kd-whsel { width: auto; min-width: 220px; max-width: 100%; padding: 6px 10px; }
 #kdEmptyBtn { display: block; width: 100%; margin: 6px 0; }
 .adm-del-list { max-height: 40vh; overflow-y: auto; margin: 6px 0; }
+.adm-edit-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line, #e5e7eb); }
+.adm-edit-row > div { flex: 1; min-width: 0; word-break: break-all; }
+.adm-edit-row .admQty { width: 110px; flex: none; margin: 0; text-align: right; }
 .tag-t.kd-act { background: #ede9fe; border-color: #a78bfa; color: #4c1d95; }
 .kd-recs { margin-top: 4px; text-align: left; } .kd-recs summary { cursor: pointer; } .kd-dup { color: #b45309; font-weight: 600; }
 /* หมายเหตุตอนนับสต๊อก */
