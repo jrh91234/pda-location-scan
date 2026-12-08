@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0926'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0935'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3002,7 +3002,8 @@ function saveManual() {
 
 // ======================= ผัง Location =======================
 // แสดงทุก Location ตามแถวชั้นวาง (โซน → แถว → ช่อง 01–16 × ชั้น A/B) ว่าช่องไหนสแกนของเข้าไปแล้ว
-var MAP = { data: null, loading: false, zone: store('pda_map_zone') || '', mode: 'all', err: '', more: false, trail: store('pda_map_trail') !== '0',
+var MAP = { data: (function () { var c = storeJson('pda_map_data'); return c && c.map ? c : null; })(), // ผังล่าสุดที่เก็บในเครื่อง → แสดงทันที แล้วค่อยอัปเดตจากเซิร์ฟเวอร์
+   loading: false, zone: store('pda_map_zone') || '', mode: 'all', err: '', more: false, trail: store('pda_map_trail') !== '0',
   from: store('pda_map_from') || '', to: store('pda_map_to') || '' };
 MAP.items = storeJson('pda_map_items') || []; MAP.itemsSig = MAP.items.length ? (store('pda_map_sig') || '') : '';
 MAP.q = ''; MAP.findAll = false;
@@ -3141,6 +3142,7 @@ function loadMap(manual) {
     });
     MAP.fresh = fresh;
     MAP.loading = false; MAP.data = d; MAP.err = ''; S.online = true; MAP.loadedAt = Date.now();
+    try { var dc = {}; Object.keys(d).forEach(function (k) { if (k !== 'items') dc[k] = d[k]; }); storeJson('pda_map_data', dc); } catch (e) { /* พื้นที่เครื่องเต็ม → ไม่เก็บ */ }
     if (isMapView()) {
       renderMapGrid(); MAP.fresh = {};
       var nf = Object.keys(fresh).length;
