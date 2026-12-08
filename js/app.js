@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-1041'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-1149'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6440,6 +6440,8 @@ document.addEventListener('click', function (e) {
   if (sp) { e.preventDefault(); kdSplitPass(sp.getAttribute('data-splitpass')); return; }
   var td = e.target && e.target.closest && e.target.closest('[data-admdel]');
   if (td) { e.preventDefault(); var dp = td.getAttribute('data-admdel').split('|'); kdAdminDelete(dp[0], Number(dp[1])); }
+  var te = e.target && e.target.closest && e.target.closest('[data-admedit]');
+  if (te) { e.preventDefault(); var ep = te.getAttribute('data-admedit').split('|'); kdAdminEdit(ep[0], Number(ep[1])); return; }
   var ta = e.target && e.target.closest && e.target.closest('[data-adopt]');
   if (ta) { e.preventDefault(); var ap = ta.getAttribute('data-adopt').split('|'); kdAdopt(ap[0], Number(ap[1])); }
   var tm = e.target && e.target.closest && e.target.closest('[data-admmove]');
@@ -6516,6 +6518,41 @@ function kdAdminDelete(loc, pass) {
       loadCountScans(true); kdRefreshViews(); try { renderStockTags(); renderKdLoc(); } catch (e) { /* ไม่อยู่หน้านี้ */ }
       toast('แอดมินลบแล้ว ' + ((res && res.deleted) || ids.length) + ' รายการ', 3500);
     }, function (err) { b.disabled = false; b.textContent = '🗑 ยืนยันลบ'; beep(false); toast(err.message, 3500); $('admPin').value = ''; });
+  };
+}
+// แอดมินแก้ยอดที่ผู้นับบันทึกไว้แล้ว (ของครั้งที่ N ในช่อง/กอง) · แก้ได้หลายรายการ · ต้องใส่หมายเหตุ + รหัสแอดมิน · ยอดเดิมเก็บไว้ในชีต
+function kdAdminEdit(loc, pass) {
+  if (!S.user) { openUserModal(); return; }
+  var ok = stockAllRawItems().filter(function (it) { return it.loc === loc && it.pass === pass && !isTestUser(it.by) && it.id && !it.pending; });
+  if (!ok.length) { toast('ไม่มีรายการที่บันทึกในระบบให้แก้ (รายการรอส่งให้แก้จากเครื่องผู้นับ)', 3500); return; }
+  openModal('<h3>✏️ แอดมินแก้ยอด</h3>' +
+    '<p>' + esc(virtName(loc)) + ' · <b>' + esc(kdPassText(pass)) + '</b><br><span class="small muted">แก้ตัวเลขในช่องที่ต้องการ (ยอดเดิมยังเก็บในชีต ตรวจย้อนหลังได้)</span></p>' +
+    '<div class="adm-del-list">' + ok.map(function (it) {
+      return '<div class="adm-edit-row"><div><b>' + esc(it.part) + '</b>' + (it.lot ? ' · ' + esc(it.lot) : '') + ' <span class="small muted">👤 ' + esc(it.by) + ' · ตอนนี้ ' + kdFmt(kdNum(it.qty)) + ' ' + esc(it.unit || '') + '</span></div>' +
+        '<input class="field admQty" type="number" inputmode="decimal" min="0" step="any" data-id="' + esc(it.id) + '" data-old="' + esc(String(kdNum(it.qty))) + '" value="' + esc(String(kdNum(it.qty))) + '"></div>';
+    }).join('') + '</div>' +
+    '<label>📝 หมายเหตุ (จำเป็น)</label><input id="aeNote" class="field" maxlength="150" placeholder="เช่น ตรวจนับซ้ำแล้ว ยอดจริง / กรอกผิด">' +
+    '<label>🔒 รหัสแอดมิน</label><input id="aePin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
+    '<div class="actions"><button class="btn primary" id="aeOk">✔ บันทึกยอดใหม่</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
+  $('mCancel').onclick = closeModal;
+  $('aeOk').onclick = function () {
+    var edits = [], bad = false;
+    Array.prototype.forEach.call(document.querySelectorAll('.admQty'), function (x) {
+      var v = x.value.trim(), q = Number(v);
+      if (v === '' || !isFinite(q) || q < 0) { bad = true; x.focus(); return; }
+      if (q !== Number(x.getAttribute('data-old'))) edits.push({ id: x.getAttribute('data-id'), qty: q });
+    });
+    var note = $('aeNote').value.trim(), pin = $('aePin').value.trim();
+    if (bad) { toast('จำนวนไม่ถูกต้อง'); return; }
+    if (!edits.length) { toast('ยังไม่ได้แก้ยอดรายการไหน'); return; }
+    if (!note) { toast('กรุณาใส่หมายเหตุ'); $('aeNote').focus(); return; }
+    if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); $('aePin').focus(); return; }
+    var b = this; b.disabled = true; b.textContent = 'กำลังบันทึก…';
+    api('adminEditCountScans', edits, S.user, pin, note).then(function (res) {
+      closeModal();
+      loadCountScans(true); kdRefreshViews(); try { renderStockTags(); renderKdLoc(); } catch (e) { /* ไม่อยู่หน้านี้ */ }
+      toast('แอดมินแก้ยอดแล้ว ' + ((res && res.edited) || edits.length) + ' รายการ', 3500);
+    }, function (err) { b.disabled = false; b.textContent = '✔ บันทึกยอดใหม่'; beep(false); toast(err.message, 3500); $('aePin').value = ''; });
   };
 }
 function kdAdopt(loc, pass) {
@@ -6698,6 +6735,7 @@ function kdPassHistHtml(loc) {
       return '<th class="num">' + (adp ? '📌 ' : '') + 'ครั้งที่ ' + p + '<br><span class="small muted">' + (byP[p] ? '👤 ' + esc(byP[p].join(', ')) : '—') + '</span>' +
         '<br><span class="small ' + (cl ? '' : 'muted') + '">' + (cl ? '✔ ปิด ' + esc(String(cl[0]).slice(11, 16)) : 'ยังไม่ปิด') + '</span>' +
         (p === 1 && byP[p] && byP[p].length > 1 ? '<br><button type="button" class="btn small" data-splitpass="' + esc(loc) + '">↪ แยกผู้นับคนที่ 2 เป็นครั้งที่ 2</button>' : '') +
+        (byP[p] ? '<br><button type="button" class="btn small" data-admedit="' + esc(loc) + '|' + p + '">✏️ แก้ยอด</button>' : '') +
         (byP[p] ? '<br><button type="button" class="btn small danger" data-admdel="' + esc(loc) + '|' + p + '">🗑 ลบยอด</button>' : '') +
         (byP[p] ? '<br><button type="button" class="btn small" data-adopt="' + esc(loc) + '|' + p + '">' + (adp ? '✓ ยึดอยู่' : '📌 ยึดยอดนี้') + '</button>' : '') + '</th>';
     }).join('') + '</tr></thead><tbody>' +

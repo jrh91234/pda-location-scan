@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
@@ -1539,6 +1539,43 @@ function adminDeleteCountScans(scanIds, by, pin, note) {
   let n = 0;
   ids.forEach(function (id) { deleteCountScan(id, by, '[แอดมินลบ] ' + note); n++; });
   return { deleted: n, countState: getCountState() };
+}
+
+/** แอดมินแก้ยอดที่ผู้นับบันทึกไว้แล้ว · edits = [{ id, qty }] · ต้องมีรหัสแอดมิน + หมายเหตุ
+ *  เก็บยอดเดิมครั้งแรกไว้ใน qty_original + ใคร/เมื่อไร/เหตุผลใน edited_by/edited_at/edit_note (ตรวจย้อนหลังได้) */
+function adminEditCountScans(edits, by, pin, note) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  const who = clean_(by, 60);
+  if (!who) throw new Error('กรุณาระบุชื่อ');
+  note = clean_(note, 150);
+  if (!note) throw new Error('กรุณาใส่หมายเหตุ');
+  const want = {};
+  (Array.isArray(edits) ? edits : []).slice(0, 200).forEach(function (e) {
+    const id = clean_(e && e.id, 64), q = Number(e && e.qty);
+    if (!id) return;
+    if (e.qty === '' || e.qty == null || !isFinite(q) || q < 0) throw new Error('จำนวนไม่ถูกต้อง');
+    want[id] = Math.round(q * 1000) / 1000;
+  });
+  if (!Object.keys(want).length) throw new Error('ไม่มีรายการที่แก้');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = countScansSheet_(), rows = readCountScans_(sh), now = new Date();
+    const cQ = COUNT_SCANS_HEADERS.indexOf('qty') + 1, cO = COUNT_SCANS_HEADERS.indexOf('qty_original') + 1;
+    const cB = COUNT_SCANS_HEADERS.indexOf('edited_by') + 1;   // edited_by, edited_at, edit_note ติดกัน
+    let n = 0;
+    rows.forEach(function (r) {
+      const id = String(r.scan_id);
+      if (want[id] === undefined || String(r.status || '') === 'deleted') return;
+      const cur = Number(r.qty) || 0;
+      if (cur === want[id]) return;
+      if (r.qty_original === '' || r.qty_original == null) sh.getRange(r._row, cO).setValue(cur);
+      sh.getRange(r._row, cQ).setValue(want[id]);
+      sh.getRange(r._row, cB, 1, 3).setValues([[who, now, ('[แอดมินแก้ยอด] ' + cur + ' → ' + want[id] + ' · ' + note + (r.edit_note ? ' · ' + r.edit_note : '')).slice(0, 200)]]);
+      n++;
+    });
+    return { edited: n };
+  } finally { lock.releaseLock(); }
 }
 
 /**
