@@ -1244,7 +1244,7 @@ function countFormula_(r) {
 function countNoteText_(r) {
   return String(r.note || '').replace(/นับ\s*[0-9.]+(?:\s*[×x*+]\s*[0-9.]+)+/g, '').split('·').map(function (x) { return x.trim(); }).filter(String).join(' · ').slice(0, 150);
 }
-function getCountScans(roundStart) {
+function getCountScans(roundStart, knownSig) {
   const round = countRound_();
   const rs = clean_(roundStart !== undefined ? roundStart : ((round && round.start) || ''), 30);
   const sh = book_().getSheetByName(COUNT_SCANS_SHEET);
@@ -1279,7 +1279,9 @@ function getCountScans(roundStart) {
       countNoteText_(r) // หมายเหตุที่คนนับเขียน (ไม่รวมสูตร) → ผังขึ้นสามเหลี่ยมแดงมุมช่อง
     ]);
   });
-  return { items: items, roundStart: rs, sig: items.length + ':' + maxAt + ':p' + pTotal };
+  const sig = items.length + ':' + maxAt + ':p' + pTotal;
+  if (knownSig && String(knownSig) === sig) return { same: true, roundStart: rs, sig: sig }; // ไม่มีอะไรเปลี่ยน → ไม่ต้องส่งรายการทั้งหมดกลับ (เบาเน็ตมือถือ)
+  return { items: items, roundStart: rs, sig: sig };
 }
 
 // ===== รอบนับที่ผ่านมา: รายการรอบ + ลบทั้งรอบ (ต้องใส่รหัสแอดมิน) =====
