@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0907'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0920'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -334,7 +334,12 @@ function commitScanInput() {
 function focusScan() {
   var inp = $('scanInput');
   if (!inp || !$('modal').classList.contains('hidden')) return;
-  if (document.activeElement !== inp) inp.focus({ preventScroll: true });
+  if (document.activeElement === inp) return;
+  // iPhone/Safari ไม่สนใจ preventScroll → จำตำแหน่งจอไว้ แล้วดึงกลับหลังโฟกัส (ไม่ให้จอเด้งไปหาช่องสแกน)
+  var x = window.scrollX, y = window.scrollY;
+  inp.focus({ preventScroll: true });
+  function back() { if (window.scrollY !== y || window.scrollX !== x) window.scrollTo(x, y); }
+  back(); requestAnimationFrame(back); setTimeout(back, 120); setTimeout(back, 350);
 }
 
 function renderLoc() {
