@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
@@ -1712,6 +1712,33 @@ function updateCountLocation(scanId, newLoc, by, note) {
   }
 }
 
+/** แอดมิน: ย้ายรายการนับ (เลือกเป็น scan_id) ไปช่องอื่นในผัง + กำหนดครั้งที่นับปลายทาง */
+function adminMoveCountScans(scanIds, newLoc, newPass, by, pin) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  const loc = clean_(newLoc, 40).toUpperCase(), who = clean_(by, 60);
+  if (!who) throw new Error('กรุณาระบุชื่อ');
+  if (!/^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/.test(loc) && !/^(PUB|TAG)-[A-Z0-9][A-Z0-9_-]{0,30}$/.test(loc)) throw new Error('Location ปลายทางไม่ถูกต้อง');
+  const pass = Math.max(1, Math.min(99, Math.floor(Number(newPass) || 1)));
+  const want = {};
+  (Array.isArray(scanIds) ? scanIds : [scanIds]).slice(0, 500).forEach(function (x) { want[clean_(x, 64)] = 1; });
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = countScansSheet_(), rows = readCountScans_(sh), now = new Date();
+    const cL = COUNT_SCANS_HEADERS.indexOf('location') + 1, cP = COUNT_SCANS_HEADERS.indexOf('count_pass') + 1,
+          cB = COUNT_SCANS_HEADERS.indexOf('edited_by') + 1, cA = COUNT_SCANS_HEADERS.indexOf('edited_at') + 1, cN = COUNT_SCANS_HEADERS.indexOf('edit_note') + 1;
+    let moved = 0;
+    rows.forEach(function (r) {
+      if (!want[String(r.scan_id)] || String(r.status || '') === 'deleted') return;
+      const from = String(r.location || ''), fp = Math.max(1, Number(r.count_pass) || 1);
+      const note = ('ย้ายจาก ' + from + ' (ครั้งที่ ' + fp + ') โดยแอดมิน ' + who + (r.edit_note ? ' · ' + r.edit_note : '')).slice(0, 200);
+      sh.getRange(r._row, cL).setValue(loc); sh.getRange(r._row, cP).setValue(pass);
+      sh.getRange(r._row, cB).setValue(who); sh.getRange(r._row, cA).setValue(now); sh.getRange(r._row, cN).setValue(note);
+      moved++;
+    });
+    return { moved: moved, to: loc, pass: pass };
+  } finally { lock.releaseLock(); }
+}
 
 // ======================= ความเคลื่อนไหว Kingdee =======================
 // ตัวตั้งเวลา (ทุก 10 นาที) ดึงยอด Kingdee จาก OnHand-Inventory-Planner → เทียบกับรอบก่อน → บันทึกส่วนที่เปลี่ยนลงชีต KingdeeMoves

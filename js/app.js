@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0935'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0946'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6354,6 +6354,8 @@ document.addEventListener('click', function (e) {
   if (td) { e.preventDefault(); var dp = td.getAttribute('data-admdel').split('|'); kdAdminDelete(dp[0], Number(dp[1])); }
   var ta = e.target && e.target.closest && e.target.closest('[data-adopt]');
   if (ta) { e.preventDefault(); var ap = ta.getAttribute('data-adopt').split('|'); kdAdopt(ap[0], Number(ap[1])); }
+  var tm = e.target && e.target.closest && e.target.closest('[data-admmove]');
+  if (tm) { e.preventDefault(); kdAdminMoveScans(tm.getAttribute('data-admmove')); return; }
   var tp = e.target && e.target.closest && e.target.closest('[data-cphotos]');
   if (tp) { e.preventDefault(); openCountPhotos(tp.getAttribute('data-cphotos').split(',')); }
 });
@@ -6625,8 +6627,60 @@ function kdPassHistHtml(loc) {
       }).join('') + '</tr>';
     }).join('') : '<tr><td colspan="' + (ps.length + 1) + '" class="muted small">ไม่มีรายการ (ปิดโดยไม่พบของ)</td></tr>') +
     '</tbody></table></div>' +
-    (closers.length > 1 ? '<div class="actions"><button type="button" class="btn small" data-reopen="' + esc(loc) + '">🔓 เปิดครั้งที่ ' + (closers.length - 1) + ' กลับ (ยกเลิกการปิด)</button></div>' : '') +
+    '<div class="actions">' + (closers.length > 1 ? '<button type="button" class="btn small" data-reopen="' + esc(loc) + '">🔓 เปิดครั้งที่ ' + (closers.length - 1) + ' กลับ (ยกเลิกการปิด)</button>' : '') +
+      (order.length ? '<button type="button" class="btn small" data-admmove="' + esc(loc) + '">↪ ย้ายรายการไปช่องอื่น (แอดมิน)</button>' : '') + '</div>' +
     '</div>';
+}
+// แอดมิน: เลือกรายการนับในช่องนี้ แล้วย้ายไปช่องอื่นในผัง (เลือกครั้งที่นับปลายทางได้)
+function kdAdminMoveScans(loc) {
+  if (!S.user) { openUserModal(); return; }
+  var items = stockAllRawItems().filter(function (it) { return it.loc === loc && !isTestUser(it.by); })
+    .sort(function (a, b) { return a.pass - b.pass || (a.at < b.at ? -1 : 1); });
+  if (!items.length) { toast('ช่องนี้ไม่มีรายการ', 2500); return; }
+  var pend = items.some(function (it) { return it.pending; });
+  openModal('<h3>↪ ย้ายรายการไปช่องอื่น</h3>' +
+    '<p class="small">จาก <b>' + esc(virtName(loc)) + '</b> · เลือกรายการที่จะย้าย</p>' +
+    (pend ? '<div class="msg warn small">รายการที่ยังรอส่ง (⏳) ย้ายไม่ได้ — รอส่งเสร็จก่อน</div>' : '') +
+    '<div class="find-list">' + items.map(function (it, i) {
+      var ok = it.id && !it.pending;
+      return '<label class="radio"><input type="checkbox" data-mvi="' + i + '"' + (ok ? ' checked' : ' disabled') + '> ' + (it.pending ? '⏳ ' : '') +
+        '<b>' + esc(it.part) + '</b>' + (it.lot ? ' · Lot ' + esc(it.lot) : '') + ' · <b>' + esc(it.qty === '' || it.qty == null ? '?' : fmtQty(it.qty, it.unit)) + '</b>' +
+        ' <span class="small muted">· ' + esc(kdPassText(it.pass)) + ' · 👤 ' + esc(it.by || '-') + ' · ' + esc(String(it.at || '').slice(5, 16)) + '</span></label>';
+    }).join('') + '</div>' +
+    '<label>ช่องปลายทาง</label><input id="amTo" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="เช่น CP-02-01A">' +
+    '<div id="amInfo" class="small muted"></div>' +
+    '<label>ครั้งที่นับที่ช่องปลายทาง</label><select id="amPass" class="field"></select>' +
+    '<label>🔒 รหัสแอดมิน</label><input id="amPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
+    '<div class="actions"><button class="btn primary" id="amOk">↪ ย้าย</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
+  $('mCancel').onclick = closeModal;
+  function dest() { var v = String($('amTo').value || '').trim().toUpperCase(); return v ? (asLocation(v) || (isVirtLoc(v) ? v : '')) : ''; }
+  function upd() {
+    var d = dest(), sel = $('amPass');
+    if (!d) { $('amInfo').textContent = $('amTo').value.trim() ? '⚠ ไม่พบช่องนี้ในผัง' : ''; sel.innerHTML = ''; return; }
+    if (locLocked(d)) { $('amInfo').textContent = lockedLocMsg(d); sel.innerHTML = ''; return; }
+    if (d === loc) { $('amInfo').textContent = '⚠ เป็นช่องเดิม'; sel.innerHTML = ''; return; }
+    var cur = kdCurrentPass(d), n = stockAllRawItems().filter(function (it) { return it.loc === d; }).length;
+    $('amInfo').textContent = '→ ' + virtName(d) + ' · ตอนนี้อยู่' + kdPassText(cur) + ' · มีรายการอยู่แล้ว ' + n + ' รายการ';
+    var o = ''; for (var p = 1; p <= Math.max(cur, 1); p++) o += '<option value="' + p + '"' + (p === cur ? ' selected' : '') + '>' + esc(kdPassText(p)) + (p === cur ? ' (ครั้งปัจจุบัน)' : '') + '</option>';
+    sel.innerHTML = o;
+  }
+  $('amTo').addEventListener('input', upd);
+  $('amOk').onclick = function () {
+    var d = dest(), pin = $('amPin').value.trim();
+    var ids = Array.prototype.filter.call($('modal').querySelectorAll('[data-mvi]'), function (c) { return c.checked && !c.disabled; })
+      .map(function (c) { return items[Number(c.getAttribute('data-mvi'))].id; });
+    if (!ids.length) { toast('ยังไม่ได้เลือกรายการ', 2500); return; }
+    if (!d || d === loc || locLocked(d)) { beep(false); toast('ช่องปลายทางไม่ถูกต้อง', 2500); return; }
+    if (pin !== ADMIN_PIN) { beep(false); toast('รหัสแอดมินไม่ถูกต้อง', 2500); $('amPin').value = ''; $('amPin').focus(); return; }
+    var pass = Number($('amPass').value) || kdCurrentPass(d);
+    $('amOk').disabled = true;
+    api('adminMoveCountScans', ids, d, pass, S.user, pin).then(function (r) {
+      closeModal(); toast('ย้าย ' + r.moved + ' รายการ → ' + virtName(r.to) + ' (' + kdPassText(r.pass) + ') แล้ว', 3500);
+      S.countRecent.forEach(function (x) { if (ids.indexOf(x.scan_id) >= 0) { x.location = r.to; x.count_pass = r.pass; } }); saveCountRecent();
+      loadCountScans.forceRender = true; loadCountScans(true); setTimeout(function () { loadCountScans.forceRender = false; }, 5000);
+      kdCompute.key = null; kdRefreshViews(); render();
+    }, function (err) { $('amOk').disabled = false; beep(false); toast(err.message, 4000); });
+  };
 }
 // กด "นับเสร็จ" แต่ครั้งนี้ไม่มีรายการเลย → ถามยืนยันว่าไม่พบพาร์ทในช่องนี้จริงหรือไม่
 function kdConfirmEmpty(loc, pass, go) {
