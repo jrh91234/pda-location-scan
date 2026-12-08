@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0340'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0350'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -58,7 +58,7 @@ function itemLines(r, qtyHtml, locHtml) {
   var b = bomInfo(r.part_code) || {};
   function line(k, v, cls) { return '<div class="il' + (cls ? ' ' + cls : '') + '"><span class="il-k">' + k + '</span><span class="il-v">' + (v || '<span class="muted">-</span>') + '</span></div>'; }
   return '<div class="ilines">' + partThumbHtml(r.part_code) +
-    line('ชื่อ', (b.name || partNameSpec(r.part_code)[0]) ? esc(b.name || partNameSpec(r.part_code)[0]) : '', 'il-name') +
+    line('ชื่อ', ((b.name || partNameSpec(r.part_code)[0]) ? esc(b.name || partNameSpec(r.part_code)[0]) : '') + (r.part_code ? pkwBtnHtml(r.part_code) : ''), 'il-name') +
     line('Spec', (b.spec || kdSpecOf(r.part_code)) ? esc(b.spec || kdSpecOf(r.part_code)) : '', 'il-spec') + // BOM ก่อน ไม่มี → ใช้ Spec จาก Kingdee
     line('จำนวน', qtyHtml !== undefined ? qtyHtml : esc(fmtQty(r.qty, r.unit))) +
     line('Lot', (r.lot_no ? esc(r.lot_no) : '') + (r.pkg_ref ? ' <span class="muted small">· Pkg ' + esc(r.pkg_ref) + '</span>' : '')) +
@@ -281,7 +281,7 @@ function scanSuggestShow(q) {
     var b = partNameSpec(code);
     return '<button type="button" class="ac-item' + (i === 0 ? ' active' : '') + '" data-code="' + esc(code) + '">' +
       '<span class="ac-code">' + markQ(code, q) + '</span>' + (b[0] ? '<span class="ac-name">' + markQ(b[0], q) + '</span>' : '') +
-      (b[1] ? '<span class="ac-spec">' + markQ(b[1], q) + '</span>' : '') + '</button>';
+      (b[1] ? '<span class="ac-spec">' + markQ(b[1], q) + '</span>' : '') + pkwChipHtml(code, q) + '</button>';
   }).join('');
   box.classList.remove('hidden');
   Array.prototype.forEach.call(box.querySelectorAll('.ac-item'), function (b) {
@@ -2700,6 +2700,80 @@ document.addEventListener('click', function (e) {
   var t = e.target && e.target.closest && e.target.closest('[data-whimg]');
   if (t) { e.preventDefault(); e.stopPropagation(); openPartImgs(t.getAttribute('data-whimg')); }
 }, true);
+// ===== คีเวิร์ดค้นหาพาร์ท (แอดมินเพิ่ม) — เก็บกลางในชีต PartKeywords · แคชในเครื่อง + เช็คเวอร์ชัน =====
+var PKW = storeJson('pda_pkw') || { ver: 0, kw: {} };
+function pkwList(code) { return (PKW.kw && PKW.kw[code]) || []; }
+function pkwNormQ(s) { return String(s || '').toUpperCase().replace(/[\s\-_.\/]/g, ''); }
+// คีเวิร์ดแรกของพาร์ทที่ตรงกับคำค้น ('' ถ้าไม่มี)
+function pkwMatch(code, q) {
+  var qn = pkwNormQ(q); if (!qn) return '';
+  var a = pkwList(code), i;
+  for (i = 0; i < a.length; i++) if (pkwNormQ(a[i]).indexOf(qn) === 0) return a[i];
+  for (i = 0; i < a.length; i++) if (pkwNormQ(a[i]).indexOf(qn) >= 0) return a[i];
+  return '';
+}
+var pkwChecked = 0;
+function loadPartKw() {
+  if (Date.now() - pkwChecked < 60000) return;
+  pkwChecked = Date.now();
+  api('getPartKeywords', PKW.ver || 0).then(function (d) {
+    if (!d || d.unchanged) return;
+    PKW = { ver: d.ver || 0, kw: d.kw || {} }; storeJson('pda_pkw', PKW);
+  }, function () { /* ออฟไลน์ / เซิร์ฟเวอร์ยังเป็นรุ่นเก่า */ });
+}
+function pkwBtnHtml(code) {
+  if (!code) return '';
+  var n = pkwList(code).length;
+  return ' <button type="button" class="pkw-btn" data-pkw="' + esc(code) + '" title="คีเวิร์ดค้นหาพาร์ท">🔑' + (n ? ' ' + n : '') + '</button>';
+}
+function pkwChipHtml(code, q) {
+  var m = pkwMatch(code, q);
+  return m ? '<span class="ac-kw">🔑 ' + markQ(m, q) + '</span>' : '';
+}
+function openPkwModal(code) {
+  var ns = partNameSpec(code);
+  function body() {
+    var a = pkwList(code);
+    return '<h3>🔑 คีเวิร์ด · ' + esc(code) + '</h3><div class="muted small">' + esc(ns[0] || '') + (ns[1] ? ' · ' + esc(ns[1]) : '') + '</div>' +
+      '<p class="small muted">คำที่ใช้ค้นหาพาร์ทนี้ (ชื่อเรียกในไลน์ รหัสเก่า คำไทย ฯลฯ) · เพิ่ม/ลบต้องใช้รหัสแอดมิน</p>' +
+      '<div class="pkw-list">' + (a.length ? a.map(function (k, i) { return '<span class="pkw-chip">' + esc(k) + ' <button type="button" class="pkw-x" data-pkwdel="' + i + '" aria-label="ลบ">✕</button></span>'; }).join('') : '<span class="muted small">ยังไม่มีคีเวิร์ด</span>') + '</div>' +
+      '<label>➕ เพิ่มคีเวิร์ด (คั่นหลายคำด้วย , )</label><input id="pkwIn" class="field" maxlength="200" autocomplete="off" placeholder="เช่น กล่องเทา, กล่องใหญ่">' +
+      '<label>🔒 รหัสแอดมิน</label><input id="pkwPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
+      '<div class="actions"><button class="btn primary" id="pkwAdd">เพิ่ม</button><button class="btn" id="mCancel">ปิด</button></div>';
+  }
+  function bind() {
+    $('mCancel').onclick = function () { closeModal(); try { renderRecent(); renderKdLoc(); } catch (e) { /* ไม่อยู่หน้านี้ */ } };
+    var pin0 = function () { var p = $('pkwPin').value.trim(); if (!p) { toast('กรุณาใส่รหัสแอดมิน'); $('pkwPin').focus(); return null; } return p; };
+    function applied(d, msg) {
+      if (d && d.kw) { PKW.kw[code] = d.kw; if (!d.kw.length) delete PKW.kw[code]; PKW.ver = d.ver || PKW.ver; storeJson('pda_pkw', PKW); }
+      if (msg) toast(msg, 3500);
+      openModal(body()); bind();
+    }
+    $('pkwAdd').onclick = function () {
+      var pin = pin0(); if (!pin) return;
+      var arr = $('pkwIn').value.split(/[,\n]/).map(function (x) { return x.trim(); }).filter(String);
+      if (!arr.length) { toast('ยังไม่ได้ใส่คีเวิร์ด'); $('pkwIn').focus(); return; }
+      if (!S.user) { openUserModal(); return; }
+      var b = this; b.disabled = true;
+      api('addPartKeywords', code, arr, S.user, pin).then(function (d) {
+        var sh = d.shared ? Object.keys(d.shared) : [];
+        applied(d, '✔ เพิ่ม ' + ((d.added || []).length) + ' คำ' + (sh.length ? ' · คำที่มีพาร์ทอื่นใช้ด้วย: ' + sh.map(function (k) { return k + ' (' + d.shared[k] + ')'; }).join(', ') : ''));
+      }, function (err) { b.disabled = false; beep(false); toast(err.message, 3500); $('pkwPin').value = ''; });
+    };
+    Array.prototype.forEach.call($('modal').querySelectorAll('[data-pkwdel]'), function (x) {
+      x.onclick = function () {
+        var k = pkwList(code)[Number(x.getAttribute('data-pkwdel'))], pin = pin0(); if (!pin || !k) return;
+        if (!S.user) { openUserModal(); return; }
+        api('deletePartKeyword', code, k, S.user, pin).then(function (d) { applied(d, 'ลบ "' + k + '" แล้ว'); }, function (err) { beep(false); toast(err.message, 3500); $('pkwPin').value = ''; });
+      };
+    });
+  }
+  openModal(body()); bind();
+}
+document.addEventListener('click', function (e) {
+  var t = e.target && e.target.closest && e.target.closest('[data-pkw]');
+  if (t) { e.preventDefault(); e.stopPropagation(); openPkwModal(t.getAttribute('data-pkw')); }
+}, true);
 function partKnown(code) { return !!((window.BOM && window.BOM[code]) || kdPartIndex()[code]); }
 // ลำดับ: รหัสที่เพิ่งใช้ในเครื่องนี้ → รหัสขึ้นต้นด้วยคำที่พิมพ์ → รหัสมีคำนั้น → Spec ขึ้นต้น → ชื่อ / Spec มีคำนั้น (ไม่สนขีด/ช่องว่าง)
 function suggestParts(q, max) {
@@ -2714,13 +2788,14 @@ function suggestParts(q, max) {
     if (c.indexOf(q) > 0) return 2;
     var b = bom[code] || ['', ''], k = kd[code], specs = [b[1]].concat(k ? k.specs : []).filter(String);
     if (qn && specs.some(function (x) { return kdNorm(x).indexOf(qn) === 0; })) return 3;
+    if (pkwMatch(code, q)) return 3;                 // คีเวิร์ดที่แอดมินเพิ่ม
     var hay = [b[0], k ? k.name : ''].concat(specs).join(' ').toUpperCase();
     if (hay.indexOf(q) >= 0) return 4;
     if (qn && kdNorm(hay).indexOf(qn) >= 0) return 4;
     return 0;
   }
-  recent.forEach(function (code) { if (partKnown(code) && score(code)) tiers[0].push(code); });
-  var all = {}; Object.keys(bom).forEach(function (c) { all[c] = 1; }); Object.keys(kd).forEach(function (c) { all[c] = 1; });
+  recent.forEach(function (code) { if ((partKnown(code) || pkwList(code).length) && score(code)) tiers[0].push(code); });
+  var all = {}; Object.keys(bom).forEach(function (c) { all[c] = 1; }); Object.keys(kd).forEach(function (c) { all[c] = 1; }); Object.keys(PKW.kw || {}).forEach(function (c) { all[c] = 1; });
   for (var code in all) {
     if (seen[code]) continue;
     var sc = score(code); if (sc) tiers[sc].push(code);
@@ -2752,7 +2827,7 @@ function showSuggest(q) {
     return '<button type="button" class="ac-item' + (i === 0 ? ' active' : '') + '" data-code="' + esc(code) + '">' +
       '<span class="ac-code">' + markQ(code, q) + (used[code] ? ' <span class="ac-recent">ใช้ล่าสุด</span>' : '') + '</span>' +
       (b[0] ? '<span class="ac-name">' + markQ(b[0], q) + '</span>' : '') +
-      (b[1] ? '<span class="ac-spec">' + markQ(b[1], q) + '</span>' : '') + '</button>';
+      (b[1] ? '<span class="ac-spec">' + markQ(b[1], q) + '</span>' : '') + pkwChipHtml(code, q) + '</button>';
   }).join('');
   box.classList.remove('hidden');
   Array.prototype.forEach.call(box.querySelectorAll('.ac-item'), function (b) {
@@ -5959,7 +6034,7 @@ function kdTableHtml(b, compact) {
       var info = bomInfo(y.part) || {}, name = (y.k && y.k.name) || info.name || '';
       var diff = y.k && y.a && !y.a.noQty && !y.unitBad ? y.a.q - y.k.q : null;
       var ico = y.eq ? '✅' : !y.a ? (b.st === 'todo' ? '○' : '❌') : !y.k ? '➕' : '⚠';
-      return '<tr class="' + (y.eq ? 'ok' : 'bad') + '"><td>' + partThumbHtml(y.part) + '<span class="kd-ico">' + ico + '</span><b>' + esc(y.part) + '</b>' + (y.lot ? '<br><span class="small">Lot ' + esc(y.lot) + '</span>' : '') +
+      return '<tr class="' + (y.eq ? 'ok' : 'bad') + '"><td>' + partThumbHtml(y.part) + '<span class="kd-ico">' + ico + '</span><b>' + esc(y.part) + '</b>' + pkwBtnHtml(y.part) + (y.lot ? '<br><span class="small">Lot ' + esc(y.lot) + '</span>' : '') +
           (name ? '<br><span class="small muted">' + esc(name) + '</span>' : '') +
           (kdSpecOf(y.part) ? '<br>' + kdSpecHtml(y.part) : '') +
           (function () { var g = kdAgeOf(b.loc, y); return g ? '<br>' + kdAgeHtml(g) : ''; })() + '</td>' +
@@ -6323,7 +6398,7 @@ function kdPassHistHtml(loc) {
       if (!sp) KD.rows.some(function (x) { if (x[1] === r.part && x[6]) { sp = x[6]; return true; } return false; });
       var nm = (bomInfo(r.part) || {}).name || '';
       if (!nm) KD.rows.some(function (x) { if (x[1] === r.part && x[5]) { nm = x[5]; return true; } return false; });
-      return '<tr><td>' + partThumbHtml(r.part) + '<b>' + esc(r.part) + '</b>' + (nm ? '<br><span class="small muted">' + esc(nm) + '</span>' : '') + (sp ? '<br><span class="small mono">' + esc(sp) + '</span>' : '') +
+      return '<tr><td>' + partThumbHtml(r.part) + '<b>' + esc(r.part) + '</b>' + pkwBtnHtml(r.part) + (nm ? '<br><span class="small muted">' + esc(nm) + '</span>' : '') + (sp ? '<br><span class="small mono">' + esc(sp) + '</span>' : '') +
         (r.lot ? '<br><span class="small">Lot ' + esc(r.lot) + '</span>' : '') +
         (r.pkgs.length ? ' <span class="small muted">· Pkg ' + esc(r.pkgs.slice(0, 6).join(', ') + (r.pkgs.length > 6 ? ' +' + (r.pkgs.length - 6) : '')) + '</span>' : '') + '</td>' + ps.map(function (p) {
         var c = r.q[p];
@@ -6983,7 +7058,7 @@ function kdPartSearch(q, max) {
   var out = [], w0 = kdNorm(words[0]);
   Object.keys(by).forEach(function (k) {
     var e = by[k], code = k.toUpperCase(), name = String(e.name || '').toUpperCase(), specs = Object.keys(e.specs).join(' ').toUpperCase();
-    var hay = code + ' ' + name + ' ' + specs, hayN = kdNorm(code) + ' ' + kdNorm(name) + ' ' + Object.keys(e.specs).map(kdNorm).join(' ');
+    var kws = pkwList(k), hay = code + ' ' + name + ' ' + specs + ' ' + kws.join(' ').toUpperCase(), hayN = kdNorm(code) + ' ' + kdNorm(name) + ' ' + Object.keys(e.specs).map(kdNorm).join(' ') + ' ' + kws.map(kdNorm).join(' ');
     if (!words.every(function (w) { var n = kdNorm(w); return hay.indexOf(w) >= 0 || (n && hayN.indexOf(n) >= 0); })) return;
     var specN = Object.keys(e.specs).map(kdNorm);
     e.score = code.indexOf(words[0]) === 0 ? 0 : code.indexOf(words[0]) > 0 ? 1
@@ -7459,8 +7534,8 @@ window.addEventListener('resize', function () { if (S.view === 'count' && CNT.sr
 
 (function init() {
   render();
-  loadWhImg();
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) loadWhImg(); });
+  loadWhImg(); loadPartKw();
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { loadWhImg(); loadPartKw(); } });
   if (!S.user) openUserModal();
 
   // โฟกัสต้องอยู่ที่ช่องสแกนเสมอ — หลังแตะปุ่ม โฟกัสจะค้างที่ปุ่ม ถ้าไม่ดึงกลับ ค่าที่สแกนจะหาย และ Enter จะไปกดปุ่มนั้นแทน

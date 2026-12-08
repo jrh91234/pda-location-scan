@@ -967,3 +967,9 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .annot-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .annot-wrap canvas { max-width: 100%; max-height: 100%; touch-action: none; }
 .annot-foot { padding: 8px 10px 12px; background: #111827; } .annot-foot .field { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+
+.pkw-btn { border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 999px; font-size: 11px; padding: 0 7px; line-height: 20px; margin-left: 4px; color: #475569; cursor: pointer; }
+.ac-kw { display: block; font-size: 12px; color: #92400e; }
+.pkw-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.pkw-chip { background: #fef3c7; border: 1px solid #fcd34d; border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 13px; }
+.pkw-x { border: 0; background: transparent; color: #b91c1c; font-size: 13px; padding: 0 6px; cursor: pointer; }
