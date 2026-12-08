@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0224'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0313'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2593,24 +2593,44 @@ function clearManual() {
 
 // ---------- เดารหัสสินค้าจาก BOM (หน้ากรอกเอง) ----------
 // ลำดับ: รหัสที่เพิ่งใช้ในเครื่องนี้ → รหัสขึ้นต้นด้วยคำที่พิมพ์ → รหัสมีคำนั้น → ชื่อ / Spec มีคำนั้น
+// ชื่อ/Spec/รหัสจาก Kingdee (KD.rows) — ใช้เป็นแหล่งที่สองเมื่อรหัสไม่อยู่ใน BOM · index ใหม่เมื่อโหลด Kingdee ใหม่
+function kdPartIndex() {
+  var rows = KD.rows || [];
+  if (kdPartIndex.src === rows && kdPartIndex.n === rows.length && kdPartIndex.idx) return kdPartIndex.idx;
+  var idx = {};
+  rows.forEach(function (r) { var c = r[1]; if (c && !idx[c]) idx[c] = [r[5] || '', r[6] || '']; });
+  kdPartIndex.src = rows; kdPartIndex.n = rows.length; kdPartIndex.idx = idx;
+  return idx;
+}
+// ชื่อ/Spec ของรหัส: BOM ก่อน ไม่มีใช้ Kingdee
+function partNameSpec(code) {
+  var b = window.BOM && window.BOM[code]; if (b && (b[0] || b[1])) return [b[0] || '', b[1] || '', 'BOM'];
+  var k = kdPartIndex()[code]; if (k) return [k[0], k[1], 'KD'];
+  return b ? [b[0] || '', b[1] || '', 'BOM'] : ['', '', ''];
+}
 function suggestParts(q, max) {
-  q = String(q || '').trim().toUpperCase(); if (q.length < 2 || !window.BOM) return [];
+  q = String(q || '').trim().toUpperCase(); var kdIdx = kdPartIndex();
+  if (q.length < 2 || (!window.BOM && !Object.keys(kdIdx).length)) return [];
   var recent = [], seen = {};
   S.recent.forEach(function (r) { if (r.part_code && !seen[r.part_code]) { seen[r.part_code] = 1; recent.push(r.part_code); } });
   var tiers = [[], [], [], []];
   function score(code) {
-    var b = window.BOM[code] || ['', ''], c = code.toUpperCase();
+    var b = partNameSpec(code), c = code.toUpperCase();
     if (c.indexOf(q) === 0) return 1;
     if (c.indexOf(q) > 0) return 2;
     if ((b[0] + ' ' + b[1]).toUpperCase().indexOf(q) >= 0) return 3;
     return 0;
   }
-  recent.forEach(function (code) { if (window.BOM[code] && score(code)) tiers[0].push(code); });
-  for (var code in window.BOM) {
-    if (seen[code]) continue;
-    var sc = score(code); if (sc) tiers[sc].push(code);
-    if (tiers[1].length >= max * 6) break;
+  recent.forEach(function (code) { if (((window.BOM && window.BOM[code]) || kdIdx[code]) && score(code)) tiers[0].push(code); });
+  var done = {};
+  function scan(src) {
+    for (var code in src) {
+      if (seen[code] || done[code]) continue; done[code] = 1;
+      var sc = score(code); if (sc) tiers[sc].push(code);
+      if (tiers[1].length >= max * 6) break;
+    }
   }
+  scan(window.BOM || {}); scan(kdIdx);
   return tiers[0].concat(tiers[1].sort(), tiers[2].sort(), tiers[3]).slice(0, max);
 }
 
@@ -2627,9 +2647,9 @@ function showSuggest(q) {
   if (!list.length || (list.length === 1 && list[0] === q.trim().toUpperCase())) { hideSuggest(); return; }
   var used = {}; S.recent.forEach(function (r) { used[r.part_code] = 1; });
   box.innerHTML = list.map(function (code, i) {
-    var b = window.BOM[code] || ['', ''];
+    var b = partNameSpec(code), kdOnly = b[2] === 'KD';
     return '<button type="button" class="ac-item' + (i === 0 ? ' active' : '') + '" data-code="' + esc(code) + '">' +
-      '<span class="ac-code">' + markQ(code, q) + (used[code] ? ' <span class="ac-recent">ใช้ล่าสุด</span>' : '') + '</span>' +
+      '<span class="ac-code">' + markQ(code, q) + (used[code] ? ' <span class="ac-recent">ใช้ล่าสุด</span>' : '') + (kdOnly ? ' <span class="ac-recent">Kingdee</span>' : '') + '</span>' +
       (b[0] ? '<span class="ac-name">' + markQ(b[0], q) + '</span>' : '') +
       (b[1] ? '<span class="ac-spec">' + markQ(b[1], q) + '</span>' : '') + '</button>';
   }).join('');
@@ -2654,8 +2674,9 @@ function pickSuggest(code) {
 // ใต้ช่องรหัส: แสดงชื่อ / Spec ของรหัสที่กรอก หรือเตือนถ้าไม่พบใน BOM
 function updatePartInfo() {
   var el = $('mfPartInfo'), inp = $('mfPart'); if (!el || !inp) return;
-  var v = inp.value.trim().toUpperCase(), b = bomInfo(v);
+  var v = inp.value.trim().toUpperCase(), b = bomInfo(v), kn = !b && partNameSpec(v);
   if (!v || looksLikeScan(v)) { el.innerHTML = ''; return; }
+  if (kn && kn[2] === 'KD') { el.innerHTML = '<span class="ok">✓ ' + esc(kn[0] || '') + '</span>' + (kn[1] ? ' <span class="bom-spec">' + esc(kn[1]) + '</span>' : '') + ' <span class="small muted">(จาก Kingdee)</span>'; return; }
   el.innerHTML = b ? '<span class="ok">✓ ' + esc(b.name || '') + '</span>' + (b.spec ? ' <span class="bom-spec">' + esc(b.spec) + '</span>' : '')
     : (v.length >= 6 ? '<span class="warn-text">⚠ ไม่พบรหัสนี้ใน BOM — ตรวจสอบอีกครั้ง (บันทึกได้)</span>' : '');
 }
