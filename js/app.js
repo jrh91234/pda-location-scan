@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0327'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0330'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -503,6 +503,7 @@ function camContinuous(raw) {
   if (chk.error) { beep(false); return { cls: 'err', html: '❌ ' + esc(chk.error) }; }
   if (!S.user) { beep(false); return { cls: 'err', html: '❌ ยังไม่ได้ใส่ชื่อผู้สแกน — ปิดกล้องแล้วใส่ชื่อก่อน' }; }
   if (!S.location) { beep(false); return { cls: 'err', html: '❌ ยังไม่ได้เลือก Location — <b>สแกน QR ของ Location ก่อน</b>' }; }
+  if (isStockScan() && kdLocDone(S.location)) { beep(false); return { cls: 'err', html: '✅ ' + esc(S.location) + ' ตรงกันแล้ว จบงาน — ไม่ต้องนับเพิ่ม' }; }
   if (isStockScan() && kdSameCounter(S.location)) { beep(false); return { cls: 'err', html: kdSameMsg(S.location) }; }
   var p = parseQr(text);
   var d = { qr_raw: p.qr_raw, part_code: p.part_code, lot_no: p.lot_no, qty: p.qty, unit: p.unit, pkg_ref: p.pkg_ref,
@@ -760,6 +761,7 @@ function saveDraft() {
   if (!S.user) { beep(false); setMsg('err', 'กรุณาใส่ชื่อผู้สแกนก่อน'); openUserModal(); return; }
   if (!S.location) { beep(false); openLocationPicker(); return; }
   var stMode = isStockScan();
+  if (stMode && kdLocDone(S.location)) { beep(false); setMsg('err', '✅ ' + esc(S.location) + ' ตรงกันแล้ว จบงาน — ไม่ต้องนับเพิ่ม'); return; }
   if (stMode && kdSameCounter(S.location)) { beep(false); setMsg('err', kdSameMsg(S.location)); return; }
   if (stMode && !(d.scan_id && photosFor(d.scan_id, d).length)) {
     beep(false); setMsg('err', '📷 นับสต๊อกต้องถ่ายรูปแนบอย่างน้อย 1 รูปก่อนบันทึก');
@@ -4420,6 +4422,39 @@ function kdCurrentPass(loc) {
   var m2 = marks2[loc];
   return 2 + (Array.isArray(m2) ? m2.length : 0);
 }
+// ยอดรวมต่อครั้ง (รหัส[|Lot] → จำนวน) ของ Location นี้ — ไว้เทียบว่าครั้งล่าสุดตรงกับครั้งก่อนหน้าไหม
+function kdPassTotals(loc) {
+  var lotMode = KD.mode === 'lot', PP = {};
+  stockAllRawItems().forEach(function (it) {
+    if (it.loc !== loc || isTestUser(it.by)) return;
+    var q = kdNum(it.qty); if (q == null) return;
+    var a = PP[it.pass] || (PP[it.pass] = {}), k = lotMode ? it.part + '|' + it.lot : it.part;
+    a[k] = (a[k] || 0) + q;
+  });
+  return PP;
+}
+function kdSamePass(x, y) {
+  x = x || {}; y = y || {};
+  return Object.keys(x).concat(Object.keys(y)).every(function (k) { return kdQtyEq(x[k] || 0, y[k] || 0) || (!x[k] && !y[k]); });
+}
+// Location นี้ "ตรงแล้ว จบงาน" ไหม: นับซ้ำแล้วตรงกับครั้งก่อนหน้า / ตรง Kingdee / แอดมินยึดยอด → { text } · ไม่ใช่ → null
+function kdLocDone(loc) {
+  if (!loc) return null;
+  var cnt = KD.count || {}, ad = (cnt.adopt || {})[loc];
+  if (!(cnt.marks || {})[loc]) return null;                 // ยังไม่ปิดครั้งที่ 1
+  if (ad && ad[0]) return { text: 'แอดมินยึดยอดครั้งที่ ' + ad[0] + (ad[2] ? ' (โดย ' + ad[2] + ')' : '') };
+  var rd = kdCurrentPass(loc) - 1;                          // จำนวนครั้งที่ปิดแล้ว
+  if (isVirtLoc(loc)) {
+    if (rd < 2) return null;
+    var PP = kdPassTotals(loc), pq;
+    if (!PP[rd]) return null;
+    for (pq = 1; pq < rd; pq++) if (PP[pq] && kdSamePass(PP[pq], PP[rd])) return { text: 'ครั้งที่ ' + rd + ' ตรงกับครั้งที่ ' + pq };
+    return null;
+  }
+  var b = kdCompute().bins[loc];
+  if (b && b.st === 'match' && b.marked) return { text: rd >= 2 ? 'นับซ้ำแล้วตรงกัน' : 'ตรงกับ Kingdee' };
+  return null;
+}
 // กติกา: ครั้งที่ 2 ขึ้นไป ต้องเป็นคนละคนกับคนที่นับครั้งก่อนหน้า (ห้ามนับ / ห้ามกดนับเสร็จ)
 function kdSameCounter(loc) {
   if (!loc || !S.user || kdCurrentPass(loc) < 2) return null;
@@ -6266,6 +6301,22 @@ function kdConfirmEmpty(loc, pass, go) {
 }
 // หน้าสแกน: Kingdee บอกว่าช่องนี้มีอะไร → ติ๊กเมื่อสแกนเจอ
 function renderKdLoc() {
+  renderKdLoc0();
+  kdDoneApply();
+}
+// ตรงแล้วจบงาน: แสดงป้ายเขียว + ซ่อนปุ่ม "นับเสร็จครั้งถัดไป / ช่องว่าง / Active" (ไม่ต้องนับเพิ่ม)
+function kdDoneApply() {
+  var el = $('kdLoc'); if (!el || !el.parentNode) return;
+  var info = S.backTo === 'stock' && S.location ? kdLocDone(S.location) : null;
+  var note = $('kdDoneNote');
+  ['kdBackStock', 'kdEmptyBtn', 'kdActBtn', 'kdRoNote'].forEach(function (id) {
+    var b = $(id); if (!b) return;
+    if (info) b.style.display = 'none'; else if (id === 'kdBackStock') b.style.display = '';
+  });
+  if (info && !note) { note = document.createElement('div'); note.id = 'kdDoneNote'; note.className = 'msg ok kd-done-note'; el.parentNode.insertBefore(note, el); }
+  if (note) { note.style.display = info ? '' : 'none'; if (info) note.innerHTML = '✅ <b>ตรงกันแล้ว — จบงาน</b><br><span class="small">' + esc(info.text) + ' · ไม่ต้องนับเพิ่ม</span>'; }
+}
+function renderKdLoc0() {
   if ($('stockPassBadge')) $('stockPassBadge').textContent = kdPassText(kdCurrentPass(S.location));
   var el = $('kdLoc'); if (!el) return;
   if (!S.location) { el.innerHTML = ''; return; }
