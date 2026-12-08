@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0249'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0253'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -678,6 +678,7 @@ function renderDraft() {
     itemLines(d, '<button class="qty-btn" id="dQty">' + (d.qty !== '' ? esc(fmtQty(d.qty, d.unit)) : 'ใส่ยอด') + ' ✏️</button>',
       S.location ? '<span class="loc-pill">' + esc(S.location) + '</span> <span class="muted small">(จะบันทึกที่นี่)</span>' : '<span class="muted">ยังไม่เลือก</span>') +
     '<div class="draft-photo"><button type="button" class="btn small" id="dCam">📷 ถ่ายรูปแนบ</button> ' + (d.scan_id ? photoChip(d.scan_id, d) : '') + '</div>' +
+    (isStockScan() ? draftRemarkHtml(d) : '') +
     (dup
       ? '<div class="dup-box">⚠ QR นี้บันทึกแล้วที่ <b>' + esc(dup.location) + '</b>' +
           '<div class="small">' + (dup.status === 'pending' ? 'รายการรอส่งในเครื่องนี้' : esc(dup.scanned_by || '') + (dup.scanned_at ? ' · ' + esc(String(dup.scanned_at).replace('T', ' ').slice(0, 16)) : '')) + '</div></div>' +
@@ -721,6 +722,37 @@ function renderDraft() {
   $('dCam').onclick = function () { if (!S.draft) return; if (!S.draft.scan_id) { S.draft.scan_id = uid(); setDraft(S.draft); } pickPhoto(S.draft.scan_id, true, S.draft); };
   bindPhotoButtons(el, function () { return S.draft; });
   if ($('dPickLoc')) $('dPickLoc').onclick = openLocationPicker;
+  bindDraftRemark();
+}
+
+// ---------- หมายเหตุตอนนับสต๊อก (dropdown + อื่นๆ พิมพ์เอง) ----------
+var COUNT_REMARKS = ['Pilot run (งานทดลอง)', 'NG', 'อื่นๆ'];
+function draftRemarkHtml(d) {
+  var v = d.remark || '';
+  return '<div class="draft-remark"><label for="dRemark">📝 หมายเหตุ</label>' +
+    '<select id="dRemark" class="field">' +
+      '<option value="">— ไม่มี —</option>' +
+      COUNT_REMARKS.map(function (x) { return '<option value="' + esc(x) + '"' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') +
+    '</select>' +
+    (v === 'อื่นๆ' ? '<input id="dRemarkTxt" class="field" autocomplete="off" maxlength="150" placeholder="พิมพ์หมายเหตุ" value="' + esc(d.remarkText || '') + '">' : '') +
+  '</div>';
+}
+function bindDraftRemark() {
+  var sel = $('dRemark'); if (!sel) return;
+  sel.onchange = function () {
+    if (!S.draft) return;
+    S.draft.remark = sel.value; setDraft(S.draft);
+    var t = $('dRemarkTxt'); if (t) t.focus();
+  };
+  var txt = $('dRemarkTxt');
+  if (txt) txt.oninput = function () { if (!S.draft) return; S.draft.remarkText = txt.value; storeJson('pda_draft', S.draft); };
+}
+// ข้อความหมายเหตุที่จะบันทึก ('' = ไม่มี · null = เลือกอื่นๆ แต่ยังไม่พิมพ์)
+function draftRemarkText(d) {
+  if (!d || !d.remark) return '';
+  if (d.remark !== 'อื่นๆ') return d.remark;
+  var t = String(d.remarkText || '').trim();
+  return t ? 'อื่นๆ: ' + t : null;
 }
 
 function saveDraft() {
@@ -732,6 +764,12 @@ function saveDraft() {
   if (stMode && !(d.scan_id && photosFor(d.scan_id, d).length)) {
     beep(false); setMsg('err', '📷 นับสต๊อกต้องถ่ายรูปแนบอย่างน้อย 1 รูปก่อนบันทึก');
     var cb = $('dCam'); if (cb) { cb.classList.add('warn'); cb.focus(); }
+    return;
+  }
+  var remark = stMode ? draftRemarkText(d) : '';
+  if (remark === null) {
+    beep(false); setMsg('err', '📝 เลือกหมายเหตุ "อื่นๆ" แล้ว — กรุณาพิมพ์หมายเหตุก่อนบันทึก');
+    var rt = $('dRemarkTxt'); if (rt) rt.focus();
     return;
   }
   var oc = kdPkgOtherCounter(d);
@@ -758,7 +796,7 @@ function saveDraft() {
     scan_id: d.scan_id || uid(), photos: (d.photos || []).slice(), round_start: roundStart, round_name: roundName, count_pass: countPass,
     scanned_at: d.scanned_at || new Date().toISOString(), location: S.location,
     qr_raw: d.qr_raw, part_code: d.part_code, lot_no: d.lot_no, qty: d.qty, unit: d.unit, pkg_ref: d.pkg_ref,
-    scanned_by: S.user, device: S.device, status: 'pending', allow_dup: d.dupOk && stMode ? 1 : '', note: [d.pkgNote, d.dupOk && stMode ? d.dupNote : '', d.calcNote].filter(function (x) { return x && String(x).trim(); }).join(' · ')
+    scanned_by: S.user, device: S.device, status: 'pending', allow_dup: d.dupOk && stMode ? 1 : '', note: [remark, d.pkgNote, d.dupOk && stMode ? d.dupNote : '', d.calcNote].filter(function (x) { return x && String(x).trim(); }).join(' · ')
   };
   if (stMode) {
     S.countRecent.unshift(item);
