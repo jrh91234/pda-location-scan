@@ -1081,13 +1081,21 @@ function setCountRound(opt, by) {
   return getCountState();
 }
 /** กด / ยกเลิก "นับช่องนี้เสร็จ" · pass 2 = นับซ้ำ */
-function markBinCounted(loc, done, by, pass) {
-  loc = clean_(loc, 30);
+function markBinCounted(loc, done, by, pass, mid) {
+  loc = clean_(loc, 30); mid = clean_(mid, 64);
   if (!/^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/.test(loc) && !/^(PUB|TAG)-[A-Z0-9][A-Z0-9_-]{0,30}$/.test(loc)) throw new Error('Location ไม่ถูกต้อง');
-  const sh = markSheet_();
-  const row = sh.getLastRow() + 1;
-  sh.getRange(row, 1).setNumberFormat('@'); // เก็บเวลาเป็นข้อความ ไม่ให้ชีตแปลงโซนเวลา
-  sh.getRange(row, 1, 1, MARK_HEADERS.length).setValues([[fmt_(new Date()), loc, done ? 1 : 0, clean_(by, 60), Number(pass) === 2 ? 2 : 1]]);
+  // ล็อกสั้น ๆ กันสองเครื่องเขียนแถวเดียวกันทับกัน · mid = รหัสคำสั่งจากเครื่อง (ส่งซ้ำได้ ไม่บันทึกซ้ำ)
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = markSheet_();
+    const last = sh.getLastRow();
+    if (mid && last > 1 && sh.getLastColumn() >= 6 && sh.getRange(2, 6, last - 1, 1).getValues().some(function (r) { return String(r[0]) === mid; })) return getCountState();
+    const row = last + 1;
+    sh.getRange(row, 1).setNumberFormat('@'); // เก็บเวลาเป็นข้อความ ไม่ให้ชีตแปลงโซนเวลา
+    sh.getRange(row, 1, 1, MARK_HEADERS.length).setValues([[fmt_(new Date()), loc, done ? 1 : 0, clean_(by, 60), Number(pass) === 2 ? 2 : 1]]);
+    if (mid) sh.getRange(row, 6).setValue(mid);
+  } finally { lock.releaseLock(); }
   return getCountState();
 }
 
