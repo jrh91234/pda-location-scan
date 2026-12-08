@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0412'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0419'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2559,6 +2559,7 @@ function renderManual() {
           return '<label class="note-opt"><input type="checkbox" value="' + esc(n) + '"> ' + esc(n) + '</label>';
         }).join('') + '</div></div>' +
       '<input id="mfNote" class="field" autocomplete="off" maxlength="150" placeholder="พิมพ์หมายเหตุเพิ่มเติม (ถ้ามี)">' +
+      '<div class="draft-photo"><button type="button" class="btn small" id="mfPhoto">📷 ถ่ายรูปแนบ</button> <span id="mfPhotoChip"></span></div>' +
       '<div class="actions"><button class="btn" id="mfClear">ล้าง</button><button class="btn primary save-btn" id="mfSave">💾 บันทึก</button></div>' +
     '</section>' +
     '<div id="msg"></div>' +
@@ -2588,6 +2589,8 @@ function renderManual() {
   $('mfQty').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); saveManual(); } });
   $('mfClear').onclick = function () { clearManual(); part.focus(); };
   $('mfSave').onclick = saveManual;
+  $('mfPhoto').onclick = function () { if (!manualPh.sid) manualPh.sid = uid(); pickPhoto(manualPh.sid, true, manualPh.row); };
+  renderManualPhoto();
   bindManualNote();
   renderMsg(); renderSync(); renderRecent();
 }
@@ -2627,7 +2630,26 @@ function fillManualFromScan(raw) {
   var q = $('mfQty'); q.focus(); q.select();
 }
 
-function clearManual() {
+// รูปแนบของหน้ากรอกเอง (ก่อนกดบันทึก): scan_id ล่วงหน้า + row จำลองเก็บรหัสรูป
+var manualPh = { sid: null, row: { photos: [] } };
+function renderManualPhoto() {
+  var el = $('mfPhotoChip'); if (!el) return;
+  el.innerHTML = manualPh.sid ? photoChip(manualPh.sid, manualPh.row) : '';
+  bindPhotoButtons(el, function () { return manualPh.row; });
+  var b = $('mfPhoto'); if (b) b.textContent = manualPh.row.photos.length ? '📷 ถ่ายเพิ่ม' : '📷 ถ่ายรูปแนบ';
+}
+function manualPhReset(dropQueued) {   // dropQueued = ล้างฟอร์ม → ทิ้งรูปที่ยังไม่ได้ผูกกับรายการ
+  if (dropQueued && manualPh.sid) {
+    var sid = manualPh.sid;
+    S.photoQueue.filter(function (q) { return q.scan_id === sid && !(S.photoSyncing && S.photoQueue[0] === q); }).forEach(function (q) { PhotoStore.del(q.photo_id); delete S.photoCache[q.photo_id]; });
+    S.photoQueue = S.photoQueue.filter(function (q) { return q.scan_id !== sid || (S.photoSyncing && S.photoQueue[0] === q); });
+    storeJson('pda_photo_queue', S.photoQueue);
+  }
+  manualPh = { sid: null, row: { photos: [] } };
+  renderManualPhoto();
+}
+function clearManual(keepPhotos) {
+  if (!keepPhotos) manualPhReset(true);
   ['mfPart', 'mfLot', 'mfPkg', 'mfQty', 'mfNote'].forEach(function (id) { if ($(id)) $(id).value = ''; });
   Array.prototype.forEach.call(document.querySelectorAll('#mfNoteList input'), function (c) { c.checked = false; });
   renderNoteSel();
@@ -2891,7 +2913,7 @@ function saveManual() {
   var note = manualNoteText(), noQty = manualNotePicks().indexOf(NOTE_NOQTY) >= 0;
   if (qty === null && noQty && !$('mfQty').value.trim()) qty = '';
   if (qty === null) { beep(false); toast(noQty ? 'จำนวนต้องเป็นตัวเลข หรือเว้นว่าง' : 'กรุณากรอกจำนวนเป็นตัวเลข (ถ้าไม่รู้ ให้เลือกหมายเหตุ "ไม่รู้จำนวน")'); $('mfQty').focus(); return; }
-  var id = uid();
+  var id = manualPh.sid || uid();
   var fromQr = manualSrc && manualSrc.part_code.toUpperCase() === part && manualSrc.lot_no === lot && manualSrc.pkg_ref === pkg;
   var qr = fromQr ? manualSrc.qr_raw : ['MANUAL', part, lot, qty, pkg, id.slice(0, 8)].join('|');
   var dup = findSavedDuplicate(qr);
@@ -2913,11 +2935,12 @@ function saveManual() {
   var item = {
     scan_id: id, scanned_at: new Date().toISOString(), location: S.location,
     qr_raw: qr, part_code: part, lot_no: lot, qty: qty, unit: unit, pkg_ref: pkg,
-    scanned_by: S.user, device: S.device, status: 'pending', note: note
+    scanned_by: S.user, device: S.device, status: 'pending', note: note, photos: manualPh.row.photos.slice()
   };
   S.recent.unshift(item);
   saveRecent();
-  clearManual();
+  manualPhReset(false);
+  clearManual(true);
   beep(true);
   setMsg('ok', '✔ บันทึก <b>' + esc(part) + '</b> × ' + esc(qty === '' ? 'ไม่รู้จำนวน' : fmtQty(qty, unit)) + ' → <b>' + esc(item.location) + '</b>', item.scan_id);
   refreshScanParts();
@@ -4206,6 +4229,7 @@ function addPhoto(scanId, file, row) {
 }
 
 function afterPhotoChange(scanId, row) {
+  if (manualPh.sid === scanId && S.view === 'manual') renderManualPhoto();
   if (S.view === 'scan' || S.view === 'manual') { renderSync(); renderRecent(); } else if (S.view === 'scrap') { renderScrapList(); refreshHeader(); } else { renderHistoryList(); refreshHeader(); }
   if (openPhotos.current && openPhotos.current.scanId === scanId) openPhotos(scanId, row || openPhotos.current.row);
 }
@@ -4216,6 +4240,7 @@ function flushPhotos(manual) {
   // รอให้รายการสแกนขึ้นเซิร์ฟเวอร์ก่อน เพื่อให้ชื่อไฟล์มี Location / รหัสสินค้า
   var rec = findRecent(q.scan_id);
   if (rec && rec.status === 'pending') return;
+  if (manualPh.sid === q.scan_id && !rec) return; // รูปแนบหน้ากรอกเองที่ยังไม่กดบันทึก → รอก่อน
   if (S.draft && S.draft.scan_id === q.scan_id && !rec) return; // รูปแนบรายการที่ยังไม่กดบันทึก → รอก่อน
   S.photoSyncing = true; renderSync();
   PhotoStore.get(q.photo_id).then(function (dataUrl) {
