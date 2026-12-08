@@ -21,12 +21,70 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
   scrapCreate: scrapCreate, scrapList: scrapList, scrapGet: scrapGet, scrapUpdate: scrapUpdate, scrapSetStatus: scrapSetStatus,
   scrapDelete: scrapDelete, scrapTimeline: scrapTimeline, scrapShipMany: scrapShipMany, scrapDepartments: scrapDepartments, scrapAddDepartment: scrapAddDepartment };
+
+// ===== รองรับคนนับพร้อมกันเยอะ: เลขเวอร์ชันข้อมูล + แคชผลลัพธ์ (ไม่ต้องอ่านชีตทุกครั้งที่มีคนถาม) =====
+const READ_ACTION_RE = /^(get|list|find|ping)/;
+function curCountVer_() {
+  const c = CacheService.getScriptCache().get('cver');
+  return c || PropertiesService.getScriptProperties().getProperty('CNT_VER') || '0';
+}
+function bumpCountVer_() {
+  try {
+    const v = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    CacheService.getScriptCache().put('cver', v, 21600);
+    PropertiesService.getScriptProperties().setProperty('CNT_VER', v);
+  } catch (e) { /* แคชใช้ไม่ได้ชั่วคราว → เครื่องจะดึงเต็มรอบหน้า */ }
+}
+function cacheGetBig_(key) {
+  const cache = CacheService.getScriptCache(), head = cache.get(key);
+  if (!head) return null;
+  const n = Number(head); if (!n) return null;
+  let txt = '';
+  for (let i = 0; i < n; i++) { const part = cache.get(key + ':' + i); if (part == null) return null; txt += part; }
+  try { return JSON.parse(txt); } catch (e) { return null; }
+}
+function cachePutBig_(key, obj, ttl) {
+  try {
+    const cache = CacheService.getScriptCache(), txt = JSON.stringify(obj), size = 90000, n = Math.ceil(txt.length / size) || 1;
+    for (let i = 0; i < n; i++) cache.put(key + ':' + i, txt.slice(i * size, (i + 1) * size), ttl);
+    cache.put(key, String(n), ttl);
+  } catch (e) { /* ใหญ่เกินแคช → ไม่เก็บ */ }
+}
+/** รวม getCountState + getCountScans ในคำขอเดียว · ข้อมูลไม่เปลี่ยน (เวอร์ชันเดิม) → ตอบสั้น ๆ ไม่อ่านชีต */
+function getCountSync(knownVer, knownSig) {
+  const ver = curCountVer_();
+  if (knownVer && String(knownVer) === ver) return { same: true, ver: ver };
+  let pay = cacheGetBig_('cc:' + ver), pver = ver;
+  if (!pay) {
+    // คนถามพร้อมกันหลายเครื่อง: ให้เครื่องแรกคำนวณ ที่เหลือรอแล้วใช้ผลเดียวกัน (ล็อกแยกจากล็อกบันทึกข้อมูล)
+    const lock = LockService.getUserLock();
+    const got = lock.tryLock(10000);
+    try {
+      pay = cacheGetBig_('cc:' + ver);
+      if (!pay) {
+        // มีผลที่เพิ่งคำนวณไม่เกิน 3 วิ → ใช้ไปก่อน (จำกัดการอ่านชีตไม่ให้ถี่เกินไปตอนคนบันทึกรัว ๆ)
+        const lt = cacheGetBig_('cc:latest');
+        if (lt && lt.at && Date.now() - lt.at < 3000 && lt.pay) { pay = lt.pay; pver = lt.ver; }
+        else {
+          const state = getCountState();
+          const scans = getCountScans((state.round && state.round.start) || '');
+          pay = { state: state, scans: scans };
+          cachePutBig_('cc:' + ver, pay, 120);
+          cachePutBig_('cc:latest', { at: Date.now(), ver: ver, pay: pay }, 60);
+        }
+      }
+    } finally { if (got) lock.releaseLock(); }
+  }
+  const sc = pay.scans || {};
+  if (knownSig && sc.sig === String(knownSig)) return { ver: pver, state: pay.state, scans: { same: true, sig: sc.sig, roundStart: sc.roundStart } };
+  return { ver: pver, state: pay.state, scans: sc };
+}
 
 function doPost(e) {
   let out;
@@ -35,6 +93,7 @@ function doPost(e) {
     const fn = API_ACTIONS[req.action];
     if (!fn) throw new Error('ไม่รู้จักคำสั่ง: ' + req.action);
     out = { ok: true, data: fn.apply(null, Array.isArray(req.args) ? req.args : []) };
+    if (!READ_ACTION_RE.test(String(req.action))) bumpCountVer_(); // มีการเขียน → เครื่องอื่นรู้ทันทีว่าต้องดึงใหม่
   } catch (err) {
     out = { ok: false, error: (err && err.message) || String(err) };
   }
@@ -1136,6 +1195,24 @@ function readCountScans_(sh) {
   });
 }
 
+// อ่านเฉพาะคอลัมน์ต้น ๆ ถึง status (scan_id / round_start / count_pass / qr_raw / status) สำหรับเช็กซ้ำตอนบันทึก
+function readCountKeys_(sh) {
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  const need = ['scan_id', 'round_start', 'count_pass', 'qr_raw', 'status'];
+  const nc = Math.max.apply(null, need.map(function (h) { return COUNT_SCANS_HEADERS.indexOf(h); })) + 1;
+  const vals = sh.getRange(2, 1, last - 1, nc).getValues();
+  return vals.map(function (row, idx) {
+    const o = { _row: idx + 2 };
+    for (let i = 0; i < nc; i++) o[COUNT_SCANS_HEADERS[i]] = row[i];
+    return o;
+  });
+}
+function countRowFull_(sh, r) {
+  const row = sh.getRange(r, 1, 1, COUNT_SCANS_HEADERS.length).getValues()[0], o = { _row: r };
+  COUNT_SCANS_HEADERS.forEach(function (h, i) { o[h] = row[i]; });
+  return o;
+}
 function toCountClient_(o) {
   return {
     scan_id: String(o.scan_id || ''),
@@ -1173,7 +1250,7 @@ function saveCountScans(items, roundStart, roundName) {
   lock.waitLock(30000);
   try {
     const sh = countScansSheet_();
-    const rows = readCountScans_(sh);
+    const rows = readCountKeys_(sh); // อ่านเฉพาะคอลัมน์ที่ใช้เช็กซ้ำ (เร็วกว่าอ่านทั้งแถว → ถือล็อกสั้นลง)
     const round = countRound_();
     const rs = clean_(roundStart != null ? roundStart : ((round && round.start) || ''), 30);
     const rName = clean_(roundName != null ? roundName : ((round && round.name) || ''), 60);
@@ -1203,7 +1280,7 @@ function saveCountScans(items, roundStart, roundName) {
       const pass = Math.max(1, Number(it.count_pass) || 1);
       const dup = itemRs === rs ? activeByQr[qr + '|' + pass] : null;
       if (dup && !allowDup && !it.allow_dup) { // allow_dup = ผู้นับยืนยันว่าคนละกล่อง (ป้ายเหมือนกัน)
-        results.push({ scan_id: id, result: 'duplicate', existing: toCountClient_(dup) });
+        results.push({ scan_id: id, result: 'duplicate', existing: toCountClient_(dup._row ? countRowFull_(sh, dup._row) : dup) });
         return;
       }
       const scannedAt = it.scanned_at ? new Date(it.scanned_at) : now;

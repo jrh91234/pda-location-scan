@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0949'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-1018'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3183,11 +3183,12 @@ var STK_SYNC_MS = 5000;
 function stkSyncWanted() { return document.visibilityState !== 'hidden' && (S.view === 'stock' || isStockScan()) && !!apiUrl(); }
 function stkSync(force) {
   if (!stkSyncWanted()) return;
-  if (!force && Date.now() - (stkSync.at || 0) < STK_SYNC_MS - 1000) return;
+  if (!force && Date.now() - (stkSync.at || 0) < (KD.noSync ? STK_SYNC_MS : stkSyncInterval()) - 1000) return;
   stkSync.at = Date.now();
   flushMarks(); renderSync();
-  loadCount();
-  if (!KD.countItemsLoading) loadCountScans(true);
+  if (!KD.noSync) { countSync(!!force); return; }
+  loadCountOld();
+  if (!KD.countItemsLoading) loadCountScansOld(true);
 }
 // หน้าผังนับสต๊อก: บอกชัด ๆ เมื่อข้อมูลของคนอื่นไม่อัปเดต / มี "นับเสร็จ" ที่ยังส่งไม่ถึงเซิร์ฟเวอร์
 function stkStaleTick() {
@@ -3199,7 +3200,7 @@ function stkStaleTick() {
   if (pm) t.push('🔒 มี "นับเสร็จ" รอส่ง <b>' + pm + ' ช่อง</b> — เครื่องอื่นจะเห็นหลังส่งสำเร็จ');
   el.style.display = t.length ? '' : 'none'; el.innerHTML = t.join('<br>');
 }
-setInterval(function () { stkSync(); stkStaleTick(); }, STK_SYNC_MS);
+setInterval(function () { stkSync(); stkStaleTick(); }, 2500);
 document.addEventListener('visibilitychange', function () { stkSync(true); });
 // กลับมาเปิดหน้าจอ (ปลดล็อกมือถือ / สลับแท็บกลับมา) → โหลดทันทีถ้าข้อมูลเก่าเกิน 30 วินาที
 document.addEventListener('visibilitychange', function () { if (mapLiveDue()) loadMap(); });
@@ -4630,7 +4631,59 @@ function loadKd(force) {
     kdRefreshViews();
   });
 }
-function loadCount() {
+// ===== ซิงก์นับสต๊อกแบบคำขอเดียว (getCountSync): ถามแค่ "เวอร์ชันเปลี่ยนไหม" → เปลี่ยนค่อยรับข้อมูล · เซิร์ฟเวอร์รุ่นเก่า → ใช้วิธีเดิม
+function loadCount() { if (KD.noSync) loadCountOld(); else countSync(true); }
+function loadCountScans(force) { if (KD.noSync) loadCountScansOld(force); else countSync(true); }
+function applyCountState(d) {
+  var oldRound = (KD.count.round && KD.count.round.start) || '';
+  var changed = JSON.stringify([d.round, d.marks, d.marks2 || {}, d.adopt || {}]) !== JSON.stringify([KD.count.round, KD.count.marks, KD.count.marks2 || {}, KD.count.adopt || {}]);
+  setKdCount(d);
+  return { changed: changed, roundChanged: oldRound !== ((d.round && d.round.start) || '') };
+}
+function applyCountScans(d) {
+  if (d.same && d.sig === KD.countItemsSig && (d.roundStart || '') === KD.countItemsRound) { KD.countItemsLoadedAt = Date.now(); return false; }
+  if (d.same) return false;
+  var sameSig = d.sig && d.sig === KD.countItemsSig && (d.roundStart || '') === KD.countItemsRound && KD.countItemsLoadedAt && !loadCountScans.forceRender;
+  KD.countItemsLoadedAt = Date.now();
+  if (sameSig) return false;
+  KD.countItems = d.items || []; KD.countItemsRound = d.roundStart || ''; KD.countItemsSig = d.sig || '';
+  storeJson('pda_kd_count_items', KD.countItems); store('pda_kd_count_round', KD.countItemsRound);
+  kdCompute.key = null;
+  return true;
+}
+function countSync(force) {
+  if (!apiUrl()) return;
+  if (countSync.busy) { if (force) countSync.again = true; return; }
+  countSync.busy = true;
+  var t0 = Date.now(), verify = force || Date.now() - (countSync.verifyAt || 0) > 60000; // ทุก 1 นาทีตรวจซ้ำ (เผื่อมีคนแก้ชีตตรง ๆ)
+  if (verify) countSync.verifyAt = Date.now();
+  var known = KD.countItemsLoadedAt && !loadCountScans.forceRender ? KD.countItemsSig : '';
+  api('getCountSync', verify ? '' : (KD.syncVer || ''), known).then(function (d) {
+    countSync.busy = false; countSync.lastMs = Date.now() - t0; countSync.fail = 0; S.online = true;
+    if (d.same) { KD.countItemsLoadedAt = Date.now(); }
+    else {
+      KD.syncVer = d.ver || '';
+      var st = d.state ? applyCountState(d.state) : { changed: false };
+      var sc = d.scans ? applyCountScans(d.scans) : false;
+      if (st.changed || sc) kdRefreshViews();
+    }
+    renderSync(); stkStaleTick();
+    if (countSync.again) { countSync.again = false; countSync(true); }
+  }, function (err) {
+    countSync.busy = false; countSync.lastMs = Date.now() - t0; countSync.fail = (countSync.fail || 0) + 1;
+    if (/ไม่รู้จักคำสั่ง/.test(err.message || '')) { KD.noSync = true; loadCountOld(); loadCountScansOld(true); return; } // Apps Script ยังไม่ได้ deploy รุ่นใหม่
+    if (err.network) S.online = false;
+    if (countSync.again) { countSync.again = false; setTimeout(function () { countSync(true); }, 2000); }
+  });
+}
+// ความถี่ซิงก์: หน้าผัง 5 วิ · หน้าสแกน 15 วิ · เซิร์ฟเวอร์ช้า/ผิดพลาด → ห่างขึ้นเรื่อย ๆ (สูงสุด 30 วิ) เพื่อไม่ให้รุมเซิร์ฟเวอร์
+function stkSyncInterval() {
+  var base = S.view === 'stock' ? 5000 : 15000;
+  if (countSync.fail) base = Math.min(30000, base * Math.pow(2, countSync.fail));
+  else if ((countSync.lastMs || 0) > 4000) base = Math.min(30000, base * 2);
+  return base;
+}
+function loadCountOld() {
   if (!apiUrl() || loadCount.busy) return;
   loadCount.busy = true;
   api('getCountState').then(function (d) {
@@ -4643,7 +4696,7 @@ function loadCount() {
     if (changed) kdRefreshViews();
   }, function () { loadCount.busy = false; });
 }
-function loadCountScans(force) {
+function loadCountScansOld(force) {
   if (!apiUrl() || (KD.countItemsLoading && !force)) return;
   var roundStart = (KD.count && KD.count.round && KD.count.round.start) || '';
   KD.countItemsLoading = true;
