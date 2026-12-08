@@ -44,6 +44,7 @@
 
   var book = {
     getId: function () { return 'mock-book'; },
+    getSpreadsheetTimeZone: function () { return 'Asia/Bangkok'; },
     getSheetByName: function (n) { return sheets[n] ? new Sheet(n) : null; },
     insertSheet: function (n) { sheets[n] = []; persist(); return new Sheet(n); }
   };
