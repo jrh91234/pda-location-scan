@@ -959,3 +959,11 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .part-thumb { float: right; width: 56px; height: 56px; object-fit: cover; border-radius: 8px; margin: 0 0 4px 8px; background: #f1f5f9; cursor: zoom-in; }
 .kd-done-note { background: #dcfce7; border: 1px solid #86efac; color: #166534; text-align: center; padding: 10px; border-radius: 10px; margin: 8px 0; }
 .ta-thumbs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; } .ta-thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid #cbd5e1; }
+
+.annot-ov { position: fixed; inset: 0; z-index: 9999; background: #0b0f14; display: flex; flex-direction: column; }
+.annot-bar { display: flex; gap: 8px; align-items: center; padding: 8px 10px; background: #111827; }
+.annot-cols { margin-left: auto; display: flex; gap: 8px; }
+.annot-c { width: 30px; height: 30px; border-radius: 50%; border: 3px solid transparent; } .annot-c.on { border-color: #fff; }
+.annot-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.annot-wrap canvas { max-width: 100%; max-height: 100%; touch-action: none; }
+.annot-foot { padding: 8px 10px 12px; background: #111827; } .annot-foot .field { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
