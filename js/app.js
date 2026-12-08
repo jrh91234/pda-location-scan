@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0946'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0949'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -370,12 +370,17 @@ function renderSync() {
   var parts = [];
   if (pending) parts.push((syncing ? '⏳ กำลังส่ง ' : '⏸ รอส่ง ') + pending + ' รายการ');
   if (pPhotos) parts.push((S.photoSyncing ? '📤 กำลังอัปโหลดรูปเบื้องหลัง ' : '🖼 รูปรออัปโหลด ') + pPhotos + ' รูป');
-  el.innerHTML = pending || pPhotos
+  var pMarks = markQueue().length;
+  if (pMarks) parts.push('🔒 รอส่ง "นับเสร็จ" ' + pMarks + ' ช่อง (เครื่องอื่นยังไม่เห็น)');
+  var stale = (stMode || S.view === 'stock') && KD.countItemsLoadedAt ? Math.floor((Date.now() - KD.countItemsLoadedAt) / 60000) : 0;
+  if (stale >= 1) parts.push('⚠ ข้อมูลการนับของคนอื่นไม่อัปเดตมา ' + stale + ' นาที (เน็ต/เซิร์ฟเวอร์ช้า)');
+  if (pMarks || stale >= 1) pending = pending || 0;
+  el.innerHTML = pending || pPhotos || pMarks || stale >= 1
     ? '<div class="sync-bar"><span>' + parts.join(' · ') + (S.online ? '' : ' (ออฟไลน์)') +
         (pPhotos && !pending ? '<br><span class="muted small">สแกนต่อได้เลย รูปจะส่งเองเมื่อมีสัญญาณ</span>' : '') + '</span>' +
       '<button class="btn small" id="btnSync"' + (syncing ? ' disabled' : '') + '>ส่งตอนนี้</button></div>'
     : '';
-  if ($('btnSync')) $('btnSync').onclick = function () { if (stMode) { flushCount(true); flushPhotos(true); } else { flush(true); flushPhotos(true); } };
+  if ($('btnSync')) $('btnSync').onclick = function () { if (stMode || S.view === 'stock') { flushCount(true); flushPhotos(true); flushMarks(); stkSync(true); } else { flush(true); flushPhotos(true); } };
   refreshHeader();
 }
 
@@ -3180,10 +3185,21 @@ function stkSync(force) {
   if (!stkSyncWanted()) return;
   if (!force && Date.now() - (stkSync.at || 0) < STK_SYNC_MS - 1000) return;
   stkSync.at = Date.now();
+  flushMarks(); renderSync();
   loadCount();
   if (!KD.countItemsLoading) loadCountScans(true);
 }
-setInterval(function () { stkSync(); }, STK_SYNC_MS);
+// หน้าผังนับสต๊อก: บอกชัด ๆ เมื่อข้อมูลของคนอื่นไม่อัปเดต / มี "นับเสร็จ" ที่ยังส่งไม่ถึงเซิร์ฟเวอร์
+function stkStaleTick() {
+  var ms = $('mapSum'), el = $('stkStale');
+  if (!ms || S.view !== 'stock') { if (el) el.style.display = 'none'; return; }
+  if (!el) { el = document.createElement('div'); el.id = 'stkStale'; el.className = 'msg warn small'; ms.parentNode.insertBefore(el, ms); }
+  var pm = markQueue().length, st = KD.countItemsLoadedAt ? Math.floor((Date.now() - KD.countItemsLoadedAt) / 60000) : 0, t = [];
+  if (st >= 1) t.push('⚠ ข้อมูลการนับของคนอื่นไม่อัปเดตมา <b>' + st + ' นาที</b> (เน็ต/เซิร์ฟเวอร์ช้า) — สีช่องอาจไม่ตรงกับเครื่องอื่น');
+  if (pm) t.push('🔒 มี "นับเสร็จ" รอส่ง <b>' + pm + ' ช่อง</b> — เครื่องอื่นจะเห็นหลังส่งสำเร็จ');
+  el.style.display = t.length ? '' : 'none'; el.innerHTML = t.join('<br>');
+}
+setInterval(function () { stkSync(); stkStaleTick(); }, STK_SYNC_MS);
 document.addEventListener('visibilitychange', function () { stkSync(true); });
 // กลับมาเปิดหน้าจอ (ปลดล็อกมือถือ / สลับแท็บกลับมา) → โหลดทันทีถ้าข้อมูลเก่าเกิน 30 วินาที
 document.addEventListener('visibilitychange', function () { if (mapLiveDue()) loadMap(); });
@@ -4573,7 +4589,7 @@ function flushMarks() {
   api('markBinCounted', m.loc, true, m.by, m.pass, m.mid).then(function (d) {
     flushMarks.busy = false;
     markQueueSet(markQueue().filter(function (x) { return x.mid !== m.mid; }));
-    setKdCount(d); kdRefreshViews();
+    setKdCount(d); kdRefreshViews(); renderSync();
     if (markQueue().length) flushMarks();
   }, function (err) {
     flushMarks.busy = false;
@@ -4631,14 +4647,16 @@ function loadCountScans(force) {
   if (!apiUrl() || (KD.countItemsLoading && !force)) return;
   var roundStart = (KD.count && KD.count.round && KD.count.round.start) || '';
   KD.countItemsLoading = true;
-  api('getCountScans', roundStart).then(function (d) {
+  var known = KD.countItemsLoadedAt && KD.countItemsRound === roundStart && !loadCountScans.forceRender ? KD.countItemsSig : '';
+  api('getCountScans', roundStart, known).then(function (d) {
     KD.countItemsLoading = false;
+    if (d && d.same && known && d.sig === known) { KD.countItemsLoadedAt = Date.now(); renderSync(); return; } // เหมือนเดิม (เซิร์ฟเวอร์ไม่ส่งรายการมา)
     var sameSig = d && d.sig && d.sig === KD.countItemsSig && (d.roundStart || '') === KD.countItemsRound && KD.countItemsLoadedAt && !loadCountScans.forceRender;
     if (sameSig) { KD.countItemsLoadedAt = Date.now(); return; } // ไม่มีอะไรเปลี่ยน ไม่ต้องวาดผังซ้ำ
     KD.countItems = (d && d.items) || [];
     KD.countItemsRound = (d && d.roundStart) || '';
     KD.countItemsSig = (d && d.sig) || '';
-    KD.countItemsLoadedAt = Date.now();
+    KD.countItemsLoadedAt = Date.now(); renderSync();
     storeJson('pda_kd_count_items', KD.countItems);
     store('pda_kd_count_round', KD.countItemsRound);
     kdCompute.key = null;
