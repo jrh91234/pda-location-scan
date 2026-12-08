@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0408'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0412'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2798,11 +2798,11 @@ document.addEventListener('click', function (e) {
   var t = e.target && e.target.closest && e.target.closest('[data-pkw]');
   if (t) { e.preventDefault(); e.stopPropagation(); openPkwModal(t.getAttribute('data-pkw')); }
 }, true);
-function partKnown(code) { return !!((window.BOM && window.BOM[code]) || kdPartIndex()[code]); }
+function partKnown(code) { return !!((window.BOM && window.BOM[code]) || kdPartIndex()[code] || (typeof PLN !== 'undefined' && PLN && PLN.m && PLN.m[code])); }
 // ลำดับ: รหัสที่เพิ่งใช้ในเครื่องนี้ → รหัสขึ้นต้นด้วยคำที่พิมพ์ → รหัสมีคำนั้น → Spec ขึ้นต้น → ชื่อ / Spec มีคำนั้น (ไม่สนขีด/ช่องว่าง)
 function suggestParts(q, max) {
   q = String(q || '').trim().toUpperCase(); if (q.length < 2) return [];
-  var bom = window.BOM || {}, kd = kdPartIndex(), qn = kdNorm(q);
+  var bom = window.BOM || {}, kd = kdPartIndex(), qn = kdNorm(q), pln = (typeof PLN !== 'undefined' && PLN && PLN.m) || {};   // pln = พาร์ทจาก Material Planner (On-Hand)
   var recent = [], seen = {};
   S.recent.concat(S.countRecent || []).forEach(function (r) { if (r.part_code && !seen[r.part_code]) { seen[r.part_code] = 1; recent.push(r.part_code); } });
   var tiers = [[], [], [], [], []];
@@ -2810,16 +2810,16 @@ function suggestParts(q, max) {
     var c = code.toUpperCase();
     if (c.indexOf(q) === 0) return 1;
     if (c.indexOf(q) > 0) return 2;
-    var b = bom[code] || ['', ''], k = kd[code], specs = [b[1]].concat(k ? k.specs : []).filter(String);
+    var b = bom[code] || ['', ''], k = kd[code], pl = pln[code] || ['', ''], specs = [b[1], pl[1]].concat(k ? k.specs : []).filter(String);
     if (qn && specs.some(function (x) { return kdNorm(x).indexOf(qn) === 0; })) return 3;
     if (pkwMatch(code, q)) return 3;                 // คีเวิร์ดที่แอดมินเพิ่ม
-    var hay = [b[0], k ? k.name : ''].concat(specs).join(' ').toUpperCase();
+    var hay = [b[0], pl[0], k ? k.name : ''].concat(specs).join(' ').toUpperCase();
     if (hay.indexOf(q) >= 0) return 4;
     if (qn && kdNorm(hay).indexOf(qn) >= 0) return 4;
     return 0;
   }
   recent.forEach(function (code) { if ((partKnown(code) || pkwList(code).length) && score(code)) tiers[0].push(code); });
-  var all = {}; Object.keys(bom).forEach(function (c) { all[c] = 1; }); Object.keys(kd).forEach(function (c) { all[c] = 1; }); Object.keys(PKW.kw || {}).forEach(function (c) { all[c] = 1; });
+  var all = {}; Object.keys(bom).forEach(function (c) { all[c] = 1; }); Object.keys(kd).forEach(function (c) { all[c] = 1; }); Object.keys(PKW.kw || {}).forEach(function (c) { all[c] = 1; }); Object.keys(pln).forEach(function (c) { all[c] = 1; });
   for (var code in all) {
     if (seen[code]) continue;
     var sc = score(code); if (sc) tiers[sc].push(code);
