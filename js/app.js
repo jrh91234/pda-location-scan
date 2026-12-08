@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0153'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0158'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5972,7 +5972,12 @@ function bkkSec(at) {
   return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds());
 }
 // ยอดนี้เกิดจากการบันทึกกี่ครั้ง: แจกแจงทีละรายการ (เวลา · ผู้นับ · จำนวน · Pkg) + เตือนถ้าคนเดิมบันทึกยอดเท่ากันซ้ำ (เช่น ยังไม่ปิดการนับแล้วสแกนซ้ำ)
-function kdRecsHtml(c) {
+var KD_RECS_OPEN = {};   // จำว่าผู้ใช้กางรายการไหนไว้ — หน้านี้วาดใหม่บ่อย (ซิงก์/ตัวจับเวลา) ไม่งั้นพับกลับเอง
+document.addEventListener('toggle', function (e) {
+  var d = e.target;
+  if (d && d.classList && d.classList.contains('kd-recs') && d.getAttribute('data-rk')) KD_RECS_OPEN[d.getAttribute('data-rk')] = d.open ? 1 : 0;
+}, true);
+function kdRecsHtml(c, key) {
   var rs = (c && c.recs) || [];
   if (rs.length < 1) return '';
   rs = rs.slice().sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
@@ -5987,7 +5992,8 @@ function kdRecsHtml(c) {
     if (isDup) dup++;
     return '<div class="small' + (isDup ? ' kd-dup' : '') + '">' + (i + 1) + '. ' + esc(r.at.slice(5, 19)) + ' · 👤 ' + esc(r.by || '-') + ' · <b>' + esc(r.f || (r.q == null ? '?' : kdFmt(r.q))) + '</b>' + (r.pkg ? ' · Pkg ' + esc(r.pkg) : '') + (isDup ? ' ⚠ ซ้ำกับรายการก่อนหน้า?' : '') + '</div>';
   }).join('');
-  return '<details class="kd-recs"' + (dup ? ' open' : '') + '><summary class="small' + (dup ? ' kd-dup' : ' muted') + '">' + (dup ? '⚠ อาจบันทึกซ้ำ ' + dup + ' รายการ · ' : '') + 'ดูทีละรายการ (' + rs.length + ' ครั้ง)</summary>' + lines + '</details>';
+  var op = KD_RECS_OPEN[key]; if (op == null) op = dup ? 1 : 0;
+  return '<details class="kd-recs" data-rk="' + esc(key || '') + '"' + (op ? ' open' : '') + '><summary class="small' + (dup ? ' kd-dup' : ' muted') + '">' + (dup ? '⚠ อาจบันทึกซ้ำ ' + dup + ' รายการ · ' : '') + 'ดูทีละรายการ (' + rs.length + ' ครั้ง)</summary>' + lines + '</details>';
 }
 function kdPassHistHtml(loc) {
   if (!loc) return '';
@@ -6030,7 +6036,7 @@ function kdPassHistHtml(loc) {
         (r.lot ? '<br><span class="small">Lot ' + esc(r.lot) + '</span>' : '') +
         (r.pkgs.length ? ' <span class="small muted">· Pkg ' + esc(r.pkgs.slice(0, 6).join(', ') + (r.pkgs.length > 6 ? ' +' + (r.pkgs.length - 6) : '')) + '</span>' : '') + '</td>' + ps.map(function (p) {
         var c = r.q[p];
-        return '<td class="num">' + (c ? (c.noQty && !c.q ? '?' : kdFmt(c.q)) + ' <span class="small muted">' + esc(r.unit) + '</span>' + kdBoxFormula(c) + kdCntTimeHtml(c) + kdRecsHtml(c) + (c.np ? '<br><button type="button" class="pchip" data-cphotos="' + esc(c.pids.join(',')) + '">🖼 ' + c.np + ' รูป</button>' : '') : '—') + '</td>';
+        return '<td class="num">' + (c ? (c.noQty && !c.q ? '?' : kdFmt(c.q)) + ' <span class="small muted">' + esc(r.unit) + '</span>' + kdBoxFormula(c) + kdCntTimeHtml(c) + kdRecsHtml(c, loc + '|' + k + '|' + p) + (c.np ? '<br><button type="button" class="pchip" data-cphotos="' + esc(c.pids.join(',')) + '">🖼 ' + c.np + ' รูป</button>' : '') : '—') + '</td>';
       }).join('') + '</tr>';
     }).join('') : '<tr><td colspan="' + (ps.length + 1) + '" class="muted small">ไม่มีรายการ (ปิดโดยไม่พบของ)</td></tr>') +
     '</tbody></table></div>' +
