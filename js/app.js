@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0253'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0303'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -58,7 +58,7 @@ function itemLines(r, qtyHtml, locHtml) {
   var b = bomInfo(r.part_code) || {};
   function line(k, v, cls) { return '<div class="il' + (cls ? ' ' + cls : '') + '"><span class="il-k">' + k + '</span><span class="il-v">' + (v || '<span class="muted">-</span>') + '</span></div>'; }
   return '<div class="ilines">' +
-    line('ชื่อ', b.name ? esc(b.name) : '', 'il-name') +
+    line('ชื่อ', (b.name || partNameSpec(r.part_code)[0]) ? esc(b.name || partNameSpec(r.part_code)[0]) : '', 'il-name') +
     line('Spec', (b.spec || kdSpecOf(r.part_code)) ? esc(b.spec || kdSpecOf(r.part_code)) : '', 'il-spec') + // BOM ก่อน ไม่มี → ใช้ Spec จาก Kingdee
     line('จำนวน', qtyHtml !== undefined ? qtyHtml : esc(fmtQty(r.qty, r.unit))) +
     line('Lot', (r.lot_no ? esc(r.lot_no) : '') + (r.pkg_ref ? ' <span class="muted small">· Pkg ' + esc(r.pkg_ref) + '</span>' : '')) +
@@ -278,7 +278,7 @@ function scanSuggestShow(q) {
   var list = suggestParts(q, 8);
   if (!list.length) { scanSuggestHide(); return; }
   box.innerHTML = list.map(function (code, i) {
-    var b = window.BOM[code] || ['', ''];
+    var b = partNameSpec(code);
     return '<button type="button" class="ac-item' + (i === 0 ? ' active' : '') + '" data-code="' + esc(code) + '">' +
       '<span class="ac-code">' + markQ(code, q) + '</span>' + (b[0] ? '<span class="ac-name">' + markQ(b[0], q) + '</span>' : '') +
       (b[1] ? '<span class="ac-spec">' + markQ(b[1], q) + '</span>' : '') + '</button>';
@@ -317,7 +317,7 @@ function commitScanInput() {
     var t = inp.value.trim();
     if (t.length >= 2 && !looksLikeScan(t)) {
       var act = document.querySelector('#scanSug .ac-item.active');
-      var code = act ? act.getAttribute('data-code') : (bomInfo(t.toUpperCase()) ? t.toUpperCase() : (suggestParts(t, 2).length === 1 ? suggestParts(t, 2)[0] : ''));
+      var code = act ? act.getAttribute('data-code') : (partKnown(t.toUpperCase()) ? t.toUpperCase() : (suggestParts(t, 2).length === 1 ? suggestParts(t, 2)[0] : ''));
       if (code) { pickScanPart(code); return; }
       scanSuggestShow(t); return; // ยังไม่ชัดเจน → เลือกจากรายการ
     }
@@ -2629,27 +2629,52 @@ function clearManual() {
   hideSuggest(); updatePartInfo();
 }
 
-// ---------- เดารหัสสินค้าจาก BOM (หน้ากรอกเอง) ----------
-// ลำดับ: รหัสที่เพิ่งใช้ในเครื่องนี้ → รหัสขึ้นต้นด้วยคำที่พิมพ์ → รหัสมีคำนั้น → ชื่อ / Spec มีคำนั้น
+// ---------- เดารหัสสินค้าจาก BOM + Kingdee (หน้ากรอกเอง / ช่องสแกนตอนนับสต๊อก) ----------
+// BOM หลายตัวไม่มี Spec (เช่น Resi9) → เติมชื่อ / Spec จากยอด Kingdee · พาร์ทที่มีใน Kingdee แต่ไม่มีใน BOM ก็ค้นเจอ
+function kdPartIndex() {
+  var rows = (window.KD && KD.rows) || [];
+  if (kdPartIndex.rows === rows && kdPartIndex.n === rows.length) return kdPartIndex.map;
+  var m = {};
+  rows.forEach(function (r) {
+    var e = m[r[1]] || (m[r[1]] = { name: '', specs: [] });
+    if (!e.name && r[5]) e.name = String(r[5]);
+    if (r[6] && e.specs.indexOf(String(r[6])) < 0) e.specs.push(String(r[6]));
+  });
+  kdPartIndex.rows = rows; kdPartIndex.n = rows.length; kdPartIndex.map = m;
+  return m;
+}
+// [ชื่อ, Spec] — BOM ก่อน ช่องไหนว่างใช้ของ Kingdee
+function partNameSpec(code) {
+  var b = (window.BOM && window.BOM[code]) || ['', ''], k = kdPartIndex()[code];
+  return [b[0] || (k ? k.name : ''), b[1] || (k && k.specs[0]) || ''];
+}
+function partKnown(code) { return !!((window.BOM && window.BOM[code]) || kdPartIndex()[code]); }
+// ลำดับ: รหัสที่เพิ่งใช้ในเครื่องนี้ → รหัสขึ้นต้นด้วยคำที่พิมพ์ → รหัสมีคำนั้น → Spec ขึ้นต้น → ชื่อ / Spec มีคำนั้น (ไม่สนขีด/ช่องว่าง)
 function suggestParts(q, max) {
-  q = String(q || '').trim().toUpperCase(); if (q.length < 2 || !window.BOM) return [];
+  q = String(q || '').trim().toUpperCase(); if (q.length < 2) return [];
+  var bom = window.BOM || {}, kd = kdPartIndex(), qn = kdNorm(q);
   var recent = [], seen = {};
-  S.recent.forEach(function (r) { if (r.part_code && !seen[r.part_code]) { seen[r.part_code] = 1; recent.push(r.part_code); } });
-  var tiers = [[], [], [], []];
+  S.recent.concat(S.countRecent || []).forEach(function (r) { if (r.part_code && !seen[r.part_code]) { seen[r.part_code] = 1; recent.push(r.part_code); } });
+  var tiers = [[], [], [], [], []];
   function score(code) {
-    var b = window.BOM[code] || ['', ''], c = code.toUpperCase();
+    var c = code.toUpperCase();
     if (c.indexOf(q) === 0) return 1;
     if (c.indexOf(q) > 0) return 2;
-    if ((b[0] + ' ' + b[1]).toUpperCase().indexOf(q) >= 0) return 3;
+    var b = bom[code] || ['', ''], k = kd[code], specs = [b[1]].concat(k ? k.specs : []).filter(String);
+    if (qn && specs.some(function (x) { return kdNorm(x).indexOf(qn) === 0; })) return 3;
+    var hay = [b[0], k ? k.name : ''].concat(specs).join(' ').toUpperCase();
+    if (hay.indexOf(q) >= 0) return 4;
+    if (qn && kdNorm(hay).indexOf(qn) >= 0) return 4;
     return 0;
   }
-  recent.forEach(function (code) { if (window.BOM[code] && score(code)) tiers[0].push(code); });
-  for (var code in window.BOM) {
+  recent.forEach(function (code) { if (partKnown(code) && score(code)) tiers[0].push(code); });
+  var all = {}; Object.keys(bom).forEach(function (c) { all[c] = 1; }); Object.keys(kd).forEach(function (c) { all[c] = 1; });
+  for (var code in all) {
     if (seen[code]) continue;
     var sc = score(code); if (sc) tiers[sc].push(code);
     if (tiers[1].length >= max * 6) break;
   }
-  return tiers[0].concat(tiers[1].sort(), tiers[2].sort(), tiers[3]).slice(0, max);
+  return tiers[0].concat(tiers[1].sort(), tiers[2].sort(), tiers[3].sort(), tiers[4]).slice(0, max);
 }
 
 function markQ(text, q) {
@@ -2671,7 +2696,7 @@ function showSuggest(q) {
   if (!list.length || (list.length === 1 && list[0] === q.trim().toUpperCase())) { hideSuggest(); return; }
   var used = {}; S.recent.forEach(function (r) { used[r.part_code] = 1; });
   box.innerHTML = list.map(function (code, i) {
-    var b = window.BOM[code] || ['', ''];
+    var b = partNameSpec(code);
     return '<button type="button" class="ac-item' + (i === 0 ? ' active' : '') + '" data-code="' + esc(code) + '">' +
       '<span class="ac-code">' + markQ(code, q) + (used[code] ? ' <span class="ac-recent">ใช้ล่าสุด</span>' : '') + '</span>' +
       (b[0] ? '<span class="ac-name">' + markQ(b[0], q) + '</span>' : '') +
