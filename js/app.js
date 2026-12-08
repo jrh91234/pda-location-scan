@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0752'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0759'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -9,7 +9,7 @@ var S = {
   view: ['scan', 'manual', 'count', 'map', 'kd', 'stock', 'scrap', 'history', 'label'].indexOf(store('pda_view')) >= 0 ? store('pda_view') : 'scan', // เปิดแอป / รีเฟรช → อยู่หน้าเดิม
   user: validName(store('pda_user')) ? store('pda_user') : '', // ชื่อ "0" ฯลฯ ที่ตั้งไว้กันแอบอ้าง = ถือว่ายังไม่มีชื่อ
   device: store('pda_device') || '',
-  location: store('pda_loc') || '',
+  location: locLocked(store('pda_loc')) ? '' : (store('pda_loc') || ''),
   recent: storeJson('pda_recent') || [],
   countRecent: storeJson('pda_count_recent') || [],
   backTo: store('pda_back_to') || '',
@@ -466,6 +466,7 @@ function handleScan(raw) {
   if (!text) return;
 
   var loc = asLocation(text);
+  if (loc && locLocked(loc)) { setLocation(loc); return; }
   if (loc) {
     setLocation(loc);
     beep(true);
@@ -507,6 +508,7 @@ function camContinuous(raw) {
   var chk = checkScan(raw), text = chk.text;
   if (!text) return null;
   var loc = asLocation(text);
+  if (loc && locLocked(loc)) { setLocation(loc); return { cls: 'err', html: esc(lockedLocMsg(loc)) }; }
   if (loc) {
     setLocation(loc); beep(true);
     setMsg('ok', '📍 Location: <b>' + esc(loc) + '</b>');
@@ -770,6 +772,7 @@ function draftRemarkText(d) {
 
 function saveDraft() {
   var d = S.draft; if (!d) return;
+  if (locLocked(S.location)) { beep(false); setMsg('err', lockedLocMsg(S.location)); S.location = ''; store('pda_loc', ''); renderLoc(); return; }
   if (!S.user) { beep(false); setMsg('err', 'กรุณาใส่ชื่อผู้สแกนก่อน'); openUserModal(); return; }
   if (!S.location) { beep(false); openLocationPicker(); return; }
   var stMode = isStockScan();
@@ -869,6 +872,7 @@ function leaveCellGuard(proceed) {
   $('lvDone').onclick = function () { closeModal(); var b = $('kdBackStock'); if (b) b.click(); else openKdCellModal(loc); };
 }
 function setLocation(loc) {
+  if (locLocked(loc)) { beep(false); toast(lockedLocMsg(loc), 3500); setMsg('err', lockedLocMsg(loc)); return; }
   if (loc !== S.location && cellUnfinished()) { leaveCellGuard(function () { setLocation2(loc); }); return; }
   setLocation2(loc);
 }
@@ -2205,6 +2209,7 @@ function openLocationPicker(opts) {
   });
 
   function choose(code) {
+    if (locLocked(code)) { beep(false); toast(lockedLocMsg(code), 3500); return; }   // อยู่ในหน้าต่างเลือก ไม่ปิด ให้เลือกช่องอื่นต่อ
     if (opts) { closeModal(); opts.onPick(code); return; }
     closeModal(); setLocation(code); beep(true); setMsg('ok', '📍 Location: <b>' + esc(code) + '</b>');
   }
@@ -2652,6 +2657,7 @@ function fillManualFromScan(raw) {
   if (!chk.text) return;
   if (chk.error) { beep(false); setMsg('err', '❌ ' + esc(chk.error)); return; }
   var loc = asLocation(chk.text);
+  if (loc && locLocked(loc)) { setLocation(loc); return; }
   if (loc) {
     setLocation(loc); beep(true);
     if (asLocation($('mfPart').value)) $('mfPart').value = '';
@@ -2945,6 +2951,7 @@ function manualDirty() { return ['mfPart', 'mfLot', 'mfPkg', 'mfQty'].some(funct
 
 function saveManual() {
   if (!S.user) { openUserModal(); return; }
+  if (locLocked(S.location)) { beep(false); toast(lockedLocMsg(S.location), 3500); S.location = ''; store('pda_loc', ''); renderManualLoc(); return; }
   if (!S.location) { beep(false); toast('กรุณาเลือก Location'); openLocationPicker(); return; }
   var part = $('mfPart').value.trim().toUpperCase(), lot = $('mfLot').value.trim(), pkg = $('mfPkg').value.trim();
   var qty = parseQtyInput($('mfQty').value), unit = $('mfUnit').value;
@@ -6196,12 +6203,14 @@ function kdTableHtml(b, compact) {
 }
 // หน้านับสต๊อก: แตะช่อง / สแกน QR ช่อง / เลือกจากผลค้นหา → เข้าโหมดสแกนนับช่องนั้นทันที (ไม่ผ่านหน้าต่างกลางทาง)
 function startCountCell(code) {
+  if (locLocked(code)) { closeModal(); beep(false); toast(lockedLocMsg(code), 3500); return; }
   closeModal();
   var ro = kdSameCounter(code); // คนเดิม: เข้าไปดูได้ แต่บันทึก / กดนับเสร็จไม่ได้
   S.location = code; store('pda_loc', code); setBackTo('stock'); setDraft(null); S.view = 'scan'; render(); stkSync(true);
   toast(ro ? '👁 ดูช่อง ' + code + ' ได้อย่างเดียว — คุณนับครั้งก่อนแล้ว บันทึกไม่ได้' : 'นับช่อง ' + code + ' — สแกนของได้เลย', ro ? 4000 : undefined);
 }
 function openKdCell(code) {
+  if (locLocked(code)) { beep(false); toast(lockedLocMsg(code), 3500); return; }
   if (S.view === 'stock') { startCountCell(code); return; }
   openKdCellModal(code);
 }

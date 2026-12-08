@@ -8,6 +8,14 @@
 var LOCATION_SET = {};
 (window.LOCATIONS || []).forEach(function (c) { LOCATION_SET[c] = true; });
 
+// ช่องที่ไม่มีอยู่จริงแล้ว (ถูกรวมเข้าแถวอื่น) — เลือก/สแกน/บันทึกไม่ได้
+var LOCKED_LOC_PREFIXES = ['CH-01-'];
+function locLocked(loc) {
+  var t = String(loc || '').toUpperCase();
+  return LOCKED_LOC_PREFIXES.some(function (p) { return t.indexOf(p) === 0; });
+}
+function lockedLocMsg(loc) { return '⛔ ช่อง ' + String(loc || '').toUpperCase() + ' ไม่มีจริงแล้ว — เลือกไม่ได้'; }
+
 function normalizeScan(text) {
   // DataWedge อาจส่ง CR/LF/TAB ติดมา — ตัดออก
   return String(text || '').replace(/[\r\n\t]+/g, '').trim();
