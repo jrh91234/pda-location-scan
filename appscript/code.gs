@@ -1475,26 +1475,25 @@ function adminMoveLocPrefix(opts, by, pin) {
     rows.forEach(function (r) { const l = String(r.location || ''); if (l.indexOf(from) === 0) (byLoc[l] = byLoc[l] || []).push(r); });
     marks.forEach(function (x) { byLoc[x[1]] = byLoc[x[1]] || []; });
     const moves = [], collide = [], merged = [], now = new Date();
-    // คีย์ตรวจรายการซ้ำ: ครั้งที่นับ + พาร์ท + Lot + จำนวน + หน่วย + Package
-    function dupKey(r) { return [Math.max(1, Number(r.count_pass) || 1), String(r.part_code || '').toUpperCase(), String(r.lot_no || ''), Number(r.qty), String(r.unit || ''), String(r.pkg_ref || '')].join('|'); }
     Object.keys(byLoc).sort().forEach(function (l) {
       const nl = to + l.slice(from.length);
-      if (used[nl] && merge) {   // ช่องชน + เลือกรวม → รวมข้อมูล ตัวที่ซ้ำกับปลายทางเก็บไว้ตัวเดียว (ลบฝั่งที่ย้ายมา)
-        const pool = {};
-        rows.forEach(function (r) { if (String(r.location || '') === nl) { const k = dupKey(r); pool[k] = (pool[k] || 0) + 1; } });
-        const mv = [], dup = [];
-        byLoc[l].forEach(function (r) { const k = dupKey(r); if (pool[k] > 0) { pool[k]--; dup.push(r); } else mv.push(r); });
-        merged.push({ from: l, to: nl, moved: mv.length, dup: dup.length });
-        if (!apply) return;
-        mv.forEach(function (r) {
-          const set = function (h, v) { sh.getRange(r._row, COUNT_SCANS_HEADERS.indexOf(h) + 1).setValue(v); };
-          set('location', nl); set('edited_by', clean_(by, 60)); set('edited_at', now);
-          set('edit_note', clean_('[แอดมินรวมแถว] รวมจาก ' + l + (r.edit_note ? ' · ' + r.edit_note : ''), 200));
+      if (used[nl] && merge) {   // ช่องชน + เลือกรวม → ย้ายรายการเข้าปลายทาง · พาร์ทเดียวกับที่ปลายทางมีอยู่แล้ว = แปลงเป็นการนับครั้งถัดไป (นับ 2, 3, …)
+        const maxP = {};   // ครั้งที่สูงสุดของแต่ละพาร์ทที่ปลายทาง
+        rows.forEach(function (r) { if (String(r.location || '') === nl) { const pk = String(r.part_code || '').toUpperCase(), p = Math.max(1, Number(r.count_pass) || 1); if (!maxP[pk] || p > maxP[pk]) maxP[pk] = p; } });
+        const plan = byLoc[l].map(function (r) {
+          const pk = String(r.part_code || '').toUpperCase(), p0 = Math.max(1, Number(r.count_pass) || 1);
+          return { r: r, pk: pk, p0: p0, p1: maxP[pk] ? maxP[pk] + p0 : p0 };
         });
-        dup.forEach(function (r) {
-          const set = function (h, v) { sh.getRange(r._row, COUNT_SCANS_HEADERS.indexOf(h) + 1).setValue(v); };
-          set('status', 'deleted'); set('deleted_by', clean_(by, 60)); set('deleted_at', now);
-          set('delete_reason', clean_('[แอดมินรวมแถว] ซ้ำกับรายการที่ ' + nl + ' (เก็บตัวเดียว) จาก ' + l, 200));
+        const renum = plan.filter(function (x) { return x.p1 !== x.p0; });
+        const seenPart = {}, parts = [];
+        renum.forEach(function (x) { const k = x.pk + '|' + x.p0 + '>' + x.p1; if (!seenPart[k]) { seenPart[k] = 1; parts.push({ part: x.pk, from: x.p0, to: x.p1 }); } });
+        merged.push({ from: l, to: nl, moved: plan.length - renum.length, renum: renum.length, parts: parts });
+        if (!apply) return;
+        plan.forEach(function (x) {
+          const r = x.r, set = function (h, v) { sh.getRange(r._row, COUNT_SCANS_HEADERS.indexOf(h) + 1).setValue(v); };
+          set('location', nl); set('edited_by', clean_(by, 60)); set('edited_at', now);
+          if (x.p1 !== x.p0) set('count_pass', x.p1);
+          set('edit_note', clean_('[แอดมินรวมแถว] รวมจาก ' + l + (x.p1 !== x.p0 ? ' (ครั้งที่ ' + x.p0 + ' → ' + x.p1 + ')' : '') + (r.edit_note ? ' · ' + r.edit_note : ''), 200));
         });
         if (!destMarked[nl]) marks.forEach(function (x) { if (x[1] === l) ms.getRange(x[0], 2).setValue(nl); });   // ปลายทางยังไม่ปิดนับ → ใช้สถานะปิดของต้นทาง
         return;
