@@ -608,6 +608,10 @@ window.I18N_DICT = {
 "Can't connect to the server; check the internet",
 "无法连接服务器，请检查网络"
 ],
+"เซิร์ฟเวอร์ตอบช้าเกินไป ลองใหม่อีกครั้ง": [
+"The server is responding too slowly; try again",
+"服务器响应过慢，请重试"
+],
 "แบ่งกล่อง หรือ สแกนกล่องเดิมซ้ำ? เลือกด้านล่าง": [
 "Split box or scanned the same box twice? Choose below",
 "拆箱还是重复扫描同一箱？请在下方选择"
