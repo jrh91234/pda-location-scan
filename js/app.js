@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-1028'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-1041'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5823,11 +5823,12 @@ function renderKdSummary(x) {
     var b = x.bins[c]; if (!b.sc) return;
     var rc = b.marked2 ? b.marked2.length : 0, need = b.marked ? 1 + rc + (b.stage === 'recount' ? 1 : 0) : 1, doneN = b.marked ? 1 + rc : 0;
     for (var k = 1; k <= doneN; k++) rdDone[k] = (rdDone[k] || 0) + 1;
+    for (var k2 = 2; k2 <= need; k2++) rdTot[k2] = (rdTot[k2] || 0) + 1; // รอบ k≥2: เฉพาะช่องที่ต้องนับถึงรอบนั้น (รอบก่อนหน้าไม่ตรงกัน)
     if (need > maxRd) maxRd = need;
   });
   var rdHtml = '';
   for (var ri = 1; ri <= maxRd; ri++) {
-    var rt = s.kBins, rn = rdDone[ri] || 0, rp = rt ? Math.round(rn * 100 / rt) : 0; // ทุกรอบอ้างอิงช่องทั้งหมด (รอบที่ 1 = % ใหญ่ด้านบน)
+    var rt = ri === 1 ? s.kBins : (rdTot[ri] || 0), rn = rdDone[ri] || 0, rp = rt ? Math.min(100, Math.round(rn * 100 / rt)) : 0; // รอบ 1 = ทุกช่อง · รอบ k≥2 = ช่องที่รอบก่อน ๆ ไม่ตรงกัน
     rdHtml += '<div class="stk-rd-line"><span class="stk-rd-chip kd-rd' + Math.min(ri, 4) + '">รอบที่ ' + ri + '</span>' +
       '<div class="stk-rd-bar"><i class="kd-rd' + Math.min(ri, 4) + '" style="width:' + rp + '%"></i></div>' +
       '<span class="stk-rd-pct"><b>' + rp + '%</b> <span class="muted small">' + rn.toLocaleString() + '/' + rt.toLocaleString() + ' ช่อง</span></span></div>';
@@ -5839,7 +5840,7 @@ function renderKdSummary(x) {
     (s.recount ? '<br>' + etaText(etaCalc(tAllM, s.kBins - nDone + s.recount), 'รวมนับซ้ำที่ค้าง ' + s.recount + ' ช่อง') : '') + '<br>' + etaWorkHtml() + '</div>';
   el.innerHTML = '<div class="stk-big"><div class="stk-pct">' + dPct + '<small>%</small></div><div class="stk-pct-t"><b>คืบหน้าการนับสต๊อก</b><br>นับเสร็จ ' + nDone.toLocaleString() + ' / ' + s.kBins.toLocaleString() + ' ช่อง<br><span class="muted small">ตรง' + (kdBase() === 'first' ? 'รอบแรก' : ' Kingdee') + ' (จบ) ' + nOk.toLocaleString() + ' ช่อง · ' + okPct + '%</span></div></div>' +
     etaHtml +
-    '<div class="stk-rd-row"><div class="small muted">ความคืบหน้าแยกตามรอบ (เทียบกับทุกช่องในโกดัง รวมช่องที่ Kingdee ไม่มีของ)</div>' + rdHtml + '</div>' +
+    '<div class="stk-rd-row"><div class="small muted">ความคืบหน้าแยกตามรอบ — รอบที่ 1 เทียบกับทุกช่องในโกดัง · รอบที่ 2 ขึ้นไป เทียบกับเฉพาะช่องที่รอบก่อนหน้ายังไม่ตรงกัน (ต้องนับรอบนั้น)</div>' + rdHtml + '</div>' +
     '<div class="stk-prog"><div class="stk-bar"><i class="done" style="width:' + (s.kBins ? nDone * 100 / s.kBins : 0) + '%"></i><i class="prog" style="width:' + (s.kBins ? nProg * 100 / s.kBins : 0) + '%"></i></div>' +
       '<div class="stk-nums"><span>✔ นับเสร็จ <b>' + nDone.toLocaleString() + '</b> / ' + s.kBins.toLocaleString() + ' ช่อง (' + dPct + '%)</span><span class="stk-n-prog">กำลังนับ <b>' + nProg + '</b></span><span class="stk-n-todo">ยังไม่นับ <b>' + Math.max(0, s.kBins - nDone - nProg).toLocaleString() + '</b></span></div></div>' +
     'ช่องทั้งหมด <b>' + s.kBins.toLocaleString() + '</b> (Kingdee มีของ ' + s.kHave.toLocaleString() + ')' +
