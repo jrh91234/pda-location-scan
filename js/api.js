@@ -67,11 +67,23 @@ function api(action) {
       throw err;
     });
   }
-  return once().then(null, function (err) {
-    if (!(err && err.network && retryable)) throw err;
-    return new Promise(function (r) { setTimeout(r, 1500); }).then(once);
-  }).then(function (res) {
-    if (!res.ok) throw new Error(friendlyError(res.error || 'เกิดข้อผิดพลาด'));
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  // คนส่งพร้อมกันเยอะ → Apps Script ตอบ "หมดเวลาการล็อก" (คำสั่งยังไม่ได้ทำงานเลย) → รอแล้วลองใหม่เองได้อย่างปลอดภัย
+  function busy(res) { return res && !res.ok && /lock|ล็อก|锁/i.test(String(res.error || '')); }
+  function run(tries) {
+    return once().then(null, function (err) {
+      if (!(err && err.network && retryable)) throw err;
+      return wait(1500).then(once);
+    }).then(function (res) {
+      if (busy(res) && tries > 0) return wait(2500 + Math.random() * 2500).then(function () { return run(tries - 1); });
+      return res;
+    });
+  }
+  return run(2).then(function (res) {
+    if (!res.ok) {
+      if (busy(res)) { var be = new Error('เซิร์ฟเวอร์กำลังยุ่ง (มีหลายคนส่งข้อมูลพร้อมกัน) — ระบบจะส่งให้อีกครั้งอัตโนมัติ'); be.busy = true; throw be; }
+      throw new Error(friendlyError(res.error || 'เกิดข้อผิดพลาด'));
+    }
     return res.data;
   });
 }

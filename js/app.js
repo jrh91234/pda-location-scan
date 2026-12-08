@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0920'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0923'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -957,6 +957,7 @@ function flushCount(manual) {
   }, function (err) {
     S.countSyncing = false;
     if (err.network) S.online = false;
+    else if (err.busy) setTimeout(flushCount, 8000); // เซิร์ฟเวอร์ยุ่ง → ส่งใหม่เองเงียบ ๆ (ยังอยู่ในคิวรอส่ง ไม่หาย)
     else setMsg('err', 'ส่งข้อมูลนับสต๊อกไม่สำเร็จ: ' + esc(err.message));
     if (manual) toast(err.message);
     refreshScanParts();
@@ -4311,6 +4312,7 @@ function flushPhotos(manual) {
   }, function (err) {
     S.photoSyncing = false;
     if (err.network) S.online = false;
+    else if (err.busy) setTimeout(flushPhotos, 8000); // เซิร์ฟเวอร์ยุ่ง → ส่งรูปใหม่เองเงียบ ๆ
     else setMsg('err', 'อัปโหลดรูปไม่สำเร็จ: ' + esc(err.message));
     if (manual) toast(err.message);
     refreshScanParts();
