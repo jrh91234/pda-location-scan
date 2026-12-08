@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0350'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0352'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4769,6 +4769,27 @@ function tagActivateFlow(loc, done) {
     }, function (err) { $('taYes').disabled = false; beep(false); toast(err.message, 4000); });
   };
 }
+// ลบรูปตำแหน่งป้าย Active: เจ้าของรูป (ชื่อตรงกับผู้ลง) หรือใส่รหัสแอดมิน
+function tagActPhotoDelete(id, loc) {
+  if (!S.user) { openUserModal(); return; }
+  var rec = KD.tagActive && KD.tagActive.map && KD.tagActive.map[loc], owner = rec && rec[1];
+  function done() { delete S.photoCache[id]; toast('ลบรูปแล้ว'); tagActPhotosView(loc); }
+  if (isPhotoPending(id)) {
+    if (S.photoSyncing && S.photoQueue[0] && S.photoQueue[0].photo_id === id) { toast('กำลังอัปโหลดรูปนี้ รอสักครู่'); return; }
+    if (!confirm('ลบรูปนี้?')) return;
+    S.photoQueue = S.photoQueue.filter(function (q) { return q.photo_id !== id; });
+    storeJson('pda_photo_queue', S.photoQueue); PhotoStore.del(id); done(); return;
+  }
+  var pin = '';
+  if (owner && owner !== S.user) {
+    pin = prompt('รูปนี้ลงโดย ' + owner + ' — ใส่รหัสแอดมินเพื่อลบ') || '';
+    if (!pin) return;
+  } else if (!confirm('ลบรูปนี้?')) return;
+  api('deletePhoto', id, S.user, pin).then(function () {
+    if (rec && rec[2]) { /* ทะเบียน Active ยังอยู่ แค่รูปถูกลบ */ }
+    done();
+  }, function (err) { beep(false); toast(err.message, 4000); });
+}
 // ดูรูปตำแหน่งของป้ายที่ Active ไว้
 function tagActPhotosView(loc) {
   var rec = KD.tagActive && KD.tagActive.map && KD.tagActive.map[loc], sid = rec && rec[2];
@@ -4777,9 +4798,12 @@ function tagActPhotosView(loc) {
   api('getScanPhotos', [sid]).then(function (d) { return ((d && d.photos && d.photos[sid]) || []); }, function () { return []; }).then(function (srv) {
     var ids = srv.concat(pend.filter(function (x) { return srv.indexOf(x) < 0; }));
     openModal('<h3>📍 ตำแหน่งป้าย ' + esc(tagNo(loc)) + '</h3><div class="muted small">แปะโดย ' + esc(rec[1] || '-') + ' · ' + esc(rec[0] || '') + '</div>' + (rec[3] ? '<div class="small">📝 ' + esc(rec[3]) + '</div>' : '') +
-      (ids.length ? '<div class="photo-grid">' + ids.map(function (id) { return '<div class="photo"><img data-pid="' + esc(id) + '" alt=""></div>'; }).join('') + '</div>' : '<div class="empty-list muted">ยังไม่มีรูป (อาจกำลังอัปโหลด)</div>') +
+      (ids.length ? '<div class="photo-grid">' + ids.map(function (id) { return '<div class="photo"><img data-pid="' + esc(id) + '" alt=""><button class="pdel" data-tadel="' + esc(id) + '" aria-label="ลบรูป">✕</button></div>'; }).join('') + '</div>' : '<div class="empty-list muted">ยังไม่มีรูป (อาจกำลังอัปโหลด)</div>') +
       '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
     $('mCancel').onclick = closeModal;
+    Array.prototype.forEach.call($('modal').querySelectorAll('[data-tadel]'), function (b) {
+      b.onclick = function () { tagActPhotoDelete(b.getAttribute('data-tadel'), loc); };
+    });
     Array.prototype.forEach.call($('modal').querySelectorAll('img[data-pid]'), function (img) {
       img.classList.add('loading');
       loadPhoto(img.getAttribute('data-pid')).then(function (data) { img.classList.remove('loading'); if (data) img.src = data; }, function () { img.classList.remove('loading'); img.alt = 'โหลดไม่ได้'; });
