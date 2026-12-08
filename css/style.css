@@ -950,3 +950,4 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 #kdEmptyBtn { display: block; width: 100%; margin: 6px 0; }
 .adm-del-list { max-height: 40vh; overflow-y: auto; margin: 6px 0; }
 .tag-t.kd-act { background: #ede9fe; border-color: #a78bfa; color: #4c1d95; }
+.kd-recs { margin-top: 4px; text-align: left; } .kd-recs summary { cursor: pointer; } .kd-dup { color: #b45309; font-weight: 600; }
