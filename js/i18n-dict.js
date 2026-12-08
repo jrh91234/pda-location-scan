@@ -608,6 +608,10 @@ window.I18N_DICT = {
 "Can't connect to the server; check the internet",
 "无法连接服务器，请检查网络"
 ],
+"เซิร์ฟเวอร์กำลังยุ่ง (มีหลายคนส่งข้อมูลพร้อมกัน) — ระบบจะส่งให้อีกครั้งอัตโนมัติ": [
+"Server is busy (many people sending at once) — it will be resent automatically",
+"服务器繁忙（多人同时提交）— 系统会自动重新发送"
+],
 "เซิร์ฟเวอร์ตอบช้าเกินไป ลองใหม่อีกครั้ง": [
 "The server is responding too slowly; try again",
 "服务器响应过慢，请重试"

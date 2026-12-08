@@ -169,7 +169,7 @@ function saveScans(items) {
   if (!Array.isArray(items) || !items.length) return [];
   if (items.length > MAX_BATCH) throw new Error('ส่งได้ครั้งละไม่เกิน ' + MAX_BATCH + ' รายการ');
   const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  lock.waitLock(30000);
   try {
     const sh = sheet_();
     const rows = readAll_(sh);
@@ -665,26 +665,29 @@ function uploadPhoto(p) {
   const bytes = Utilities.base64Decode(String(p.data));
   if (bytes.length > MAX_PHOTO_BYTES) throw new Error('รูปใหญ่เกิน 5MB');
 
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const sh = photoSheet_();
-    const existing = readPhotos_(sh).filter(function (r) { return String(r.photo_id) === id; })[0];
-    if (existing) return { photo_id: id, scan_id: String(existing.scan_id), result: 'exists' };
+  // งานหนัก (อ่านชีต + สร้างไฟล์ใน Drive) ทำนอกล็อก → ล็อกแค่ตอนเช็กซ้ำ + เขียนแถว (ไม่ให้คนอื่นที่ส่งยอดนับต้องรอนานจน "หมดเวลาการล็อก")
+  const sh = photoSheet_();
+  const pre = readPhotos_(sh).filter(function (r) { return String(r.photo_id) === id; })[0];
+  if (pre) return { photo_id: id, scan_id: String(pre.scan_id), result: 'exists' };
+  const tga = scanId.match(/^TAGACT~([^~]+)~/); // รูปตำแหน่งป้ายกองที่แปะ (Active)
+  const emp = tga ? null : scanId.match(/^EMPTY~([^~]+)~(\d+)~/); // รูปยืนยันช่องว่าง (ปิดโดยไม่พบของ)
+  const scan = (tga || emp) ? null : readAll_(sheet_()).filter(function (r) { return String(r.scan_id) === scanId; })[0];
+  const cscan = (scan || tga || emp) ? null : readCountScans_(countScansSheet_()).filter(function (r) { return String(r.scan_id) === scanId; })[0];
+  const pallet = (scan || cscan || tga || emp) ? null : scrapFind_(scanId); // รูปของพาเลท Scrap ใช้ระบบรูปเดียวกัน (scan_id = เลขพาเลท)
+  const loc = scan ? String(scan.location) : cscan ? String(cscan.location) : pallet ? 'SCRAP' : tga ? tga[1] : emp ? emp[1] : '';
+  const part = scan ? String(scan.part_code) : cscan ? String(cscan.part_code) : pallet ? scanId : tga ? 'TAG-ACTIVE' : emp ? 'EMPTY-P' + emp[2] : '';
+  const now = new Date();
+  const name = [loc || 'NOLOC', (part || 'item').replace(/[\/:*?"<>|]/g, '_').slice(0, 40),
+                Utilities.formatDate(now, TZ, 'yyyyMMdd-HHmmss'), id.slice(0, 6)].join('_') + (mime === 'image/png' ? '.png' : '.jpg');
+  // รูปพาเลท Scrap → โฟลเดอร์ "Scrap Photos" ที่แชร์ให้ทุกคนที่มีลิงก์ดูได้ (รูปสินค้าจากหน้าสแกนยังเป็นส่วนตัว)
+  const file = (pallet ? scrapPhotoFolder_() : photoFolder_()).createFile(Utilities.newBlob(bytes, mime, name));
+  if (pallet) scrapShareItem_(file);
 
-    const scan = readAll_(sheet_()).filter(function (r) { return String(r.scan_id) === scanId; })[0];
-    const cscan = scan ? null : readCountScans_(countScansSheet_()).filter(function (r) { return String(r.scan_id) === scanId; })[0];
-    const pallet = (scan || cscan) ? null : scrapFind_(scanId); // รูปของพาเลท Scrap ใช้ระบบรูปเดียวกัน (scan_id = เลขพาเลท)
-    const tga = (scan || cscan || pallet) ? null : scanId.match(/^TAGACT~([^~]+)~/); // รูปตำแหน่งป้ายกองที่แปะ (Active)
-    const emp = (scan || cscan || pallet || tga) ? null : scanId.match(/^EMPTY~([^~]+)~(\d+)~/); // รูปยืนยันช่องว่าง (ปิดโดยไม่พบของ)
-    const loc = scan ? String(scan.location) : cscan ? String(cscan.location) : pallet ? 'SCRAP' : tga ? tga[1] : emp ? emp[1] : '';
-    const part = scan ? String(scan.part_code) : cscan ? String(cscan.part_code) : pallet ? scanId : tga ? 'TAG-ACTIVE' : emp ? 'EMPTY-P' + emp[2] : '';
-    const now = new Date();
-    const name = [loc || 'NOLOC', (part || 'item').replace(/[\/:*?"<>|]/g, '_').slice(0, 40),
-                  Utilities.formatDate(now, TZ, 'yyyyMMdd-HHmmss'), id.slice(0, 6)].join('_') + (mime === 'image/png' ? '.png' : '.jpg');
-    // รูปพาเลท Scrap → โฟลเดอร์ "Scrap Photos" ที่แชร์ให้ทุกคนที่มีลิงก์ดูได้ (รูปสินค้าจากหน้าสแกนยังเป็นส่วนตัว)
-    const file = (pallet ? scrapPhotoFolder_() : photoFolder_()).createFile(Utilities.newBlob(bytes, mime, name));
-    if (pallet) scrapShareItem_(file);
+  const lock = LockService.getScriptLock();
+  try { lock.waitLock(30000); } catch (e) { try { file.setTrashed(true); } catch (e2) {} throw e; } // รอไม่ได้ → ทิ้งไฟล์ (เครื่องจะส่งรูปใหม่เอง)
+  try {
+    const existing = readPhotos_(sh).filter(function (r) { return String(r.photo_id) === id; })[0];
+    if (existing) { try { file.setTrashed(true); } catch (e) {} return { photo_id: id, scan_id: String(existing.scan_id), result: 'exists' }; } // ส่งซ้ำพร้อมกัน → ทิ้งไฟล์ที่เพิ่งสร้าง
     const rec = { photo_id: id, scan_id: scanId, location: loc, part_code: part, file_id: file.getId(), file_url: file.getUrl(),
                   uploaded_at: now, uploaded_by: by, status: 'active', deleted_by: '', deleted_at: '' };
     sh.getRange(sh.getLastRow() + 1, 1, 1, PHOTO_HEADERS.length).setValues([PHOTO_HEADERS.map(function (h) { return rec[h]; })]);
@@ -1159,7 +1162,7 @@ function saveCountScans(items, roundStart, roundName) {
   if (!Array.isArray(items) || !items.length) return [];
   if (items.length > MAX_BATCH) throw new Error('ส่งได้ครั้งละไม่เกิน ' + MAX_BATCH + ' รายการ');
   const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  lock.waitLock(30000);
   try {
     const sh = countScansSheet_();
     const rows = readCountScans_(sh);
@@ -1733,10 +1736,11 @@ function kdSheet_(name, headers) {
 /** ดึงยอดล่าสุด → เทียบรอบก่อน → บันทึกความเคลื่อนไหว (ตัวตั้งเวลาเรียกทุก 10 นาที) */
 function kingdeePoll() {
   const props = PropertiesService.getScriptProperties();
-  const lock = LockService.getScriptLock();
+  // ดึงไฟล์ Kingdee นอกล็อก + ใช้ล็อกของเอกสาร (แยกจากล็อกที่ใช้บันทึกยอดนับ) → ไม่ทำให้คนที่กำลังส่งยอดต้องรอ
+  const res = UrlFetchApp.fetch(KD_SOURCE_URL + '?t=' + Date.now(), { muteHttpExceptions: true });
+  const lock = LockService.getDocumentLock() || LockService.getScriptLock();
   if (!lock.tryLock(20000)) return { skipped: 'busy' };
   try {
-    const res = UrlFetchApp.fetch(KD_SOURCE_URL + '?t=' + Date.now(), { muteHttpExceptions: true });
     props.setProperty('KD_LAST_POLL', fmt_(new Date()));
     if (res.getResponseCode() !== 200) throw new Error('HTTP ' + res.getResponseCode());
     const text = res.getContentText();

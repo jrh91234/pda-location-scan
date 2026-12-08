@@ -76,7 +76,7 @@
   };
   var cache = {};
   window.CacheService = { getScriptCache: function () { return { get: function (k) { return cache[k] || null; }, put: function (k, v) { cache[k] = v; }, remove: function (k) { delete cache[k]; } }; } };
-  window.LockService = { getScriptLock: function () { return { tryLock: function () { return true; }, waitLock: function () {}, releaseLock: function () {} }; } };
+  window.LockService = { getScriptLock: function () { return { tryLock: function () { return true; }, waitLock: function () { if (window.__mockLockBusy && window.__mockLockBusy-- > 0) throw new Error('หมดเวลาการล็อก: กระบวนการอื่นมีการล็อกไว้นานเกินไป'); }, releaseLock: function () {} }; }, getDocumentLock: function () { return null; } };
 
   function fmt(d, pattern) {
     var p = {}; new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
