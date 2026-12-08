@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0337'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0340'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4578,11 +4578,65 @@ function tagGridHtml(tags, open) {
       if (okm) { cls = 'kd-rd-ok'; txt = '✔ ครั้ง ' + rd; tip = 'ตรง (จบ) · นับ ' + rd + ' ครั้ง'; done++; }
       else { cls = 'kd-rd' + Math.min(rd, 4); txt = 'ครั้ง ' + rd; tip = (rd === 1 ? 'นับครั้งที่ 1 แล้ว — ต้องให้อีกคนนับซ้ำ' : 'ครั้งที่ ' + rd + ' ยังไม่ตรง — ต้องนับซ้ำอีก (ครั้งที่ ' + (rd + 1) + ')'); bad++; }
     } else if (n) { cls = 'kd-prog'; txt = 'ครั้ง ' + Math.max(mp, rd + 1); tip = 'กำลังนับ ครั้งที่ ' + Math.max(mp, rd + 1); prog++; }
-    else if (act[l]) { cls = 'kd-act'; txt = '🏷'; tip = 'แปะป้ายแล้ว (Active โดย ' + (act[l][1] || '-') + ')' + (act[l][2] ? ' 📷' : '') + ' · ยังไม่นับ'; nAct++; }
+    else if (act[l]) { cls = 'kd-act'; txt = '🏷'; tip = 'แปะป้ายแล้ว (Active โดย ' + (act[l][1] || '-') + ')' + (act[l][2] ? ' 📷' : '') + (act[l][3] ? ' · ' + act[l][3] : '') + ' · ยังไม่นับ'; nAct++; }
     else { cls = 'kd-stk-todo'; txt = '·'; tip = 'ยังไม่นับ'; none++; }
     return '<button type="button" class="tag-t ' + cls + '" data-tagno="' + esc(l) + '" title="' + esc(virtName(l) + ' · ' + tip) + '"><b>' + esc(tagNo(l)) + '</b><span>' + txt + '</span></button>';
   }).join('');
   return '<div class="small tag-sum">ผังกอง/พาเลท · 🟢 ตรง(จบ) <b>' + done + '</b> · 🔁 ต้องนับซ้ำ <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · 🏷 แปะแล้วยังไม่นับ <b>' + nAct + '</b> · ⬜ ยังไม่แปะ <b>' + none + '</b>' + (open ? ' <span class="muted">(สีเหมือนผังช่อง: เขียว = ตรงกัน · น้ำเงิน/ส้ม/แดง/ม่วง = นับครั้งที่ 1/2/3/4+ ยังไม่ตรง ต้องนับซ้ำ · ตัวเลข = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ)</span>' : '') + '</div>' + (open ? '<div class="tag-grid">' + tiles + '</div>' : '');
+}
+// ✏️ แก้รูปก่อนแนบ: วงด้วยนิ้ว / ขีดเส้น (แดง เหลือง น้ำเงิน) + ข้อความบนรูป → คืน Promise<{file, text}|null> (null = ยกเลิก)
+function annotatePhoto(file) {
+  return compressImage(file).then(function (dataUrl) {
+    return new Promise(function (resolve) {
+      var img = new Image();
+      img.onload = function () {
+        var ov = document.createElement('div'); ov.className = 'annot-ov';
+        ov.innerHTML = '<div class="annot-bar"><button type="button" class="btn small" id="anUndo">↩ ย้อน</button><button type="button" class="btn small" id="anClear">🗑 ล้าง</button>' +
+          '<span class="annot-cols"><button type="button" class="annot-c on" data-c="#ef4444" style="background:#ef4444"></button><button type="button" class="annot-c" data-c="#facc15" style="background:#facc15"></button><button type="button" class="annot-c" data-c="#3b82f6" style="background:#3b82f6"></button></span></div>' +
+          '<div class="annot-wrap"><canvas id="anCv"></canvas></div>' +
+          '<div class="annot-foot"><input id="anTxt" class="field" maxlength="80" placeholder="ข้อความบนรูป เช่น ชั้น 2 ใกล้เสา · พาเลทที่วง" autocomplete="off">' +
+          '<div class="actions"><button type="button" class="btn primary" id="anOk">✔ ใช้รูปนี้</button><button type="button" class="btn" id="anNo">ยกเลิก</button></div></div>';
+        document.body.appendChild(ov);
+        var cv = $('anCv'), W = img.naturalWidth, H = img.naturalHeight; cv.width = W; cv.height = H;
+        var ctx = cv.getContext('2d'), strokes = [], cur = null, color = '#ef4444', lw = Math.max(4, Math.round(Math.max(W, H) / 150));
+        function redraw() {
+          ctx.clearRect(0, 0, W, H); ctx.drawImage(img, 0, 0, W, H);
+          ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = lw;
+          strokes.concat(cur ? [cur] : []).forEach(function (st) {
+            ctx.strokeStyle = st.c; ctx.beginPath();
+            st.pts.forEach(function (q, i) { if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
+            if (st.pts.length === 1) ctx.lineTo(st.pts[0][0] + 0.1, st.pts[0][1]);
+            ctx.stroke();
+          });
+        }
+        function pt(e) { var r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
+        cv.style.touchAction = 'none';
+        cv.addEventListener('pointerdown', function (e) { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) { /* ไม่รองรับ */ } cur = { c: color, pts: [pt(e)] }; redraw(); });
+        cv.addEventListener('pointermove', function (e) { if (!cur) return; e.preventDefault(); cur.pts.push(pt(e)); redraw(); });
+        function end() { if (cur) { strokes.push(cur); cur = null; redraw(); } }
+        cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+        redraw();
+        $('anUndo').onclick = function () { strokes.pop(); redraw(); };
+        $('anClear').onclick = function () { strokes = []; redraw(); };
+        Array.prototype.forEach.call(ov.querySelectorAll('.annot-c'), function (b) {
+          b.onclick = function () { color = b.getAttribute('data-c'); Array.prototype.forEach.call(ov.querySelectorAll('.annot-c'), function (x) { x.classList.toggle('on', x === b); }); };
+        });
+        function close(v) { if (ov.parentNode) ov.parentNode.removeChild(ov); resolve(v); }
+        $('anNo').onclick = function () { close(null); };
+        $('anOk').onclick = function () {
+          var text = $('anTxt').value.trim();
+          if (text) {   // เบิร์นข้อความลงรูป (แถบล่าง) ให้ติดไปกับไฟล์
+            var fs = Math.max(18, Math.round(W / 22)); ctx.font = 'bold ' + fs + 'px sans-serif';
+            ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(0, H - fs * 1.9, W, fs * 1.9);
+            ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(text, fs * 0.5, H - fs * 0.95, W - fs);
+          }
+          cv.toBlob(function (blob) { close({ file: new File([blob], 'loc.jpg', { type: 'image/jpeg' }), text: text }); }, 'image/jpeg', 0.82);
+        };
+      };
+      img.onerror = function () { resolve({ file: file, text: '' }); };
+      img.src = dataUrl;
+    });
+  });
 }
 // 🏷 Active ป้ายกอง: ต้องถ่ายรูปว่าแปะไว้ตรงไหน แล้วค่อยจดว่า Active (รูปผูกกับ scan_id TAGACT~ป้าย~id)
 function tagActivateFlow(loc, done) {
@@ -4590,11 +4644,11 @@ function tagActivateFlow(loc, done) {
   if (!S.user) { openUserModal(); return; }
   var cur = KD.tagActive && KD.tagActive.rk === rk && KD.tagActive.map && KD.tagActive.map[loc];
   if (cur) { beep(true); toast('🏷 ป้าย ' + tagNo(loc) + ' เคย Active แล้ว (โดย ' + (cur[1] || '-') + ')', 2500); if (done) done(); return; }
-  var sid = 'TAGACT~' + loc + '~' + uid();
+  var sid = 'TAGACT~' + loc + '~' + uid(), notes = [];
   openModal('<h3>🏷 Active ป้าย ' + esc(tagNo(loc)) + '</h3>' +
     '<p class="small">ถ่ายรูปให้เห็นว่าป้ายนี้แปะไว้ที่ <b>ตำแหน่งไหน</b> (เห็นป้ายและของ/พื้นที่รอบ ๆ) เพื่อให้คนนับหาเจอ</p>' +
     '<div class="draft-photo"><button type="button" class="btn" id="taCam">📷 ถ่ายรูปตำแหน่ง (บังคับ)</button> <button type="button" class="btn" id="taGal">🖼 เลือกรูป (หลายรูป)</button> <span id="taN" class="small muted">ยังไม่มีรูป</span></div>' +
-    '<div id="taThumbs" class="ta-thumbs"></div><div class="small muted">ถ่ายได้หลายรูป — กดปุ่มถ่ายซ้ำเพื่อเพิ่ม (เช่น ภาพไกล + ภาพใกล้ป้าย)</div>' +
+    '<div id="taThumbs" class="ta-thumbs"></div><div class="small muted">ถ่ายได้หลายรูป — กดปุ่มถ่ายซ้ำเพื่อเพิ่ม · หลังถ่ายจะวงด้วยนิ้ว / ใส่ข้อความบนรูปได้ว่างานอยู่ไหน</div>' +
     '<div class="actions"><button class="btn primary" id="taYes" disabled>✔ Active ป้ายนี้</button><button class="btn" id="taNo">ยกเลิก</button></div>');
   function cnt() { return S.photoQueue.filter(function (q) { return q.scan_id === sid; }).length; }
   function upd() {
@@ -4613,8 +4667,17 @@ function tagActivateFlow(loc, done) {
       var list = Array.prototype.slice.call(inp.files || []);
       if (inp.parentNode) inp.parentNode.removeChild(inp);
       if (!list.length) return;
-      $('taN').textContent = '📷 กำลังบันทึกรูป…';
-      list.reduce(function (p, f) { return p.then(function () { return addPhoto(sid, f, null); }); }, Promise.resolve()).then(upd);
+      $('taN').textContent = '✏️ แก้รูป…';
+      list.reduce(function (p, f) {
+        return p.then(function () {
+          return annotatePhoto(f).then(function (r) {
+            if (!r) return;
+            if (r.text) notes.push(r.text);
+            $('taN').textContent = '📷 กำลังบันทึกรูป…';
+            return addPhoto(sid, r.file, null);
+          });
+        });
+      }, Promise.resolve()).then(upd);
     };
     inp.click();
   }
@@ -4624,7 +4687,7 @@ function tagActivateFlow(loc, done) {
   $('taYes').onclick = function () {
     if (!cnt()) { beep(false); toast('📷 ต้องถ่ายรูปตำแหน่งก่อน', 3000); return; }
     $('taYes').disabled = true;
-    api('activateTag', rk, loc, S.user, sid).then(function (d) {
+    api('activateTag', rk, loc, S.user, sid, notes.join(' / ').slice(0, 200)).then(function (d) {
       KD.tagActive = { rk: rk, map: (d && d.active) || {} }; beep(true); closeModal(); flushPhotos();
       toast('🏷 ป้าย ' + tagNo(loc) + ' Active แล้ว (ยังไม่นับ)', 2500);
       if (done) done();
@@ -4638,7 +4701,7 @@ function tagActPhotosView(loc) {
   var pend = S.photoQueue.filter(function (q) { return q.scan_id === sid; }).map(function (q) { return q.photo_id; });
   api('getScanPhotos', [sid]).then(function (d) { return ((d && d.photos && d.photos[sid]) || []); }, function () { return []; }).then(function (srv) {
     var ids = srv.concat(pend.filter(function (x) { return srv.indexOf(x) < 0; }));
-    openModal('<h3>📍 ตำแหน่งป้าย ' + esc(tagNo(loc)) + '</h3><div class="muted small">แปะโดย ' + esc(rec[1] || '-') + ' · ' + esc(rec[0] || '') + '</div>' +
+    openModal('<h3>📍 ตำแหน่งป้าย ' + esc(tagNo(loc)) + '</h3><div class="muted small">แปะโดย ' + esc(rec[1] || '-') + ' · ' + esc(rec[0] || '') + '</div>' + (rec[3] ? '<div class="small">📝 ' + esc(rec[3]) + '</div>' : '') +
       (ids.length ? '<div class="photo-grid">' + ids.map(function (id) { return '<div class="photo"><img data-pid="' + esc(id) + '" alt=""></div>'; }).join('') + '</div>' : '<div class="empty-list muted">ยังไม่มีรูป (อาจกำลังอัปโหลด)</div>') +
       '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
     $('mCancel').onclick = closeModal;

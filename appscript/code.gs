@@ -916,15 +916,15 @@ function issueTagLabels(roundKey, count, digits, by) {
 }
 // ===== ป้ายกอง/พาเลท: สแกนตอนแปะป้าย = "Active" (เลขนี้ถูกใช้แล้ว แต่ยังไม่ได้นับ) กันสับสนว่ามีกี่พาเลท =====
 const TAGACT_SHEET = 'TagActive';
-const TAGACT_HEADERS = ['at', 'location', 'by', 'photo_sid'];
+const TAGACT_HEADERS = ['at', 'location', 'by', 'photo_sid', 'note'];
 function tagActMap_(roundKey) {
   const sh = book_().getSheetByName(TAGACT_SHEET), out = {};
   if (!sh || sh.getLastRow() < 2) return out;
   const pre = 'TAG-' + roundKey + '-';
-  sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach(function (r) {
+  sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues().forEach(function (r) {
     const loc = String(r[1] || '');
     if (loc.indexOf(pre) !== 0 || out[loc]) return;
-    out[loc] = [r[0] instanceof Date ? Utilities.formatDate(r[0], book_().getSpreadsheetTimeZone() || TZ, 'yyyy-MM-dd HH:mm:ss') : String(r[0] || ''), String(r[2] || ''), String(r[3] || '')];
+    out[loc] = [r[0] instanceof Date ? Utilities.formatDate(r[0], book_().getSpreadsheetTimeZone() || TZ, 'yyyy-MM-dd HH:mm:ss') : String(r[0] || ''), String(r[2] || ''), String(r[3] || ''), String(r[4] || '')];
   });
   return out;
 }
@@ -934,7 +934,8 @@ function getTagActive(roundKey) {
   return { round_key: roundKey, active: tagActMap_(roundKey) };
 }
 /** สแกนป้ายตอนแปะ → จดว่า Active (ซ้ำได้ ไม่เขียนทับ) */
-function activateTag(roundKey, loc, by, photoSid) {
+function activateTag(roundKey, loc, by, photoSid, note) {
+  note = clean_(note, 200);
   photoSid = clean_(photoSid, 64);
   if (photoSid && photoSid.indexOf('TAGACT~' + String(loc || '').toUpperCase() + '~') !== 0) photoSid = '';
   roundKey = clean_(roundKey, 20); loc = clean_(loc, 40).toUpperCase();
@@ -947,9 +948,9 @@ function activateTag(roundKey, loc, by, photoSid) {
     if (!cur[loc]) {
       const ss = book_();
       let sh = ss.getSheetByName(TAGACT_SHEET);
-      if (!sh) { sh = ss.insertSheet(TAGACT_SHEET); sh.getRange(1, 1, 1, 4).setValues([TAGACT_HEADERS]); sh.setFrozenRows(1); sh.getRange(1, 1, sh.getMaxRows(), 4).setNumberFormat('@'); }
-      sh.appendRow([fmt_(new Date()), loc, clean_(by, 60), photoSid]);
-      cur[loc] = [fmt_(new Date()), clean_(by, 60), photoSid];
+      if (!sh) { sh = ss.insertSheet(TAGACT_SHEET); sh.getRange(1, 1, 1, 5).setValues([TAGACT_HEADERS]); sh.setFrozenRows(1); sh.getRange(1, 1, sh.getMaxRows(), 5).setNumberFormat('@'); }
+      sh.appendRow([fmt_(new Date()), loc, clean_(by, 60), photoSid, note]);
+      cur[loc] = [fmt_(new Date()), clean_(by, 60), photoSid, note];
       return { new: true, active: cur };
     }
     return { new: false, active: cur };
