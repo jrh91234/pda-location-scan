@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-1018'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-1028'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4640,9 +4640,23 @@ function applyCountState(d) {
   setKdCount(d);
   return { changed: changed, roundChanged: oldRound !== ((d.round && d.round.start) || '') };
 }
-function applyCountScans(d) {
-  if (d.same && d.sig === KD.countItemsSig && (d.roundStart || '') === KD.countItemsRound) { KD.countItemsLoadedAt = Date.now(); return false; }
+function applyCountScans(d, ver) {
+  if (d.same && d.sig === KD.countItemsSig && (d.roundStart || '') === KD.countItemsRound) { KD.countItemsLoadedAt = Date.now(); if (ver) KD.itemsVer = ver; return false; }
   if (d.same) return false;
+  if (d.delta) { // ได้มาเฉพาะแถวที่เปลี่ยน → ประกอบเข้ากับข้อมูลเดิมในเครื่อง
+    if (d.base !== KD.itemsVer || (d.roundStart || '') !== KD.countItemsRound) return null;
+    var idx = {}, list = KD.countItems.slice(), rm = {};
+    (d.rm || []).forEach(function (id) { rm[id] = 1; });
+    list = list.filter(function (r) { return !rm[String(r[8] || '')]; });
+    list.forEach(function (r, i) { idx[String(r[8] || '')] = i; });
+    (d.up || []).forEach(function (r) { var id = String(r[8] || ''), i = idx[id]; if (i === undefined) { idx[id] = list.length; list.push(r); } else list[i] = r; });
+    if (typeof d.n === 'number' && list.length !== d.n) return null; // จำนวนไม่ตรง → ข้อมูลในเครื่องเพี้ยน ขอเต็มใหม่
+    KD.countItems = list; KD.countItemsSig = d.sig || ''; KD.countItemsLoadedAt = Date.now(); KD.itemsVer = ver || '';
+    storeJson('pda_kd_count_items', KD.countItems);
+    kdCompute.key = null;
+    return true;
+  }
+  if (ver) KD.itemsVer = ver;
   var sameSig = d.sig && d.sig === KD.countItemsSig && (d.roundStart || '') === KD.countItemsRound && KD.countItemsLoadedAt && !loadCountScans.forceRender;
   KD.countItemsLoadedAt = Date.now();
   if (sameSig) return false;
@@ -4658,13 +4672,15 @@ function countSync(force) {
   var t0 = Date.now(), verify = force || Date.now() - (countSync.verifyAt || 0) > 60000; // ทุก 1 นาทีตรวจซ้ำ (เผื่อมีคนแก้ชีตตรง ๆ)
   if (verify) countSync.verifyAt = Date.now();
   var known = KD.countItemsLoadedAt && !loadCountScans.forceRender ? KD.countItemsSig : '';
-  api('getCountSync', verify ? '' : (KD.syncVer || ''), known).then(function (d) {
+  var base = known && KD.itemsVer ? KD.itemsVer : '';
+  api('getCountSync', verify ? '' : (KD.syncVer || ''), known, base).then(function (d) {
     countSync.busy = false; countSync.lastMs = Date.now() - t0; countSync.fail = 0; S.online = true;
     if (d.same) { KD.countItemsLoadedAt = Date.now(); }
     else {
       KD.syncVer = d.ver || '';
       var st = d.state ? applyCountState(d.state) : { changed: false };
-      var sc = d.scans ? applyCountScans(d.scans) : false;
+      var sc = d.scans ? applyCountScans(d.scans, d.ver) : false;
+      if (sc === null) { countSync.again = true; KD.itemsVer = ''; KD.countItemsSig = ''; } // ประกอบแถวที่เปลี่ยนไม่ลงตัว → ขอข้อมูลเต็มใหม่
       if (st.changed || sc) kdRefreshViews();
     }
     renderSync(); stkStaleTick();

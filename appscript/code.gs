@@ -57,7 +57,7 @@ function cachePutBig_(key, obj, ttl) {
   } catch (e) { /* ใหญ่เกินแคช → ไม่เก็บ */ }
 }
 /** รวม getCountState + getCountScans ในคำขอเดียว · ข้อมูลไม่เปลี่ยน (เวอร์ชันเดิม) → ตอบสั้น ๆ ไม่อ่านชีต */
-function getCountSync(knownVer, knownSig) {
+function getCountSync(knownVer, knownSig, baseVer) {
   const ver = curCountVer_();
   if (knownVer && String(knownVer) === ver) return { same: true, ver: ver };
   let pay = cacheGetBig_('cc:' + ver), pver = ver;
@@ -75,7 +75,7 @@ function getCountSync(knownVer, knownSig) {
           const state = getCountState();
           const scans = getCountScans((state.round && state.round.start) || '');
           pay = { state: state, scans: scans };
-          cachePutBig_('cc:' + ver, pay, 120);
+          cachePutBig_('cc:' + ver, pay, 180);
           cachePutBig_('cc:latest', { at: Date.now(), ver: ver, pay: pay }, 60);
         }
       }
@@ -83,7 +83,33 @@ function getCountSync(knownVer, knownSig) {
   }
   const sc = pay.scans || {};
   if (knownSig && sc.sig === String(knownSig)) return { ver: pver, state: pay.state, scans: { same: true, sig: sc.sig, roundStart: sc.roundStart } };
+  // ส่งเฉพาะแถวที่เปลี่ยน: เครื่องมีข้อมูลของเวอร์ชัน baseVer อยู่แล้ว → เทียบกับผลเวอร์ชันนั้นที่ยังอยู่ในแคช
+  if (baseVer && String(baseVer) !== pver) {
+    const dk = 'cd:' + baseVer + ':' + pver;
+    let dl = cacheGetBig_(dk);
+    if (!dl) {
+      const old = cacheGetBig_('cc:' + baseVer);
+      dl = old && old.scans ? countDelta_(old.scans, sc) : null;
+      if (dl) cachePutBig_(dk, dl, 120);
+    }
+    if (dl && dl.ok) return { ver: pver, state: pay.state, scans: { delta: true, base: String(baseVer), sig: sc.sig, roundStart: sc.roundStart, n: (sc.items || []).length, up: dl.up, rm: dl.rm } };
+  }
   return { ver: pver, state: pay.state, scans: sc };
+}
+/** เทียบรายการนับ 2 เวอร์ชัน (คีย์ = scan_id ช่องที่ 9) → แถวที่เพิ่ม/แก้ + scan_id ที่หายไป · เทียบไม่ได้ → ok:false (ให้ส่งเต็ม) */
+function countDelta_(a, b) {
+  if (!a || !b || String(a.roundStart || '') !== String(b.roundStart || '')) return { ok: false };
+  const oldMap = {}, seen = {}, up = [], rm = [];
+  const ai = a.items || [], bi = b.items || [];
+  for (let i = 0; i < ai.length; i++) { const id = String(ai[i][8] || ''); if (!id || oldMap[id] !== undefined) return { ok: false }; oldMap[id] = JSON.stringify(ai[i]); }
+  for (let i = 0; i < bi.length; i++) {
+    const id = String(bi[i][8] || ''); if (!id || seen[id]) return { ok: false };
+    seen[id] = 1;
+    if (oldMap[id] !== JSON.stringify(bi[i])) up.push(bi[i]);
+  }
+  Object.keys(oldMap).forEach(function (id) { if (!seen[id]) rm.push(id); });
+  if (up.length > bi.length / 2) return { ok: false }; // เปลี่ยนเกินครึ่ง → ส่งเต็มคุ้มกว่า
+  return { ok: true, up: up, rm: rm };
 }
 
 function doPost(e) {
