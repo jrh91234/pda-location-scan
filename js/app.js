@@ -6880,6 +6880,8 @@ function exportStockCount() {
           'Spec': (y.k && y.k.spec) || info.spec || '',
           'Lot': KD.mode === 'lot' ? y.lot : Object.keys((y.k || y.a).lots).join(', '),
           'Kingdee จำนวน': y.k ? y.k.q : '',
+          'ยอดนับล่าสุด': y.a && !y.a.noQty ? y.a.q : '',
+          'ผลต่าง (ล่าสุด − Kingdee)': y.k && y.a && !y.a.noQty && !y.unitBad ? y.a.q - y.k.q : '',
           'หน่วย': y.k ? y.k.unit : (y.a ? y.a.unit : '')
         };
         var pm = passMap[loc + '||' + y.key] || {};
@@ -6893,8 +6895,6 @@ function exportStockCount() {
           row['นับครั้งที่ ' + p + ' (วิธีคำนวณ)'] = pe ? passFormula(pe) : '';
           row['นับครั้งที่ ' + p + ' (คนนับ)'] = names.join(', ');
         }
-        row['ยอดนับล่าสุด'] = y.a && !y.a.noQty ? y.a.q : '';
-        row['ผลต่าง (ล่าสุด − Kingdee)'] = y.k && y.a && !y.a.noQty && !y.unitBad ? y.a.q - y.k.q : '';
         row['ผลสรุป'] = b.stage ? KD_STAGE[b.stage][1] : (b.st === 'diff' || b.st === 'missing' || b.st === 'extra') ? 'ยังไม่กดนับรอบแรก' : '';
         rows.push(row);
       });
@@ -6943,9 +6943,9 @@ function exportStockCount() {
       pubSheets.push([wj, 'Public ตามงาน']);
     }
     var ws1 = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Location': '(ไม่มีข้อมูล)' }]);
-    var cols1 = [12, 10, 16, 48, 20, 14, 28, 18, 14, 12, 8];
+    var cols1 = [12, 20, 30, 16, 48, 20, 14, 28, 18, 14, 12, 14, 16, 8];
     for (var p = 1; p <= maxPass; p++) { cols1.push(14, 12, 18, 18); }
-    cols1.push(14, 16, 16);
+    cols1.push(16);
     ws1['!cols'] = cols1.map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws1, 'ผลนับสต๊อก');
 
