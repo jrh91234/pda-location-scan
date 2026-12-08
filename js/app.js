@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-1149'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-1215'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5567,10 +5567,12 @@ function renderKdRound() {
     '<button class="btn small" id="kdRoundBtn">' + (r ? 'เริ่มรอบใหม่' : '▶ เริ่มรอบนับ') + '</button>' +
     '<button class="btn small" id="kdBaseBtn">⚖ เทียบกับ: <b>' + (kdBase() === 'first' ? 'รอบแรก' : 'Kingdee') + '</b></button>' +
     '<button class="btn small" id="kdRoundsHist">🗂 รอบที่ผ่านมา</button>' +
+    (S.view === 'stock' && r ? '<button class="btn small" id="kdXferAll">📥 โอนยอดเข้าผัง</button>' : '') +
     (S.view === 'stock' ? '<button class="btn small" id="kdStkReport">📊 รายงานการนับ</button><button class="btn small" id="kdTagBtn">🏷️ กอง / พาเลท</button><button class="btn small" id="kdTagPrint">🖨️ พิมพ์ป้ายกอง</button>' : '') +
     '<button class="btn small primary" id="kdExportStock">⬇ Excel นับสต๊อก</button>';
   $('kdRoundBtn').onclick = openKdRound;
   $('kdRoundsHist').onclick = openCountRounds;
+  if ($('kdXferAll')) $('kdXferAll').onclick = function () { kdTransferToMap(''); };
   if ($('kdStkReport')) $('kdStkReport').onclick = function () { openStkReport(); };
   if ($('kdTagPrint')) $('kdTagPrint').onclick = openTagPrint;
   if ($('kdTagBtn')) $('kdTagBtn').onclick = function () { // เปิดการ์ดกอง/พาเลท แล้วเลื่อนไปหา (อยู่ล่างแผงซ้าย)
@@ -6444,6 +6446,8 @@ document.addEventListener('click', function (e) {
   if (te) { e.preventDefault(); var ep = te.getAttribute('data-admedit').split('|'); kdAdminEdit(ep[0], Number(ep[1])); return; }
   var ta = e.target && e.target.closest && e.target.closest('[data-adopt]');
   if (ta) { e.preventDefault(); var ap = ta.getAttribute('data-adopt').split('|'); kdAdopt(ap[0], Number(ap[1])); }
+  var tx = e.target && e.target.closest && e.target.closest('[data-xfer]');
+  if (tx) { e.preventDefault(); kdTransferToMap(tx.getAttribute('data-xfer')); return; }
   var tm = e.target && e.target.closest && e.target.closest('[data-admmove]');
   if (tm) { e.preventDefault(); kdAdminMoveScans(tm.getAttribute('data-admmove')); return; }
   var tp = e.target && e.target.closest && e.target.closest('[data-cphotos]');
@@ -6754,8 +6758,46 @@ function kdPassHistHtml(loc) {
     }).join('') : '<tr><td colspan="' + (ps.length + 1) + '" class="muted small">ไม่มีรายการ (ปิดโดยไม่พบของ)</td></tr>') +
     '</tbody></table></div>' +
     '<div class="actions">' + (closers.length > 1 ? '<button type="button" class="btn small" data-reopen="' + esc(loc) + '">🔓 เปิดครั้งที่ ' + (closers.length - 1) + ' กลับ (ยกเลิกการปิด)</button>' : '') +
-      (order.length ? '<button type="button" class="btn small" data-admmove="' + esc(loc) + '">↪ ย้ายรายการไปช่องอื่น (แอดมิน)</button>' : '') + '</div>' +
+      (order.length ? '<button type="button" class="btn small" data-admmove="' + esc(loc) + '">↪ ย้ายรายการไปช่องอื่น (แอดมิน)</button>' : '') +
+      (/^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/.test(loc) ? '<button type="button" class="btn small" data-xfer="' + esc(loc) + '">📥 โอนยอดช่องนี้เข้าผัง (แอดมิน)</button>' : '') + '</div>' +
     '</div>';
+}
+// แอดมินโอนผลนับสต๊อกเข้าผัง (ชีต Scans) · loc ว่าง = ทุกช่องที่มีการนับในรอบนี้
+// แต่ละช่องใช้ครั้งที่แอดมินยึด ไม่งั้นครั้งล่าสุด → แทนที่ของเดิมในผังของช่องนั้น (ของเดิม = เอาออก ตรวจย้อนหลังได้) · ดูตัวอย่างก่อนยืนยัน
+function kdTransferToMap(loc) {
+  if (!S.user) { openUserModal(); return; }
+  if (S.countRecent.some(function (r) { return r.status === 'pending'; })) toast('⚠ มีรายการนับในเครื่องที่ยังไม่ได้ส่ง — ส่งก่อนโอนจะครบกว่า', 4000);
+  openModal('<h3>📥 โอนยอดนับเข้าผัง' + (loc ? ' · ' + esc(loc) : '') + '</h3>' +
+    '<p class="small">' + (loc ? 'ช่อง <b>' + esc(loc) + '</b>' : '<b>ทุกช่องที่มีการนับในรอบนี้</b>') + ' · ใช้ยอด<b>ครั้งที่แอดมินยึด</b> ถ้าไม่มีใช้<b>ครั้งล่าสุด</b><br>' +
+    'ของเดิมในผังของช่องนั้นจะถูก <b>เอาออก</b> (เหตุผล "ปรับยอดจากการนับสต๊อก" · ตรวจย้อนหลังได้) แล้วใส่กล่องจากผลนับแทน · กล่องเดียวกันที่ยังอยู่ช่องอื่นในผังจะถูกย้ายมา</p>' +
+    '<div id="xfPrev" class="small muted">กดดูตัวอย่างก่อน</div>' +
+    '<label>🔒 รหัสแอดมิน</label><input id="xfPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
+    '<div class="actions"><button class="btn primary" id="xfOk">ดูตัวอย่าง</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
+  $('mCancel').onclick = closeModal;
+  var stage = 0;
+  $('xfOk').onclick = function () {
+    var pin = $('xfPin').value.trim(); if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); $('xfPin').focus(); return; }
+    var b = this, apply = stage === 1; b.disabled = true; b.textContent = apply ? 'กำลังโอน…' : 'กำลังตรวจ…';
+    api('adminTransferCountToMap', { locs: loc ? [loc] : [], apply: apply }, S.user, pin).then(function (res) {
+      b.disabled = false;
+      var list = res.locs || [], ch = list.filter(function (x) { return x.remove || x.add; });
+      if (apply) {
+        closeModal(); try { loadMap(); } catch (e) { /* */ }
+        toast('โอนเข้าผังแล้ว ' + (res.changed || 0) + ' ช่อง · เอาออก ' + (res.removed || 0) + ' · ใส่ ' + (res.added || 0) + ' รายการ', 4500); return;
+      }
+      if (!list.length) { $('xfPrev').innerHTML = '⚠ ไม่มีช่องที่มีผลนับในรอบนี้'; b.textContent = 'ดูตัวอย่าง'; return; }
+      var f = function (n) { return kdFmt(kdNum(n)); };
+      $('xfPrev').innerHTML = '<b>' + list.length + ' ช่อง</b> · ต้องเปลี่ยน <b>' + ch.length + '</b> · ตรงกับผังอยู่แล้ว ' + (list.length - ch.length) +
+        (list.some(function (x) { return x.done; }) ? ' · ⚠ โอนไปแล้วบางช่อง (โอนซ้ำได้ ไม่ซ้ำซ้อน)' : '') +
+        '<div class="adm-del-list"><table class="kd-table"><thead><tr><th>ช่อง</th><th>ครั้ง</th><th class="num">ผังเดิม</th><th class="num">ผลนับ</th><th>เปลี่ยน</th></tr></thead><tbody>' +
+        list.slice(0, 300).map(function (x) {
+          return '<tr><td>' + esc(x.loc) + (x.done ? ' ✓' : '') + '</td><td>' + (x.adopted ? '📌' : '') + x.pass + '</td><td class="num">' + f(x.mapQty) + ' <span class="muted">(' + x.mapItems + ')</span></td><td class="num">' + f(x.cntQty) + ' <span class="muted">(' + x.cntItems + ')</span></td>' +
+            '<td>' + (x.remove || x.add ? '−' + x.remove + ' +' + x.add + (x.movedFrom ? ' · ย้ายมา ' + x.movedFrom : '') : '<span class="muted">ตรงแล้ว</span>') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' + (list.length > 300 ? '… อีก ' + (list.length - 300) + ' ช่อง' : '');
+      if (!ch.length) { b.textContent = 'ดูตัวอย่าง'; return; }
+      stage = 1; b.textContent = '✔ ยืนยันโอน ' + ch.length + ' ช่อง';
+    }, function (err) { b.disabled = false; b.textContent = stage ? '✔ ยืนยันโอน' : 'ดูตัวอย่าง'; beep(false); toast(err.message, 3500); $('xfPin').value = ''; });
+  };
 }
 // แอดมิน: เลือกรายการนับในช่องนี้ แล้วย้ายไปช่องอื่นในผัง (เลือกครั้งที่นับปลายทางได้)
 function kdAdminMoveScans(loc) {
