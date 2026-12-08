@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0419'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0421'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -401,7 +401,12 @@ function renderRecent() {
       extra = '<div class="dup">' + esc(r.error) + '</div>';
     }
     if (!stMode && r.pkgWarn && r.pkgWarn.length && r.status !== 'deleted') extra += '<div class="dup">⚠ Package เดียวกันมีอยู่แล้วที่ <b>' + esc(r.pkgWarn.join(', ')) + '</b> — ถ้าเป็นกล่องเดิม ให้ลบรายการใดรายการหนึ่ง</div>';
-    if (r.note) extra += '<div class="small muted">📝 ' + esc(r.note) + '</div>';
+    if (stMode) {   // การ์ดนับสต๊อก: แสดงหมายเหตุ (remark) เสมอ + ปุ่มแก้ไขเมื่อเป็นรายการของตัวเอง
+      var np = noteParts(r.note), mine = (r.status === 'pending' || r.status === 'saved') && S.user && String(r.scanned_by || '').trim().toLowerCase() === String(S.user).trim().toLowerCase();
+      extra += '<div class="rmk-line"><span class="small">📝 หมายเหตุ: ' + (np.remark ? '<b>' + esc(np.remark) + '</b>' : '<span class="muted">— ไม่มี —</span>') + '</span>' +
+        (mine ? ' <button type="button" class="btn small" data-rmk="' + esc(r.scan_id) + '">✏️ แก้</button>' : '') + '</div>' +
+        (np.rest ? '<div class="small muted">' + esc(np.rest) + '</div>' : '');
+    } else if (r.note) extra += '<div class="small muted">📝 ' + esc(r.note) + '</div>';
     var canDelete = r.status !== 'deleted';
     var delLabel = r.status === 'saved' ? 'ลบ' : 'ลบออก';
     return '<div class="row st-' + r.status + '">' +
@@ -409,7 +414,7 @@ function renderRecent() {
         '<div class="row-top">' + partLink(r, !stMode && r.status === 'saved') +
           (stMode ? '<span class="tag pass-tag">ครั้งที่ ' + (r.count_pass || 1) + '</span>' : '') +
           '<span class="tag ' + r.status + '">' + STATUS_TEXT[r.status] + '</span></div>' +
-        itemLines(r, qtyChip(r, r.status === 'pending' || r.status === 'saved', 'data-qty'), locChip(r, r.status === 'pending' || r.status === 'saved', 'data-loc-edit')) +
+        itemLines(stMode ? Object.assign({}, r, { note: '' }) : r, qtyChip(r, r.status === 'pending' || r.status === 'saved', 'data-qty'), locChip(r, r.status === 'pending' || r.status === 'saved', 'data-loc-edit')) +
         '<div class="row-sub muted small">' +
           '<span>🕘 ' + hhmm(r.scanned_at) + '</span>' +
           (stMode && r.scanned_by ? '<span>👤 ' + esc(r.scanned_by) + '</span>' : '') +
@@ -434,6 +439,9 @@ function renderRecent() {
   bindPhotoButtons(el, function () { return null; });
   Array.prototype.forEach.call(el.querySelectorAll('[data-qty]'), function (b) {
     b.onclick = function () { editRecentQty(b.getAttribute('data-qty')); };
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-rmk]'), function (b) {
+    b.onclick = function () { editRecentRemark(b.getAttribute('data-rmk')); };
   });
   bindTimelineLinks(el);
   Array.prototype.forEach.call(el.querySelectorAll('[data-loc-edit]'), function (b) {
@@ -1255,6 +1263,36 @@ function editRecentQty(id) {
       refreshScanParts();
     });
   } });
+}
+
+// ---------- หมายเหตุ (remark) ของรายการนับ: แยกส่วน remark ออกจากข้อความอื่นใน note (· คั่น) ----------
+function isRemarkPart(x) { x = String(x || '').trim(); return (COUNT_REMARKS.indexOf(x) >= 0 && x !== 'อื่นๆ') || x.indexOf('อื่นๆ:') === 0; }
+function noteParts(note) {
+  var parts = String(note || '').split(' · ').map(function (x) { return x.trim(); }).filter(String), rm = [], rest = [];
+  parts.forEach(function (x) { (isRemarkPart(x) ? rm : rest).push(x); });
+  return { remark: rm.join(' · '), rest: rest.join(' · ') };
+}
+function editRecentRemark(id) {
+  var r = findRecent(id); if (!r) return;
+  if (!S.user) { openUserModal(); return; }
+  if (String(r.scanned_by || '').trim().toLowerCase() !== String(S.user).trim().toLowerCase()) { toast('แก้ได้เฉพาะรายการที่ตัวเองนับ', 3000); return; }
+  var np = noteParts(r.note), cur = np.remark, sel = '', txt = '';
+  if (COUNT_REMARKS.indexOf(cur) >= 0 && cur !== 'อื่นๆ') sel = cur; else if (cur) { sel = 'อื่นๆ'; txt = cur.replace(/^อื่นๆ:\s*/, ''); }
+  openModal('<h3>📝 แก้หมายเหตุ</h3><div class="muted small">' + esc(r.part_code || '') + ' @ ' + esc(r.location || '') + '</div>' +
+    '<select id="rmSel" class="field"><option value="">— ไม่มี —</option>' + COUNT_REMARKS.map(function (x) { return '<option value="' + esc(x) + '"' + (x === sel ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select>' +
+    '<input id="rmTxt" class="field' + (sel === 'อื่นๆ' ? '' : ' hidden') + '" maxlength="150" autocomplete="off" placeholder="พิมพ์หมายเหตุ" value="' + esc(txt) + '">' +
+    '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="mOk">บันทึก</button></div>');
+  $('rmSel').onchange = function () { $('rmTxt').classList.toggle('hidden', $('rmSel').value !== 'อื่นๆ'); if ($('rmSel').value === 'อื่นๆ') $('rmTxt').focus(); };
+  $('mCancel').onclick = closeModal;
+  $('mOk').onclick = function () {
+    var v = $('rmSel').value, t = $('rmTxt').value.trim(), rm = v === 'อื่นๆ' ? (t ? 'อื่นๆ: ' + t : null) : v;
+    if (rm === null) { beep(false); toast('เลือก "อื่นๆ" แล้ว กรุณาพิมพ์หมายเหตุ', 3000); $('rmTxt').focus(); return; }
+    var note = [rm, noteParts(r.note).rest].filter(function (x) { return x && String(x).trim(); }).join(' · ');
+    function done() { r.note = note; saveActiveRecent(); kdCompute.key = null; closeModal(); toast('แก้หมายเหตุแล้ว', 1800); refreshScanParts(); try { loadCountScans(true); } catch (e) { /* ไม่ใช่หน้านับ */ } }
+    if (r.status === 'pending') { done(); return; }   // ยังไม่ส่ง → แก้ในเครื่อง ส่งพร้อมรายการ
+    $('mOk').disabled = true;
+    api('updateCountNote', r.scan_id, note, S.user).then(done, function (err) { $('mOk').disabled = false; beep(false); toast(err.message, 4000); });
+  };
 }
 
 function editHistoryQty(row) {

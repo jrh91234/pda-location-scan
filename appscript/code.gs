@@ -22,7 +22,7 @@ const MAX_BATCH = 50;
 const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
   getCountState: getCountState, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, activateTag: activateTag, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
-  saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountLocation: updateCountLocation,
+  saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
   scrapCreate: scrapCreate, scrapList: scrapList, scrapGet: scrapGet, scrapUpdate: scrapUpdate, scrapSetStatus: scrapSetStatus,
@@ -1557,6 +1557,27 @@ function updateCountQty(scanId, newQty, by, note) {
     sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('edited_at') + 1).setValue(now);
     sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('edit_note') + 1).setValue(clean_(note, 200));
     hit.qty = q; hit.edited_by = clean_(by, 60); hit.edited_at = now; hit.edit_note = clean_(note, 200);
+    return toCountClient_(hit);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** แก้หมายเหตุของรายการนับ — เฉพาะเจ้าของรายการ (คนที่นับ) เท่านั้น */
+function updateCountNote(scanId, note, by) {
+  by = clean_(by, 60);
+  if (!by) throw new Error('กรุณาระบุชื่อผู้แก้ไข');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = countScansSheet_();
+    const hit = readCountScans_(sh).find(function (r) { return String(r.scan_id) === String(scanId); });
+    if (!hit) throw new Error('ไม่พบรายการนับนี้');
+    if (String(hit.status) === 'deleted') throw new Error('รายการนี้ถูกลบแล้ว');
+    if (String(hit.scanned_by || '').trim().toLowerCase() !== by.toLowerCase()) throw new Error('แก้ได้เฉพาะรายการที่ตัวเองนับ (' + String(hit.scanned_by || '-') + ')');
+    note = clean_(note, 300);
+    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('note') + 1).setValue(note);
+    hit.note = note;
     return toCountClient_(hit);
   } finally {
     lock.releaseLock();
