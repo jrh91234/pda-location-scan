@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0816'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0821'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4666,7 +4666,7 @@ function stockAllRawItems() {
     if (r.status === 'saved' && !KD.countItemsLoadedAt) return;
     all.push({ loc: r.location, part: part, lot: lot, at: at, qty: r.qty, unit: r.unit, by: String(r.scanned_by || ''), qr: String(r.qr_raw || ''), pending: r.status === 'pending', pass: p, id: String(r.scan_id || ''), nph: (r.photos || []).length, f: kdNoteFormula(r.note), nt: String(r.note || '').replace(/นับ\s*[0-9.]+(?:\s*[×x*+]\s*[0-9.]+)+/g, '').split('·').map(function (x) { return x.trim(); }).filter(String).join(' · ') });
   });
-  return all;
+  return all.filter(function (it) { return !locLocked(it.loc); }); // ช่องที่ล็อก (ไม่มีจริงแล้ว) → ซ่อนยอดเดิมที่ค้างอยู่ (ไม่ลบข้อมูลบนเซิร์ฟเวอร์)
 }
 function stockAllItems() {
   var all = stockAllRawItems(), maxPass = {};
