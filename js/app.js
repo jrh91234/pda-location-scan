@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0811'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0816'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5730,7 +5730,7 @@ function kdMoveRows() {
     '<p class="small">ย้ายรายการนับ <b>รอบปัจจุบัน</b> จากแถวเดิมไปแถวใหม่ <b>เลขช่องเดิม</b> (เช่น CH-01-02A → CH-02-02A) · ช่องปลายทางที่มีการนับอยู่แล้วจะ<b>ข้าม</b> ไม่ผสมยอดให้</p>' +
     '<div class="grid2"><div><label>จากแถว</label><input id="mvFrom" class="field" value="CH-01-" autocapitalize="characters" autocomplete="off"></div>' +
     '<div><label>ไปแถว</label><input id="mvTo" class="field" value="CH-02-" autocapitalize="characters" autocomplete="off"></div></div>' +
-    '<label class="radio"><input type="checkbox" id="mvMerge" checked> รวมช่องที่ชนกันด้วย (ข้อมูลซ้ำเก็บตัวเดียว: ครั้งที่/พาร์ท/Lot/จำนวน/Package ตรงกัน)</label>' +
+    '<label class="radio"><input type="checkbox" id="mvMerge" checked> รวมช่องที่ชนกันด้วย (พาร์ทเดียวกันที่มีอยู่แล้วที่ปลายทาง → แปลงเป็นนับครั้งถัดไป: นับ 2, 3, …)</label>' +
     '<div id="mvPrev" class="small muted"></div>' +
     '<label>🔒 รหัสแอดมิน</label><input id="mvPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
     '<div class="actions"><button class="btn primary" id="mvOk">ดูตัวอย่าง</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
@@ -5750,7 +5750,7 @@ function kdMoveRows() {
       }
       if (!mv.length && !col.length && !mg.length) { $('mvPrev').innerHTML = '⚠ ไม่พบรายการนับในแถว ' + esc(res.from) + ' ของรอบนี้'; return; }
       $('mvPrev').innerHTML = '<b>จะย้าย ' + mv.length + ' ช่อง</b>:<br>' + mv.slice(0, 30).map(function (x) { return esc(x.from) + ' → ' + esc(x.to) + ' (' + x.n + ' รายการ)'; }).join('<br>') + (mv.length > 30 ? '<br>… อีก ' + (mv.length - 30) + ' ช่อง' : '') +
-        (mg.length ? '<br><b>รวม ' + mg.length + ' ช่องที่ชน</b> (ซ้ำเก็บตัวเดียว):<br>' + mg.map(function (x) { return esc(x.from) + ' → ' + esc(x.to) + ' · ย้ายเพิ่ม ' + x.moved + ' · ซ้ำ ' + x.dup + ' (ลบตัวซ้ำ)'; }).join('<br>') : '') +
+        (mg.length ? '<br><b>รวม ' + mg.length + ' ช่องที่ชน</b>:<br>' + mg.map(function (x) { return esc(x.from) + ' → ' + esc(x.to) + ' · ย้ายรวม ' + x.moved + (x.renum ? ' · แปลงเป็นนับครั้งถัดไป ' + x.renum + ' (' + (x.parts || []).slice(0, 4).map(function (q) { return esc(q.part) + ' ครั้งที่ ' + q.from + '→' + q.to; }).join(', ') + ((x.parts || []).length > 4 ? ' …' : '') + ')' : ''); }).join('<br>') : '') +
         (col.length ? '<br><b style="color:#c62f2f">ข้าม ' + col.length + ' ช่อง (ปลายทางมีข้อมูลแล้ว):</b><br>' + col.map(function (x) { return esc(x.from) + ' → ' + esc(x.to) + ' (' + x.n + ' รายการ)'; }).join('<br>') : '');
       var tot = mv.length + mg.length;
       if (tot) { stage = 1; b.textContent = '✔ ยืนยันย้าย/รวม ' + tot + ' ช่อง'; }
