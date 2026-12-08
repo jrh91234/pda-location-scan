@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0224'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0249'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2616,6 +2616,12 @@ function suggestParts(q, max) {
 
 function markQ(text, q) {
   var t = String(text || ''), i = t.toUpperCase().indexOf(String(q).trim().toUpperCase());
+  if (q && i < 0) { // ไม่เจอตรงตัว → ลองแบบไม่สนขีด/ช่องว่าง (เช่น พิมพ์ R9XPH115S เจอ R9XPH115-S)
+    var re = /[\s\-\u2010-\u2015\u2212\uFF0D_.\/]/, qn = String(q).toUpperCase().replace(new RegExp(re.source, 'g'), ''), idx = [], tn = '';
+    for (var k = 0; k < t.length; k++) if (!re.test(t.charAt(k))) { idx.push(k); tn += t.charAt(k).toUpperCase(); }
+    var j = qn ? tn.indexOf(qn) : -1;
+    if (j >= 0) { var a = idx[j], z = idx[j + qn.length - 1] + 1; return esc(t.slice(0, a)) + '<mark>' + esc(t.slice(a, z)) + '</mark>' + esc(t.slice(z)); }
+  }
   if (!q || i < 0) return esc(t);
   return esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + q.trim().length)) + '</mark>' + esc(t.slice(i + q.trim().length));
 }
@@ -6727,17 +6733,28 @@ function kdTrailActions() {
 // hits: { ช่อง: 'lot' (รหัส+Lot ตรง → กระพริบแดง) | 'part' (รหัสตรงแต่คนละ Lot → กรอบส้ม) }
 var KDF = { q: '', part: '', lot: '', parts: null, hits: null, list: [], appLocs: [], all: false, pkg: '', qty: '', unit: '', qr: '', pkgRec: null, pkgRecs: [], pkgState: '' };
 // รหัสใน Kingdee ที่ รหัส / ชื่อ / Spec มีทุกคำที่พิมพ์ → [{ part, name, spec, bins, score }]
+// ค้นหาพาร์ทจาก รหัส / ชื่อ / Spec (บรรทัดล่าง) · ไม่สนขีด ช่องว่าง จุด (R9XPH115-S = r9xph115s = R9XPH115–S)
+function kdNorm(s) { return String(s || '').toUpperCase().replace(/[\s\-\u2010-\u2015\u2212\uFF0D_.\/]/g, ''); }
 function kdPartSearch(q, max) {
   var words = String(q || '').trim().toUpperCase().split(/\s+/).filter(String); if (!words.length) return [];
   var by = {};
   KD.rows.forEach(function (r) {
-    var e = by[r[1]] || (by[r[1]] = { part: r[1], name: r[5], spec: r[6], bins: {} }); e.bins[r[0]] = 1;
+    var e = by[r[1]] || (by[r[1]] = { part: r[1], name: r[5], spec: r[6], specs: {}, bins: {} }); e.bins[r[0]] = 1;
+    if (r[6]) e.specs[String(r[6])] = 1;
+    if (!e.spec && r[6]) e.spec = r[6];
   });
-  var out = [];
+  var out = [], w0 = kdNorm(words[0]);
   Object.keys(by).forEach(function (k) {
-    var e = by[k], code = k.toUpperCase(), hay = code + ' ' + String(e.name).toUpperCase() + ' ' + String(e.spec).toUpperCase();
-    if (!words.every(function (w) { return hay.indexOf(w) >= 0; })) return;
-    e.score = code.indexOf(words[0]) === 0 ? 0 : code.indexOf(words[0]) > 0 ? 1 : String(e.name).toUpperCase().indexOf(words[0]) === 0 ? 2 : 3;
+    var e = by[k], code = k.toUpperCase(), name = String(e.name || '').toUpperCase(), specs = Object.keys(e.specs).join(' ').toUpperCase();
+    var hay = code + ' ' + name + ' ' + specs, hayN = kdNorm(code) + ' ' + kdNorm(name) + ' ' + Object.keys(e.specs).map(kdNorm).join(' ');
+    if (!words.every(function (w) { var n = kdNorm(w); return hay.indexOf(w) >= 0 || (n && hayN.indexOf(n) >= 0); })) return;
+    var specN = Object.keys(e.specs).map(kdNorm);
+    e.score = code.indexOf(words[0]) === 0 ? 0 : code.indexOf(words[0]) > 0 ? 1
+      : specN.some(function (x) { return w0 && x.indexOf(w0) === 0; }) ? 2
+      : name.indexOf(words[0]) === 0 ? 3 : 4;
+    // แสดง Spec ที่ตรงกับคำค้น (ถ้าพาร์ทนี้มีหลาย Spec)
+    var hit = Object.keys(e.specs).filter(function (x) { return w0 && kdNorm(x).indexOf(w0) >= 0; })[0];
+    if (hit) e.spec = hit;
     e.n = Object.keys(e.bins).length; out.push(e);
   });
   out.sort(function (a, b) { return a.score - b.score || b.n - a.n || (a.part < b.part ? -1 : 1); });
