@@ -38,29 +38,40 @@ function api(action) {
   var args = Array.prototype.slice.call(arguments, 1);
   var url = apiUrl();
   if (!url) return Promise.reject(new Error('ยังไม่ได้ตั้งค่า API URL (กด ⚙)'));
-  var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  var timer = ctrl && setTimeout(function () { ctrl.abort(); }, 30000);
-  return fetch(withNonce(url), {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: action, args: args }),
-    redirect: 'follow',
-    cache: 'no-store',
-    signal: ctrl ? ctrl.signal : undefined
-  }).then(function (res) {
-    return res.text().then(function (text) {
-      try { return JSON.parse(text); } catch (e) { throw new Error('เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ (HTTP ' + res.status + ')'); }
+  // action ที่แค่อ่านข้อมูล (get*/list*) ลองใหม่อัตโนมัติ 1 ครั้งเมื่อเน็ตหลุด/ช้า — มือถือสลับ 5G/Wi-Fi มักหลุดชั่วคราว
+  var retryable = /^(get|list|load|check|ping)/i.test(action);
+  function once() {
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timedOut = false;
+    var timer = ctrl && setTimeout(function () { timedOut = true; ctrl.abort(); }, 45000);
+    return fetch(withNonce(url), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: action, args: args }),
+      redirect: 'follow',
+      cache: 'no-store',
+      signal: ctrl ? ctrl.signal : undefined
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        try { return JSON.parse(text); } catch (e) { throw new Error('เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ (HTTP ' + res.status + ')'); }
+      });
+    }, function () {
+      var err = new Error(timedOut ? 'เซิร์ฟเวอร์ตอบช้าเกินไป ลองใหม่อีกครั้ง' : 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ตรวจสอบอินเทอร์เน็ต');
+      err.network = true;
+      throw err;
+    }).then(function (res) {
+      if (timer) clearTimeout(timer);
+      return res;
+    }, function (err) {
+      if (timer) clearTimeout(timer);
+      throw err;
     });
-  }, function () {
-    var err = new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ตรวจสอบอินเทอร์เน็ต');
-    err.network = true;
-    throw err;
+  }
+  return once().then(null, function (err) {
+    if (!(err && err.network && retryable)) throw err;
+    return new Promise(function (r) { setTimeout(r, 1500); }).then(once);
   }).then(function (res) {
-    if (timer) clearTimeout(timer);
     if (!res.ok) throw new Error(friendlyError(res.error || 'เกิดข้อผิดพลาด'));
     return res.data;
-  }, function (err) {
-    if (timer) clearTimeout(timer);
-    throw err;
   });
 }
