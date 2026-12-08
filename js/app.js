@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0352'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0408'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -48,7 +48,11 @@ function shiftOf(at) { // 'yyyy-MM-dd HH:mm:ss' → { date, shift }
   return { date: workDay(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), h)), shift: h >= WD_DAY_START && h < WD_NIGHT_START ? 'day' : 'night' };
 }
 // ---------- BOM: รหัสสินค้า → ชื่อ / Specification (js/bom.js) ----------
-function bomInfo(code) { var b = window.BOM && code ? window.BOM[String(code).trim()] : null; return b ? { name: b[0], spec: b[1], org: (window.BOM_ORG || [])[b[2]] || '', wh: (window.BOM_WH || [])[b[3]] || '' } : null; }
+function bomInfo(code) {
+  var c = code ? String(code).trim() : '', b = window.BOM && c ? window.BOM[c] : null, p = (c && typeof PLN !== 'undefined' && PLN && PLN.m && PLN.m[c]) || null;   // p = ชื่อ/spec จาก Material Planner (สำรองเมื่อ BOM ไม่มี/ว่าง)
+  if (!b && !p) return null;
+  return { name: (b && b[0]) || (p && p[0]) || '', spec: (b && b[1]) || (p && p[1]) || '', org: b ? ((window.BOM_ORG || [])[b[2]] || '') : '', wh: b ? ((window.BOM_WH || [])[b[3]] || '') : '' };
+}
 function bomLine(code) {
   var b = bomInfo(code); if (!b || !(b.name || b.spec)) return '';
   return '<div class="bom-line">' + (b.name ? '<span class="bom-name">' + esc(b.name) + '</span>' : '') + (b.spec ? '<span class="bom-spec">' + esc(b.spec) + '</span>' : '') + '</div>';
@@ -2647,8 +2651,28 @@ function kdPartIndex() {
 }
 // [ชื่อ, Spec] — BOM ก่อน ช่องไหนว่างใช้ของ Kingdee
 function partNameSpec(code) {
-  var b = (window.BOM && window.BOM[code]) || ['', ''], k = kdPartIndex()[code];
-  return [b[0] || (k ? k.name : ''), b[1] || (k && k.specs[0]) || ''];
+  var b = (window.BOM && window.BOM[code]) || ['', ''], k = kdPartIndex()[code], p = (PLN && PLN.m && PLN.m[code]) || ['', ''];
+  return [b[0] || (k ? k.name : '') || p[0] || '', b[1] || (k && k.specs[0]) || p[1] || ''];
+}
+// ===== ชื่อ / Spec จาก Material Planner (repo OnHand-Inventory-Planner — snapshot On-Hand ที่ซิงก์จาก Kingdee ทุก 10 นาที) =====
+var PLN_URL = 'https://raw.githubusercontent.com/somrudeebanthao09/OnHand-Inventory-Planner/main/OnHandSeed.js';
+var PLN = storeJson('pda_pln');   // { at, snap, m: { รหัส: [ชื่อ, spec] } } — เก็บเฉพาะชื่อ/spec (เล็ก) ไม่เก็บทั้งไฟล์
+var plnLoading = null;
+function loadPlanner(force) {
+  if (plnLoading) return plnLoading;
+  if (!force && PLN && Date.now() - (PLN.at || 0) < 6 * 3600 * 1000) return Promise.resolve(PLN);   // ไฟล์ ~5MB → ดึงไม่เกิน 6 ชม./ครั้ง
+  plnLoading = fetch(PLN_URL).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(function (t) {
+    var i = t.indexOf('{'), j = t.lastIndexOf('}'), d = JSON.parse(t.slice(i, j + 1)), m = {};
+    (d.inventory || []).forEach(function (r) {
+      var c = String(r.partCode || r.materialCode || '').trim(); if (!c) return;
+      var n = String(r.partName || r.materialName || '').trim(), sp = String(r.specification || '').trim();
+      if (!m[c]) m[c] = [n, sp]; else { if (!m[c][0] && n) m[c][0] = n; if (!m[c][1] && sp) m[c][1] = sp; }
+    });
+    PLN = { at: Date.now(), snap: d.snapshotAt || '', m: m }; storeJson('pda_pln', PLN);
+    try { renderRecent(); } catch (e) { /* ยังไม่อยู่หน้านี้ */ }
+    return PLN;
+  }).catch(function () { if (PLN) { PLN.at = Date.now() - 5 * 3600 * 1000; } return PLN; }).then(function (x) { plnLoading = null; return x; });   // พลาด → ลองใหม่อีกใน ~1 ชม.
+  return plnLoading;
 }
 // ===== รูป Part จาก WHSYS (ใช้ Apps Script ตัวเดียวกับที่แอป H9 ดึง) — เทียบด้วย Spec ก่อน แล้วค่อยรหัส =====
 var WH_API = 'https://script.google.com/macros/s/AKfycby923XbLtP0TxMmKNG1JyhmtZeMNNALNCCJLXWr1GI70NYH0h7AI27c7yP2-L3h9Ne_zQ/exec';
@@ -7558,7 +7582,7 @@ window.addEventListener('resize', function () { if (S.view === 'count' && CNT.sr
 
 (function init() {
   render();
-  loadWhImg(); loadPartKw();
+  loadWhImg(); loadPartKw(); loadPlanner();
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { loadWhImg(); loadPartKw(); } });
   if (!S.user) openUserModal();
 
