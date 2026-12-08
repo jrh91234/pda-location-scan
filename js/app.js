@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-1215'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-1424'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5567,11 +5567,12 @@ function renderKdRound() {
     '<button class="btn small" id="kdRoundBtn">' + (r ? 'เริ่มรอบใหม่' : '▶ เริ่มรอบนับ') + '</button>' +
     '<button class="btn small" id="kdBaseBtn">⚖ เทียบกับ: <b>' + (kdBase() === 'first' ? 'รอบแรก' : 'Kingdee') + '</b></button>' +
     '<button class="btn small" id="kdRoundsHist">🗂 รอบที่ผ่านมา</button>' +
-    (S.view === 'stock' && r ? '<button class="btn small" id="kdXferAll">📥 โอนยอดเข้าผัง</button>' : '') +
+    (S.view === 'stock' && r ? '<button class="btn small" id="kdAdjust">📑 ใบปรับยอด</button><button class="btn small" id="kdXferAll">📥 โอนยอดเข้าผัง</button>' : '') +
     (S.view === 'stock' ? '<button class="btn small" id="kdStkReport">📊 รายงานการนับ</button><button class="btn small" id="kdTagBtn">🏷️ กอง / พาเลท</button><button class="btn small" id="kdTagPrint">🖨️ พิมพ์ป้ายกอง</button>' : '') +
     '<button class="btn small primary" id="kdExportStock">⬇ Excel นับสต๊อก</button>';
   $('kdRoundBtn').onclick = openKdRound;
   $('kdRoundsHist').onclick = openCountRounds;
+  if ($('kdAdjust')) $('kdAdjust').onclick = openStockAdjust;
   if ($('kdXferAll')) $('kdXferAll').onclick = function () { kdTransferToMap(''); };
   if ($('kdStkReport')) $('kdStkReport').onclick = function () { openStkReport(); };
   if ($('kdTagPrint')) $('kdTagPrint').onclick = openTagPrint;
@@ -7064,6 +7065,137 @@ function exportKdDiff() {
 }
 
 // Excel นับสต๊อกเต็มรูปแบบ: รวมทุกรายการ + ยอดนับและชื่อคนนับแยกตามครั้งที่ 1, 2, 3...
+// ======================= 📑 ใบปรับยอดสต๊อก (หลังนับ) =======================
+// เทียบผลนับ (ครั้งที่ยึด/ครั้งล่าสุดของแต่ละช่อง) กับยอด Kingdee ราย รหัส + Lot + ช่อง · เฉพาะช่องที่นับแล้วในรอบนี้
+// หักกลบก่อน: รหัส+Lot เดียวกัน ช่องหนึ่งขาด อีกช่องเกิน = วางผิดที่ → ใบโอนย้าย (调拨) ไม่ใช่ของได้/เสีย
+// ที่เหลือ: เกิน = 盘盈 (รับเข้าอื่นๆ) · ขาด = 盘亏 (จ่ายออกอื่นๆ) · Export Excel แยกชีตพร้อมคีย์/นำเข้า Kingdee
+var ADJ_REASONS = ['', 'ผิดที่', 'นับผิด/ยอดเดิมผิด', 'เบิกไม่บันทึก', 'รับไม่บันทึก', 'ของเสีย/ชำรุด', 'สูญหาย', 'Lot ผิด', 'อื่นๆ'];
+function stkAdjCompute() {
+  var x = kdCompute();
+  var counted = {}, nTodo = 0;
+  Object.keys(x.bins).forEach(function (loc) { var b = x.bins[loc]; if (b.st !== 'todo') counted[loc] = 1; else if (b.sc) nTodo++; });
+  var K = {}, A = {}, info = {}, whOfLoc = {}, whOfZone = {};
+  function key(loc, part, lot) { return loc + '\u0001' + part + '\u0001' + lot; }
+  KD.rows.forEach(function (r) {
+    if (!counted[r[0]]) return;
+    var k = key(r[0], r[1], r[2]);
+    K[k] = (K[k] || 0) + (Number(r[3]) || 0);
+    if (!info[r[1]]) info[r[1]] = { name: r[5] || '', spec: r[6] || '', unit: r[4] || '' };
+    if (r[7]) { whOfLoc[r[0]] = r[7]; whOfZone[r[0].slice(0, 2)] = whOfZone[r[0].slice(0, 2)] || r[7]; }
+  });
+  KD.rows.forEach(function (r) { if (r[7] && LOCATION_SET[r[0]]) { whOfLoc[r[0]] = whOfLoc[r[0]] || r[7]; whOfZone[r[0].slice(0, 2)] = whOfZone[r[0].slice(0, 2)] || r[7]; } });
+  var units = {}, noQty = {}, pending = 0;
+  stockAllItems().forEach(function (it) {
+    if (isTestUser(it.by) || isVirtLoc(it.loc) || !counted[it.loc]) return;
+    var k = key(it.loc, it.part, it.lot), q = kdNum(it.qty);
+    if (q == null) noQty[k] = 1; else A[k] = (A[k] || 0) + q;
+    if (!(k in A)) A[k] = A[k] || 0;
+    if (it.unit) units[k] = it.unit;
+    if (it.pending) pending++;
+  });
+  var lines = [], seenK = {};
+  Object.keys(K).concat(Object.keys(A)).forEach(function (k) {
+    if (seenK[k]) return; seenK[k] = 1;
+    var p = k.split('\u0001'), kq = K[k] || 0, aq = A[k] || 0, inf = info[p[1]] || bomInfo(p[1]) || {};
+    var unitK = (info[p[1]] || {}).unit || '', unitA = units[k] || '';
+    var unitBad = !!(unitK && unitA && unitK.toUpperCase() !== unitA.toUpperCase());
+    var d = Math.round((aq - kq) * 1000) / 1000;
+    var eq = !noQty[k] && !unitBad && (kdQtyEq(kq, aq) || (kq === 0 && aq === 0));
+    lines.push({ loc: p[0], part: p[1], lot: p[2], wh: whOfLoc[p[0]] || whOfZone[p[0].slice(0, 2)] || '', name: inf.name || '', spec: inf.spec || '',
+      unit: unitK || unitA, k: kq, a: aq, d: eq ? 0 : d, eq: eq, unitBad: unitBad, noQty: !!noQty[k], left: eq ? 0 : d });
+  });
+  lines.sort(function (a, b) { return a.part < b.part ? -1 : a.part > b.part ? 1 : a.lot < b.lot ? -1 : a.lot > b.lot ? 1 : a.loc < b.loc ? -1 : 1; });
+  // หักกลบ: ภายใน รหัส+Lot+คลัง เดียวกัน จับคู่ช่องที่ขาดกับช่องที่เกิน (ยอดมากก่อน) → โอนย้าย
+  var groups = {};
+  lines.forEach(function (l) { if (!l.eq && !l.unitBad && !l.noQty) (groups[l.part + '|' + l.lot + '|' + l.wh] = groups[l.part + '|' + l.lot + '|' + l.wh] || []).push(l); });
+  var moves = [];
+  Object.keys(groups).forEach(function (g) {
+    var short = groups[g].filter(function (l) { return l.left < 0; }).sort(function (a, b) { return a.left - b.left; });
+    var over = groups[g].filter(function (l) { return l.left > 0; }).sort(function (a, b) { return b.left - a.left; });
+    short.forEach(function (s) {
+      over.forEach(function (o) {
+        if (s.left >= 0 || o.left <= 0) return;
+        var q = Math.round(Math.min(-s.left, o.left) * 1000) / 1000;
+        moves.push({ part: s.part, lot: s.lot, name: s.name, spec: s.spec, unit: s.unit, wh: s.wh, from: s.loc, to: o.loc, q: q });
+        s.left = Math.round((s.left + q) * 1000) / 1000; o.left = Math.round((o.left - q) * 1000) / 1000;
+        s.mv = (s.mv || 0) - q; o.mv = (o.mv || 0) + q;
+      });
+    });
+  });
+  var gain = [], loss = [], check = [];
+  lines.forEach(function (l) {
+    if (l.unitBad || l.noQty) { check.push(l); return; }
+    if (l.left > 0) gain.push(l); else if (l.left < 0) loss.push(l);
+  });
+  var tot = function (arr, f) { return Math.round(arr.reduce(function (s, v) { return s + f(v); }, 0) * 1000) / 1000; };
+  return { lines: lines, moves: moves, gain: gain, loss: loss, check: check, nTodo: nTodo, nBins: Object.keys(counted).length, pending: pending,
+    nEq: lines.filter(function (l) { return l.eq; }).length,
+    gainQ: tot(gain, function (l) { return l.left; }), lossQ: tot(loss, function (l) { return -l.left; }), moveQ: tot(moves, function (m) { return m.q; }) };
+}
+function openStockAdjust() {
+  if (!KD.rows.length) { toast('ยังไม่มียอด Kingdee — โหลดยอด Kingdee ก่อน', 3500); return; }
+  var r = stkAdjCompute(), f = kdFmt;
+  var ira = r.lines.length ? Math.round(r.nEq / r.lines.length * 1000) / 10 : 0;
+  function lineRow(l, q) { return '<tr><td>' + esc(l.loc) + '</td><td><b>' + esc(l.part) + '</b>' + (l.lot ? '<br><span class="muted">' + esc(l.lot) + '</span>' : '') + '</td><td class="num">' + f(l.k) + '</td><td class="num">' + f(l.a) + '</td><td class="num"><b>' + (q > 0 ? '+' : '') + f(q) + '</b> ' + esc(l.unit) + '</td></tr>'; }
+  function tbl(head, rows, more) { return rows ? '<div class="adm-del-list"><table class="kd-table"><thead><tr>' + head + '</tr></thead><tbody>' + rows + '</tbody></table></div>' + (more || '') : '<div class="small muted">— ไม่มี —</div>'; }
+  var lh = '<th>ช่อง</th><th>รหัส · Lot</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">ปรับ</th>';
+  var cut = function (arr) { return arr.length > 150 ? '<div class="small muted">… อีก ' + (arr.length - 150) + ' รายการ (ดูทั้งหมดใน Excel)</div>' : ''; };
+  openModal('<h3>📑 ใบปรับยอดสต๊อก</h3>' +
+    '<p class="small muted">เทียบผลนับ (ครั้งที่ยึด/ครั้งล่าสุด) กับยอด Kingdee' + (KD.snapshotAt ? ' ณ ' + esc(fmtWhen(KD.snapshotAt)) : '') + ' ราย รหัส + Lot + ช่อง · เฉพาะ <b>' + r.nBins + '</b> ช่องที่นับแล้ว' +
+      (r.nTodo ? ' · <span class="err-text">ยังไม่นับ ' + r.nTodo + ' ช่อง (ไม่รวม)</span>' : '') + ' · ไม่รวมกอง/พาเลท และงาน Public</p>' +
+    (r.pending ? '<div class="msg warn small">⚠ มีรายการนับในเครื่องที่ยังไม่ได้ส่ง ' + r.pending + ' รายการ</div>' : '') +
+    '<div class="adj-tiles"><div><b>' + ira + '%</b><span>ตรง (' + r.nEq + '/' + r.lines.length + ')</span></div>' +
+      '<div><b>' + r.moves.length + '</b><span>↔️ โอนย้าย (ผิดที่)</span></div>' +
+      '<div class="g"><b>' + r.gain.length + '</b><span>🔺 盘盈 เกิน +' + f(r.gainQ) + '</span></div>' +
+      '<div class="l"><b>' + r.loss.length + '</b><span>🔻 盘亏 ขาด −' + f(r.lossQ) + '</span></div>' +
+      (r.check.length ? '<div class="w"><b>' + r.check.length + '</b><span>⚠ ต้องตรวจ (หน่วย/ไม่มียอด)</span></div>' : '') + '</div>' +
+    '<p class="small">ขั้นตอน: ① ตรวจรายการ ② ใส่เหตุผลใน Excel ③ หัวหน้าอนุมัติ ④ ทำ <b>调拨单</b> ก่อน แล้วค่อย <b>其他入库 (盘盈)</b> / <b>其他出库 (盘亏)</b> ใน Kingdee</p>' +
+    '<h4>↔️ โอนย้าย (หักกลบช่องที่ขาดกับช่องที่เกิน รหัส+Lot เดียวกัน)</h4>' +
+    tbl('<th>รหัส · Lot</th><th>จากช่อง</th><th>ไปช่อง</th><th class="num">จำนวน</th>', r.moves.slice(0, 150).map(function (m) {
+      return '<tr><td><b>' + esc(m.part) + '</b>' + (m.lot ? '<br><span class="muted">' + esc(m.lot) + '</span>' : '') + '</td><td>' + esc(m.from) + '</td><td>' + esc(m.to) + '</td><td class="num"><b>' + f(m.q) + '</b> ' + esc(m.unit) + '</td></tr>';
+    }).join(''), cut(r.moves)) +
+    '<h4>🔺 盘盈 ของเกิน → รับเข้าอื่นๆ</h4>' + tbl(lh, r.gain.slice(0, 150).map(function (l) { return lineRow(l, l.left); }).join(''), cut(r.gain)) +
+    '<h4>🔻 盘亏 ของขาด → จ่ายออกอื่นๆ</h4>' + tbl(lh, r.loss.slice(0, 150).map(function (l) { return lineRow(l, l.left); }).join(''), cut(r.loss)) +
+    (r.check.length ? '<h4>⚠ ต้องตรวจก่อนปรับ</h4>' + tbl(lh, r.check.slice(0, 150).map(function (l) { return lineRow(l, l.d).replace('</td></tr>', (l.unitBad ? ' <span class="err-text">หน่วยไม่ตรง</span>' : ' <span class="err-text">ไม่มียอด</span>') + '</td></tr>'); }).join(''), cut(r.check)) : '') +
+    '<div class="actions"><button class="btn primary" id="adjXls">⬇ Excel ใบปรับยอด</button><button class="btn" id="mCancel">ปิด</button></div>');
+  $('mCancel').onclick = closeModal;
+  $('adjXls').onclick = function () { exportStockAdjust(r); };
+}
+function exportStockAdjust(r) {
+  loadScriptOnce(XLSX_URL).then(function () {
+    var round = (KD.count && KD.count.round) || {}, wb = XLSX.utils.book_new(), now = new Date().toLocaleString('th-TH');
+    var rk = String(round.start || '').replace(/[^0-9]/g, '').slice(0, 12);
+    var reasonHint = 'เหตุผล (' + ADJ_REASONS.filter(String).join(' / ') + ')';
+    function sheet(name, rows, widths) { var ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = widths.map(function (w) { return { wch: w }; }); XLSX.utils.book_append_sheet(wb, ws, name); }
+    var ira = r.lines.length ? Math.round(r.nEq / r.lines.length * 1000) / 10 : 0;
+    sheet('สรุป', [
+      ['ใบปรับยอดสต๊อก'], ['รอบนับ', round.name || '', round.start || ''], ['ยอด Kingdee ณ', KD.snapshotAt || ''], ['ส่งออกโดย', S.user || '', now], [],
+      ['ช่องที่นับแล้ว (รวมในใบนี้)', r.nBins], ['ช่องที่ยังไม่นับ (ไม่รวม)', r.nTodo], ['รายการทั้งหมด (รหัส+Lot+ช่อง)', r.lines.length],
+      ['ตรง', r.nEq, 'ความแม่นยำ (IRA) %', ira], ['โอนย้าย (ผิดที่) รายการ', r.moves.length, 'จำนวนรวม', r.moveQ],
+      ['盘盈 ของเกิน รายการ', r.gain.length, 'จำนวนรวม', r.gainQ], ['盘亏 ของขาด รายการ', r.loss.length, 'จำนวนรวม', r.lossQ], ['ต้องตรวจก่อนปรับ', r.check.length], [],
+      ['ขั้นตอน'], ['1. ตรวจรายการในชีต "ทั้งหมด" ใส่เหตุผลทุกบรรทัดที่ต้องปรับ'], ['2. หัวหน้าตรวจ/อนุมัติ (ลงชื่อด้านล่าง)'],
+      ['3. คีย์/นำเข้า Kingdee: 调拨单 (โอนย้าย) ก่อน → 其他入库单 (盘盈) → 其他出库单 (盘亏)'], ['4. หลังปรับ ดึงยอด Kingdee ใหม่ในแอป แล้วเปิดใบปรับยอดอีกครั้ง — ควรเหลือ 0 รายการ'], [],
+      ['ผู้จัดทำ', '', 'วันที่', ''], ['ผู้ตรวจสอบ', '', 'วันที่', ''], ['ผู้อนุมัติ', '', 'วันที่', '']
+    ], [34, 22, 20, 14]);
+    var hd = ['物料编码 รหัส', '物料名称 ชื่อ', '规格型号 Spec', '批号 Lot', '单位 หน่วย'];
+    sheet('ทั้งหมด', [hd.concat(['仓库 คลัง', '仓位 ช่อง', 'ยอด Kingdee', 'นับได้', 'ต่าง', 'โอนย้าย', 'ปรับได้/เสีย', 'สถานะ', reasonHint, 'หมายเหตุ'])].concat(r.lines.map(function (l) {
+      var st = l.eq ? 'ตรง' : l.unitBad ? 'หน่วยไม่ตรง' : l.noQty ? 'ไม่มียอด' : l.left > 0 ? '盘盈 เกิน' : l.left < 0 ? '盘亏 ขาด' : 'ผิดที่ (โอนย้าย)';
+      return [l.part, l.name, l.spec, l.lot, l.unit, l.wh, l.loc, l.k, l.a, l.d, l.mv || '', l.left || '', st, l.mv && !l.left ? 'ผิดที่' : '', ''];
+    })), [16, 28, 18, 14, 8, 16, 12, 11, 11, 10, 10, 11, 14, 22, 20]);
+    sheet('调拨单 โอนย้าย', [hd.concat(['调出仓库 คลังต้นทาง', '调出仓位 ช่องต้นทาง', '调入仓库 คลังปลายทาง', '调入仓位 ช่องปลายทาง', '调拨数量 จำนวน', '备注 หมายเหตุ'])].concat(r.moves.map(function (m) {
+      return [m.part, m.name, m.spec, m.lot, m.unit, m.wh, m.from, m.wh, m.to, m.q, 'ปรับจากการนับสต๊อก ' + rk + ' (ผิดที่)'];
+    })), [16, 28, 18, 14, 8, 16, 12, 16, 12, 12, 30]);
+    var adjRow = function (l, q) { return [l.part, l.name, l.spec, l.lot, l.unit, l.wh, l.loc, q, '', 'ปรับจากการนับสต๊อก ' + rk + ' · Kingdee ' + l.k + ' นับได้ ' + l.a]; };
+    var ah = hd.concat(['仓库 คลัง', '仓位 ช่อง', '数量 จำนวน', reasonHint, '备注 หมายเหตุ']);
+    sheet('盘盈 其他入库', [ah].concat(r.gain.map(function (l) { return adjRow(l, l.left); })), [16, 28, 18, 14, 8, 16, 12, 11, 22, 36]);
+    sheet('盘亏 其他出库', [ah].concat(r.loss.map(function (l) { return adjRow(l, -l.left); })), [16, 28, 18, 14, 8, 16, 12, 11, 22, 36]);
+    if (r.check.length) sheet('ต้องตรวจ', [hd.concat(['仓位 ช่อง', 'ยอด Kingdee', 'นับได้', 'ปัญหา'])].concat(r.check.map(function (l) {
+      return [l.part, l.name, l.spec, l.lot, l.unit, l.loc, l.k, l.a, l.unitBad ? 'หน่วยไม่ตรงกับ Kingdee' : 'มีรายการที่ไม่ได้ใส่ยอด'];
+    })), [16, 28, 18, 14, 8, 12, 11, 11, 24]);
+    XLSX.writeFile(wb, 'ใบปรับยอดสต๊อก_' + (rk || 'รอบ') + '.xlsx');
+    toast('ดาวน์โหลดใบปรับยอดแล้ว');
+  }, function () { toast('โหลดตัวสร้าง Excel ไม่ได้ ตรวจอินเทอร์เน็ต', 3500); });
+}
 function exportStockCount() {
   var x = kdCompute();
   var raw = stockAllRawItems().filter(function (it) { return !isTestUser(it.by); });

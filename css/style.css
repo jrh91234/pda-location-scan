@@ -977,3 +977,9 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .pkw-chip { background: #fef3c7; border: 1px solid #fcd34d; border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 13px; }
 .pkw-x { border: 0; background: transparent; color: #b91c1c; font-size: 13px; padding: 0 6px; cursor: pointer; }
 .rmk-line { margin-top: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* ใบปรับยอดสต๊อก */
+.adj-tiles { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.adj-tiles > div { flex: 1 1 30%; min-width: 96px; border: 1px solid var(--line, #e5e7eb); border-radius: 10px; padding: 6px 8px; background: #f8fafc; }
+.adj-tiles b { display: block; font-size: 20px; }
+.adj-tiles span { font-size: 12px; color: #475569; }
+.adj-tiles .g { background: #ecfdf5; } .adj-tiles .l { background: #fef2f2; } .adj-tiles .w { background: #fffbeb; }
