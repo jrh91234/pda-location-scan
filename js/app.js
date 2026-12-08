@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261208-0421'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261208-0456'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2715,6 +2715,7 @@ function partNameSpec(code) {
   return [b[0] || (k ? k.name : '') || p[0] || '', b[1] || (k && k.specs[0]) || p[1] || ''];
 }
 // ===== ชื่อ / Spec จาก Material Planner (repo OnHand-Inventory-Planner — snapshot On-Hand ที่ซิงก์จาก Kingdee ทุก 10 นาที) =====
+var kdActLoading = false;
 var PLN_URL = 'https://raw.githubusercontent.com/somrudeebanthao09/OnHand-Inventory-Planner/main/OnHandSeed.js';
 var PLN = storeJson('pda_pln');   // { at, snap, m: { รหัส: [ชื่อ, spec] } } — เก็บเฉพาะชื่อ/spec (เล็ก) ไม่เก็บทั้งไฟล์
 var plnLoading = null;
@@ -6629,7 +6630,12 @@ function renderKdLoc0() {
   var actB = $('kdActBtn'), tl = S.location, trk = tagRoundKey();
   var isAct = isTagLoc(tl) && trk && KD.tagActive && KD.tagActive.rk === trk && KD.tagActive.map && KD.tagActive.map[tl];
   var hasAny = isTagLoc(tl) && stockAllRawItems().some(function (it) { return it.loc === tl && !isTestUser(it.by); });
-  if (S.backTo === 'stock' && isTagLoc(tl) && trk && !hasAny) {
+  if (isTagLoc(tl) && trk && !(KD.tagActive && KD.tagActive.rk === trk) && !kdActLoading) {   // เปิดหน้านับตรง ๆ (รีเฟรชแอป) → โหลดทะเบียน Active แล้ววาดใหม่
+    kdActLoading = true;
+    api('getTagActive', trk).then(function (d) { KD.tagActive = { rk: trk, map: (d && d.active) || {} }; }, function () { KD.tagActive = { rk: trk, map: {} }; /* เซิร์ฟเวอร์รุ่นเก่า/ออฟไลน์ → ไม่วนโหลดซ้ำ */ }).then(function () { kdActLoading = false; if (S.location === tl) renderKdLoc(); });
+  }
+  var actHasPhoto = !!(isAct && isAct[2]);   // นับแล้วก็ยังต้องดูรูปตำแหน่งป้ายได้
+  if (S.backTo === 'stock' && isTagLoc(tl) && trk && (!hasAny || actHasPhoto)) {
     if (!actB) {
       actB = document.createElement('button'); actB.className = 'btn back-stock'; actB.id = 'kdActBtn'; actB.type = 'button';
       el.parentNode.insertBefore(actB, el);
@@ -6639,7 +6645,7 @@ function renderKdLoc0() {
         tagActivateFlow(l, function () { render(); });
       };
     }
-    actB.textContent = isAct ? '🏷 ป้ายนี้ Active แล้ว ✔ — ดูรูปตำแหน่ง' : '🏷 Active ป้ายนี้ (ถ่ายรูปตำแหน่งที่แปะ)';
+    actB.textContent = isAct ? (hasAny ? '📍 ดูรูปตำแหน่งป้าย (Active โดย ' + (isAct[1] || '-') + ')' : '🏷 ป้ายนี้ Active แล้ว ✔ — ดูรูปตำแหน่ง') : '🏷 Active ป้ายนี้ (ถ่ายรูปตำแหน่งที่แปะ)';
     actB.style.display = ''; actB.classList.toggle('done', !!isAct);
   } else if (actB) actB.style.display = 'none';
   // มีคนสแกนครั้งนี้ไว้แล้วแต่ยังไม่กด "นับช่องนี้เสร็จ" → บอกชัดๆ ว่าครั้งนี้ยังไม่ปิด (ไม่ใช่รอบ 2) เพื่อไม่ให้ปนกัน
