@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
@@ -1948,6 +1948,16 @@ function xferDone_(rs) {   // { loc: [at, by] } ที่โอนแล้ว�
   });
   return out;
 }
+// เวลาที่นับช่องนั้นเสร็จ (ครั้งที่ pass): เวลากด "นับเสร็จ" ของครั้งนั้น ถ้าไม่มีใช้เวลาสแกนล่าสุดของครั้งนั้น
+// ของที่สแกนเข้าช่องหลังเวลานี้ (เช่น รับเข้าหลังนับ) = ไม่ได้อยู่ในผลนับ → ห้ามเอาออกตอนโอน
+function xferCountTime_(st, items, loc, pass) {
+  let t = '';
+  if (pass === 1 && st.marks && st.marks[loc]) t = String(st.marks[loc][0] || '');
+  else if (pass > 1 && st.marks2 && st.marks2[loc] && st.marks2[loc][pass - 2]) t = String(st.marks2[loc][pass - 2][0] || '');
+  if (!t) (items || []).forEach(function (c) { const a = fmt_(c.scanned_at); if (a > t) t = a; });
+  return t;
+}
+function xferLate_(r, cut) { return !!cut && String(r.device || '') !== 'นับสต๊อก' && fmt_(r.scanned_at) > cut; }
 /** opts = { locs: [..] (ว่าง = ทุกช่องที่มีการนับในรอบนี้), apply: false = ดูตัวอย่าง } */
 function adminTransferCountToMap(opts, by, pin) {
   if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
@@ -1999,8 +2009,13 @@ function adminTransferCountToMap(opts, by, pin) {
       const o = byLoc[loc], ad = (st.adopt || {})[loc];
       const pass = ad && ad[0] ? Number(ad[0]) : o.maxP;
       if (!pass) return;
-      const want = o.items[pass] || [];
-      const have = activeByLoc[loc] || [];
+      const cut = xferCountTime_(st, o.items[pass], loc, pass);
+      // ของที่สแกนเข้าหลังนับเสร็จ (รับเข้า/ย้ายเข้าทีหลัง) → คงไว้ ไม่เอาออก และไม่ใส่กล่อง QR เดียวกันจากผลนับซ้ำ
+      const late = (activeByLoc[loc] || []).filter(function (r) { return xferLate_(r, cut); });
+      const lateQr = {};
+      rows.forEach(function (r) { if (!gone_(r.status) && xferLate_(r, cut) && r.qr_raw) lateQr[String(r.qr_raw)] = 1; });
+      const want = (o.items[pass] || []).filter(function (c) { const q = String(c.qr_raw || ''); return allowDup || !q || !lateQr[q]; });
+      const have = (activeByLoc[loc] || []).filter(function (r) { return !xferLate_(r, cut); });
       // รายการที่โอนไว้แล้วและยอด/ช่องยังตรง → คงไว้
       const keepIds = {}, wantIds = {};
       want.forEach(function (c) { wantIds['CX' + String(c.scan_id)] = c; });
@@ -2014,10 +2029,11 @@ function adminTransferCountToMap(opts, by, pin) {
       added.forEach(function (c) {
         const qr = String(c.qr_raw || c.part_code || '');
         if (allowDup || !qr) return;
-        (activeByQr[qr] || []).forEach(function (r) { if (String(r.location) !== loc && !outSet[r.scan_id]) movedFrom++; });
+        (activeByQr[qr] || []).forEach(function (r) { if (String(r.location) !== loc && !outSet[r.scan_id] && !xferLate_(r, cut)) movedFrom++; });
       });
       report.push({ loc: loc, pass: pass, adopted: !!(ad && ad[0]), mapItems: have.length, mapQty: sum(have), cntItems: want.length, cntQty: sum(want),
-                    remove: removed.length, add: added.length, keep: Object.keys(keepIds).length, movedFrom: movedFrom, done: done[loc] || null });
+                    remove: removed.length, add: added.length, keep: Object.keys(keepIds).length, movedFrom: movedFrom, done: done[loc] || null,
+                    late: late.length, cut: cut });
       if (!apply || (!removed.length && !added.length)) return;
       removed.forEach(function (r) {
         outSet[r.scan_id] = { r: r, note: reason };
@@ -2026,7 +2042,7 @@ function adminTransferCountToMap(opts, by, pin) {
       added.forEach(function (c, i) {
         const qr = String(c.qr_raw || c.part_code || '');
         if (!allowDup && qr) (activeByQr[qr] || []).forEach(function (r) {
-          if (String(r.location) === loc || outSet[r.scan_id]) return;
+          if (String(r.location) === loc || outSet[r.scan_id] || xferLate_(r, cut)) return;
           const n2 = 'พบอยู่ที่ ' + loc + ' จากการนับสต๊อก (' + rs.slice(0, 16) + ')';
           outSet[r.scan_id] = { r: r, note: n2 };
           events.push({ scan_id: r.scan_id, event: 'out', part_code: r.part_code, qr_raw: r.qr_raw, location_from: r.location, qty_from: r.qty, qty_to: 0, unit: r.unit, by: who, at: now, note: n2 });
@@ -2066,6 +2082,96 @@ function adminTransferCountToMap(opts, by, pin) {
       logEvents_(events);
     }
     return { applied: apply, round: rs, locs: report, changed: xrows.length, removed: Object.keys(outSet).length, added: toAppend.length };
+  } finally { lock.releaseLock(); }
+}
+
+/** กู้คืนรายการในผังที่ถูก "เอาออก" ตอนโอนยอดนับสต๊อก (รอบปัจจุบัน)
+ *  opts = { apply: false = ดูรายการ, ids: [scan_id ที่จะกู้] }
+ *  late = สแกนเข้าหลังเวลาที่ช่องนั้นนับเสร็จ (เช่น รับเข้าหลังนับ) → ไม่ได้อยู่ในผลนับ ควรกู้คืน
+ *  ถ้าเป็นกล่องที่ "พบอยู่ที่ช่องที่นับ" แล้วกู้คืน → เอากล่องจากผลนับ (CX…) QR เดียวกันในช่องที่นับออก กันกล่องซ้ำ */
+function adminRestoreXferRemoved(opts, by, pin) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  opts = opts || {};
+  const who = clean_(by, 60);
+  if (!who) throw new Error('กรุณาระบุชื่อ');
+  const pick = {};
+  (Array.isArray(opts.ids) ? opts.ids : []).slice(0, 5000).forEach(function (x) { pick[clean_(x, 64)] = 1; });
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const st = getCountState(), round = st.round || {}, rs = String(round.start || '');
+    if (!rs) throw new Error('ยังไม่มีรอบนับ');
+    const tag = '(' + rs.slice(0, 16) + ')';
+    const cnt = readCountScans_(countScansSheet_()).filter(function (r) {
+      return String(r.status || '') !== 'deleted' && String(r.round_start || '') === rs && XFER_BIN_RE.test(String(r.location || ''));
+    });
+    const byLoc = {};
+    cnt.forEach(function (r) {
+      const l = String(r.location), p = Math.max(1, Number(r.count_pass) || 1);
+      const o = byLoc[l] || (byLoc[l] = { maxP: 0, items: {} });
+      if (p > o.maxP) o.maxP = p;
+      (o.items[p] = o.items[p] || []).push(r);
+    });
+    Object.keys(st.marks || {}).forEach(function (l) {
+      const cp = 1 + ((st.marks2 || {})[l] || []).length, o = byLoc[l] || (byLoc[l] = { maxP: 0, items: {} });
+      if (cp > o.maxP) o.maxP = cp;
+    });
+    const cutOf = {};
+    function cutFor(loc) {
+      if (loc in cutOf) return cutOf[loc];
+      const o = byLoc[loc], ad = (st.adopt || {})[loc], pass = o ? (ad && ad[0] ? Number(ad[0]) : o.maxP) : 0;
+      return (cutOf[loc] = pass ? xferCountTime_(st, o.items[pass], loc, pass) : '');
+    }
+    const sh = sheet_(), rows = readAll_(sh), list = [];
+    const cxAt = {};   // กล่องจากผลนับที่อยู่ในผังตอนนี้: loc|qr → true
+    rows.forEach(function (c) { if (!gone_(c.status) && String(c.scan_id).indexOf('CX') === 0 && c.qr_raw) cxAt[String(c.location) + '|' + String(c.qr_raw)] = 1; });
+    rows.forEach(function (r) {
+      if (String(r.status) !== 'out') return;
+      const why = String(r.out_reason || '');
+      if (why.indexOf(tag) < 0) return;
+      let kind = '', cloc = '';
+      if (why.indexOf('ปรับยอดจากการนับสต๊อก') === 0) { kind = 'replace'; cloc = String(r.location || ''); }
+      else { const m = why.match(/^พบอยู่ที่ (\S+) จากการนับสต๊อก/); if (!m) return; kind = 'found'; cloc = m[1]; }
+      const cut = cutFor(cloc), at = fmt_(r.scanned_at);
+      list.push({ r: r, kind: kind, cloc: cloc, cut: cut, late: !!cut && at > cut,
+        view: { id: String(r.scan_id), loc: String(r.location || ''), countLoc: cloc, kind: kind, part: String(r.part_code || ''), lot: String(r.lot_no || ''),
+                qty: r.qty === '' || r.qty == null ? '' : Number(r.qty), unit: String(r.unit || ''), at: at, by: String(r.scanned_by || ''), device: String(r.device || ''),
+                note: String(r.note || '').slice(0, 80), outAt: fmt_(r.out_at), outBy: String(r.out_by || ''), cut: cut, late: !!cut && at > cut,
+                inCount: !!(r.qr_raw && cxAt[cloc + '|' + String(r.qr_raw)]) } });
+    });
+    list.sort(function (a, b) { return a.view.loc < b.view.loc ? -1 : a.view.loc > b.view.loc ? 1 : a.view.at < b.view.at ? -1 : 1; });
+    if (!opts.apply) return { applied: false, round: rs, items: list.map(function (x) { return x.view; }) };
+    const now = new Date(), events = [], sets = [];   // [row, { col: val }]
+    const active = rows.filter(function (r) { return !gone_(r.status); });
+    let restored = 0, cxOut = 0;
+    list.forEach(function (x) {
+      if (!pick[x.view.id]) return;
+      const r = x.r;
+      sets.push([r._row, { status: 'active', out_by: '', out_at: '', out_reason: '', out_qty: '', out_job: '' }]);
+      events.push({ scan_id: r.scan_id, event: 'out_undo', part_code: r.part_code, qr_raw: r.qr_raw, location_to: r.location, qty_to: r.qty, unit: r.unit, by: who, at: now,
+                    note: 'กู้คืนรายการที่ถูกเอาออกตอนโอนยอดนับสต๊อก ' + tag + (x.late ? ' · สแกนเข้าหลังนับเสร็จ (' + x.view.at + ' > ' + x.cut + ')' : '') + ' · เดิม: ' + String(r.out_reason || '') });
+      restored++;
+      if (r.qr_raw) active.forEach(function (c) {
+        if (String(c.location) !== x.cloc || String(c.qr_raw) !== String(r.qr_raw) || String(c.scan_id).indexOf('CX') !== 0 || c._gone) return;
+        c._gone = 1; cxOut++;
+        const n2 = 'กู้คืนกล่องเดิมที่ ' + r.location + ' (กันกล่องซ้ำ) ' + tag;
+        sets.push([c._row, { status: 'out', out_by: who, out_at: now, out_reason: n2, out_qty: c.qty === '' || c.qty == null ? '' : Number(c.qty) }]);
+        events.push({ scan_id: c.scan_id, event: 'out', part_code: c.part_code, qr_raw: c.qr_raw, location_from: c.location, qty_from: c.qty, qty_to: 0, unit: c.unit, by: who, at: now, note: n2 });
+      });
+    });
+    if (sets.length) {
+      const n = sh.getLastRow() - 1, cS = HEADERS.indexOf('status') + 1, cO = HEADERS.indexOf('out_by') + 1;
+      const sv = sh.getRange(2, cS, n, 1).getValues(), ov = sh.getRange(2, cO, n, 5).getValues();
+      sets.forEach(function (x) {
+        const i = x[0] - 2, v = x[1];
+        sv[i][0] = v.status;
+        ov[i] = [v.out_by, v.out_at, v.out_reason, v.out_qty, v.out_job === undefined ? ov[i][4] : v.out_job];
+      });
+      sh.getRange(2, cS, n, 1).setValues(sv);
+      sh.getRange(2, cO, n, 5).setValues(ov);
+      logEvents_(events);
+    }
+    return { applied: true, round: rs, restored: restored, cxOut: cxOut };
   } finally { lock.releaseLock(); }
 }
 
