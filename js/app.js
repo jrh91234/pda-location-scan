@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261209-0919'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261209-0953'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3271,6 +3271,19 @@ function mapFindGroup(hits) {
   list.forEach(function (c) { var z = c.loc.split('-')[0]; zones[z] = (zones[z] || 0) + c.n; });
   return { cells: cells, list: list, total: hits.length, zones: zones };
 }
+// รวมยอดตามหน่วย เช่น "1,250 EA" หรือ "1,250 EA + 3.5 kg" · กล่องที่ไม่มีจำนวน = นับแยก
+function findQtyText(items) {
+  var by = {}, order = [], noQ = 0;
+  items.forEach(function (x) {
+    var q = x.qty === '' || x.qty == null ? NaN : Number(x.qty);
+    if (isNaN(q)) { noQ++; return; }
+    var u = String(x.unit || '').trim().toUpperCase() || '';
+    if (!(u in by)) { by[u] = 0; order.push(u); }
+    by[u] += q;
+  });
+  var t = order.map(function (u) { return fmtQty(Math.round(by[u] * 1000) / 1000, u); }).join(' + ');
+  return t + (noQ ? (t ? ' ' : '') + '(ไม่ระบุจำนวน ' + noQ + ' กล่อง)' : '');
+}
 function renderMapFind(find) {
   var el = $('mapFind'); if (!el) return;
   var top = document.querySelector('.map-top'); if (top) top.classList.toggle('tall', !!find);
@@ -3286,6 +3299,7 @@ function renderMapFind(find) {
   var zs = Object.keys(find.zones).sort();
   var shownCells = MAP.findAll ? find.list : find.list.slice(0, 8);
   el._html = null; el.innerHTML = '<div class="find-box">' +
+    (find.locMode ? '' : '<div class="find-total">รวม <b>' + esc(findQtyText(find.list.reduce(function (a, c) { return a.concat(c.items); }, []))) + '</b></div>') +
     '<div class="find-sum">พบ <b>' + find.total + '</b> กล่อง ใน <b>' + find.list.length + '</b> ช่อง' +
       (zs.length > 1 || !mapZoneShown(zs[0]) ? ' · ' + zs.map(function (z) {
         return '<button type="button" class="find-zone' + (mapZoneShown(z) ? ' on' : '') + '" data-fz="' + z + '">' + esc(z) + ' ' + find.zones[z] + '</button>';
@@ -3297,7 +3311,7 @@ function renderMapFind(find) {
       var lotList = Object.keys(lots);
       return '<button type="button" class="find-item" data-fc="' + esc(c.loc) + '">' +
         (find.locMode ? '' : '<i class="fifo-badge' + (c.rank === 1 ? ' first' : '') + ' inline">' + c.rank + '</i>') +
-        '<span class="find-main"><span class="find-top"><span class="loc-pill">' + esc(c.loc) + '</span> <b>' + c.n + '</b> กล่อง' +
+        '<span class="find-main"><span class="find-top"><span class="loc-pill">' + esc(c.loc) + '</span> ' + (find.locMode ? '' : '<b class="find-qty">' + esc(findQtyText(c.items)) + '</b> · ') + '<b>' + c.n + '</b> กล่อง' +
           (c.items.some(function (x) { return x.pending; }) ? ' <span class="tag pending">รอส่ง</span>' : '') + '</span>' +
         '<span class="find-sub">' + markQ(it.part, q) + (b.name ? ' · ' + markQ(b.name, q) : '') +
           (lotList.length ? ' · Lot ' + lotList.slice(0, 2).map(function (l) { return markQ(l, q); }).join(', ') + (lotList.length > 2 ? ' +' + (lotList.length - 2) : '') : '') + '</span>' +
