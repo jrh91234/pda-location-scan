@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261209-0622'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261209-0859'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3595,11 +3595,21 @@ function openRackZoom(rackEl, focusCode) {
   $('rzClose').onclick = closeRackZoom;
   rz.onclick = function (e) { if (e.target === rz) closeRackZoom(); };
   bindRackZoomCells(rz);
+  // วางกล่องขยายให้อยู่ตรงตำแหน่งแถวที่แตะ (ไม่ใช่บนสุดของจอ) · กล่องสูงพอดีเนื้อหา
+  var card = rz.firstChild, rr = rackEl.getBoundingClientRect(), ch = card.offsetHeight, vh = window.innerHeight;
+  var top = Math.max(8, Math.min(rr.top + rr.height / 2 - ch / 2, vh - ch - 8));
+  card.style.marginTop = Math.max(0, top - 8) + 'px';
   if (focusCode) {
     var fc = rz.querySelector('[data-cell="' + focusCode + '"]');
     if (fc) {
       fc.classList.add('rz-focus');
-      setTimeout(function () { fc.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'center' }); }, 40);
+      // เลื่อนเฉพาะแนวนอนในแถว (scrollIntoView บน iPhone พาทั้งหน้าเลื่อนไปด้วย)
+      var sc = fc.closest('.rack-scroll');
+      if (sc) setTimeout(function () {
+        var a = fc.getBoundingClientRect(), b = sc.getBoundingClientRect();
+        var left = sc.scrollLeft + (a.left + a.width / 2) - (b.left + b.width / 2);
+        if (sc.scrollTo) sc.scrollTo({ left: left, behavior: 'smooth' }); else sc.scrollLeft = left;
+      }, 40);
     }
   }
 }
