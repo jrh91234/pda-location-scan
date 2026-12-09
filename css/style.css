@@ -983,3 +983,7 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .adj-tiles b { display: block; font-size: 20px; }
 .adj-tiles span { font-size: 12px; color: #475569; }
 .adj-tiles .g { background: #ecfdf5; } .adj-tiles .l { background: #fef2f2; } .adj-tiles .w { background: #fffbeb; }
+
+.find-total { font-size: 18px; margin-bottom: 4px; }
+.find-total b { color: var(--blue); }
+.find-qty { color: var(--blue); }
