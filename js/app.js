@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261209-0859'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261209-0911'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5577,13 +5577,14 @@ function renderKdRound() {
     '<button class="btn small" id="kdRoundBtn">' + (r ? 'เริ่มรอบใหม่' : '▶ เริ่มรอบนับ') + '</button>' +
     '<button class="btn small" id="kdBaseBtn">⚖ เทียบกับ: <b>' + (kdBase() === 'first' ? 'รอบแรก' : 'Kingdee') + '</b></button>' +
     '<button class="btn small" id="kdRoundsHist">🗂 รอบที่ผ่านมา</button>' +
-    (S.view === 'stock' && r ? '<button class="btn small" id="kdAdjust">📑 ใบปรับยอด</button><button class="btn small" id="kdXferAll">📥 โอนยอดเข้าผัง</button>' : '') +
+    (S.view === 'stock' && r ? '<button class="btn small" id="kdAdjust">📑 ใบปรับยอด</button><button class="btn small" id="kdXferAll">📥 โอนยอดเข้าผัง</button><button class="btn small" id="kdXferUndo">↩ กู้คืนที่ถูกเอาออก</button>' : '') +
     (S.view === 'stock' ? '<button class="btn small" id="kdStkReport">📊 รายงานการนับ</button><button class="btn small" id="kdTagBtn">🏷️ กอง / พาเลท</button><button class="btn small" id="kdTagPrint">🖨️ พิมพ์ป้ายกอง</button>' : '') +
     '<button class="btn small primary" id="kdExportStock">⬇ Excel นับสต๊อก</button>';
   $('kdRoundBtn').onclick = openKdRound;
   $('kdRoundsHist').onclick = openCountRounds;
   if ($('kdAdjust')) $('kdAdjust').onclick = openStockAdjust;
   if ($('kdXferAll')) $('kdXferAll').onclick = function () { kdTransferToMap(''); };
+  if ($('kdXferUndo')) $('kdXferUndo').onclick = kdXferRestore;
   if ($('kdStkReport')) $('kdStkReport').onclick = function () { openStkReport(); };
   if ($('kdTagPrint')) $('kdTagPrint').onclick = openTagPrint;
   if ($('kdTagBtn')) $('kdTagBtn').onclick = function () { // เปิดการ์ดกอง/พาเลท แล้วเลื่อนไปหา (อยู่ล่างแผงซ้าย)
@@ -6803,11 +6804,54 @@ function kdTransferToMap(loc) {
         '<div class="adm-del-list"><table class="kd-table"><thead><tr><th>ช่อง</th><th>ครั้ง</th><th class="num">ผังเดิม</th><th class="num">ผลนับ</th><th>เปลี่ยน</th></tr></thead><tbody>' +
         list.slice(0, 300).map(function (x) {
           return '<tr><td>' + esc(x.loc) + (x.done ? ' ✓' : '') + '</td><td>' + (x.adopted ? '📌' : '') + x.pass + '</td><td class="num">' + f(x.mapQty) + ' <span class="muted">(' + x.mapItems + ')</span></td><td class="num">' + f(x.cntQty) + ' <span class="muted">(' + x.cntItems + ')</span></td>' +
-            '<td>' + (x.remove || x.add ? '−' + x.remove + ' +' + x.add + (x.movedFrom ? ' · ย้ายมา ' + x.movedFrom : '') : '<span class="muted">ตรงแล้ว</span>') + '</td></tr>';
+            '<td>' + (x.remove || x.add ? '−' + x.remove + ' +' + x.add + (x.movedFrom ? ' · ย้ายมา ' + x.movedFrom : '') : '<span class="muted">ตรงแล้ว</span>') +
+            (x.late ? '<br><span class="small">🛡 คงไว้ ' + x.late + ' (สแกนเข้าหลังนับเสร็จ)</span>' : '') + '</td></tr>';
         }).join('') + '</tbody></table></div>' + (list.length > 300 ? '… อีก ' + (list.length - 300) + ' ช่อง' : '');
       if (!ch.length) { b.textContent = 'ดูตัวอย่าง'; return; }
       stage = 1; b.textContent = '✔ ยืนยันโอน ' + ch.length + ' ช่อง';
     }, function (err) { b.disabled = false; b.textContent = stage ? '✔ ยืนยันโอน' : 'ดูตัวอย่าง'; beep(false); toast(err.message, 3500); $('xfPin').value = ''; });
+  };
+}
+// แอดมิน: ดู/กู้คืนรายการในผังที่ถูกเอาออกตอนโอนยอดนับ (รอบปัจจุบัน)
+// ติ๊กไว้ให้ก่อน = สแกนเข้าหลังช่องนั้นนับเสร็จ (เช่น รับเข้าหลังนับ) และกล่องนั้นไม่ได้กลับเข้าผังจากผลนับ
+function kdXferRestore() {
+  if (!S.user) { openUserModal(); return; }
+  openModal('<h3>↩ กู้คืนรายการที่ถูกเอาออกตอนโอนยอดนับ</h3>' +
+    '<p class="small">แสดงรายการในผังที่ถูกเอาออกตอนกด "โอนยอดเข้าผัง" ของรอบนับนี้ · <b>🆕 หลังนับ</b> = สแกนเข้าช่องหลังเวลาที่ช่องนั้นนับเสร็จ (ไม่ได้อยู่ในผลนับ) ติ๊กไว้ให้แล้ว · ' +
+    '<b>✅ อยู่ในผลนับ</b> = กล่องเดียวกันถูกใส่กลับจากผลนับแล้ว ไม่ต้องกู้</p>' +
+    '<div id="xrList" class="small muted">ใส่รหัสแอดมินแล้วกดดูรายการ</div>' +
+    '<label>🔒 รหัสแอดมิน</label><input id="xrPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
+    '<div class="actions"><button class="btn primary" id="xrOk">ดูรายการ</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
+  $('mCancel').onclick = closeModal;
+  var items = null;
+  $('xrOk').onclick = function () {
+    var pin = $('xrPin').value.trim(); if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); $('xrPin').focus(); return; }
+    var b = this;
+    if (items) {
+      var ids = Array.prototype.filter.call($('modal').querySelectorAll('[data-xri]'), function (c) { return c.checked; }).map(function (c) { return items[Number(c.getAttribute('data-xri'))].id; });
+      if (!ids.length) { toast('ยังไม่ได้เลือกรายการ', 2500); return; }
+      b.disabled = true; b.textContent = 'กำลังกู้คืน…';
+      api('adminRestoreXferRemoved', { apply: true, ids: ids }, S.user, pin).then(function (r) {
+        closeModal(); try { loadMap(); } catch (e) { /* */ }
+        toast('กู้คืนแล้ว ' + r.restored + ' รายการ' + (r.cxOut ? ' · เอากล่องจากผลนับที่ซ้ำออก ' + r.cxOut : ''), 4500);
+      }, function (err) { b.disabled = false; b.textContent = '✔ กู้คืนที่เลือก'; beep(false); toast(err.message, 3500); });
+      return;
+    }
+    b.disabled = true; b.textContent = 'กำลังโหลด…';
+    api('adminRestoreXferRemoved', { apply: false }, S.user, pin).then(function (r) {
+      b.disabled = false; items = r.items || [];
+      if (!items.length) { $('xrList').innerHTML = 'ไม่มีรายการที่ถูกเอาออกจากการโอนในรอบนี้'; b.textContent = 'ดูรายการ'; items = null; return; }
+      var nLate = items.filter(function (x) { return x.late; }).length, nIn = items.filter(function (x) { return x.inCount; }).length;
+      $('xrList').innerHTML = 'ทั้งหมด <b>' + items.length + '</b> · 🆕 หลังนับ <b>' + nLate + '</b> · ✅ อยู่ในผลนับแล้ว ' + nIn + ' · อื่น ๆ ' + (items.length - nLate - nIn) +
+        '<div class="find-list">' + items.map(function (x, i) {
+          var tagx = x.inCount ? '✅ อยู่ในผลนับ' : x.late ? '🆕 หลังนับ' : '⚪ ก่อนนับ';
+          return '<label class="radio"><input type="checkbox" data-xri="' + i + '"' + (x.late && !x.inCount ? ' checked' : '') + '> ' +
+            '<b>' + esc(x.loc) + '</b> · ' + esc(x.part) + (x.lot ? ' · Lot ' + esc(x.lot) : '') + ' · <b>' + esc(x.qty === '' ? '?' : fmtQty(x.qty, x.unit)) + '</b> · ' + tagx +
+            '<br><span class="small muted">สแกนเข้า ' + esc(x.at.slice(5, 16)) + ' · 👤 ' + esc(x.by || '-') + (x.device ? ' · ' + esc(x.device) : '') +
+            ' · ช่องนับเสร็จ ' + esc((x.cut || '-').slice(5, 16)) + (x.kind === 'found' ? ' · พบอยู่ที่ ' + esc(x.countLoc) : '') + (x.note ? ' · ' + esc(x.note) : '') + '</span></label>';
+        }).join('') + '</div>';
+      b.textContent = '✔ กู้คืนที่เลือก';
+    }, function (err) { b.disabled = false; b.textContent = 'ดูรายการ'; beep(false); toast(err.message, 3500); $('xrPin').value = ''; });
   };
 }
 // แอดมิน: เลือกรายการนับในช่องนี้ แล้วย้ายไปช่องอื่นในผัง (เลือกครั้งที่นับปลายทางได้)
