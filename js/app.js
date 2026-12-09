@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261209-0953'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261209-1021'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7752,7 +7752,7 @@ function kdfRun(raw, jump) {
       else part = u;
     }
   }
-  KDF.q = text; KDF.part = part; KDF.lot = lot; KDF.parts = parts; KDF.all = false;
+  KDF.q = text; KDF.part = part; KDF.lot = lot; KDF.parts = parts; KDF.all = false; KDF.cntAll = false;
   function partOk(code) { code = String(code).toUpperCase(); return parts ? !!parts[code] : (!part || code === part); }
   var hits = {}, by = {};
   KD.rows.forEach(function (r) {
@@ -7774,6 +7774,7 @@ function kdfRun(raw, jump) {
     if (partOk(it.part) && (!lot || String(it.lot).toUpperCase() === lot.toUpperCase())) app[it.loc] = 1;
   });
   KDF.appLocs = Object.keys(app).sort();
+  KDF.cnt = S.view === 'stock' ? kdfCountHits(text, partOk, lot, p.format !== 'text' && p.part_code) : null;
   if ($('kdfQ')) $('kdfQ').value = text;
   if (KDF.qr) kdfLookupPkg(KDF.qr);
   renderKdFind();
@@ -7784,6 +7785,46 @@ function kdfRun(raw, jump) {
     if (KDF.pkgRec) { beep(true); mapGotoCell(KDF.pkgRec.location); KDF.jump = false; }
     else if (first) { beep(true); mapGotoCell(first.loc); } else beep(false);
   }
+}
+// หน้านับสต๊อก: ของที่นับไว้แล้วในรอบนี้ (ช่องในคลัง + กอง/พาเลท) ที่ตรงคำค้น — รหัส / ชื่อ / Spec / Lot (ไม่ต้องมีใน Kingdee)
+function kdfCountHits(text, partOk, lot, isQr) {
+  var words = isQr ? [] : String(text || '').trim().split(/\s+/).map(kdNorm).filter(String), info = {};
+  function txtOk(it) {
+    if (!words.length) return false;
+    var b = info[it.part] || (info[it.part] = bomInfo(it.part) || {});
+    var hay = kdNorm(it.part) + ' ' + kdNorm(b.name) + ' ' + kdNorm(b.spec) + ' ' + kdNorm(it.lot) + ' ' + pkwList(it.part).map(kdNorm).join(' ');
+    return words.every(function (w) { return hay.indexOf(w) >= 0; });
+  }
+  var by = {}, KDF_HAS_KEY = !!(KDF.parts || KDF.part || lot);
+  stockAllItems().forEach(function (it) {
+    if (isTestUser(it.by)) return;
+    var ok = (partOk(it.part) && (!lot || String(it.lot).toUpperCase() === String(lot).toUpperCase()) && KDF_HAS_KEY) || txtOk(it);
+    if (!ok) return;
+    var e = by[it.loc] || (by[it.loc] = { loc: it.loc, items: [], parts: {}, pass: it.pass });
+    e.items.push(it); e.parts[String(it.part).toUpperCase()] = 1;
+  });
+  var list = Object.keys(by).map(function (k) { return by[k]; });
+  list.sort(function (a, b) { return (isTagLoc(a.loc) ? 1 : 0) - (isTagLoc(b.loc) ? 1 : 0) || (a.loc < b.loc ? -1 : 1); });
+  return list;
+}
+function kdfCountHtml() {
+  var L = KDF.cnt; if (!L) return '';
+  if (!L.length) return '<div class="kdf-cnt small muted">🧮 ยังไม่มีการนับรายการนี้ในรอบนี้ (ทั้งในช่องและในกอง/พาเลท)</div>';
+  var all = [], bins = 0, tags = 0, parts = {};
+  L.forEach(function (e) { all = all.concat(e.items); if (isTagLoc(e.loc)) tags++; else bins++; Object.keys(e.parts).forEach(function (k) { parts[k] = 1; }); });
+  var pk = Object.keys(parts), multi = pk.length > 1, lim = KDF.cntAll ? 999 : 12;
+  return '<div class="kdf-cnt"><div class="find-total">🧮 นับแล้วรอบนี้ รวม <b>' + esc(findQtyText(all)) + '</b></div>' +
+    '<div class="small muted">' + all.length + ' รายการ · ' + (bins ? 'ในคลัง ' + bins + ' ช่อง' : '') + (bins && tags ? ' · ' : '') + (tags ? 'กอง/พาเลท ' + tags + ' กอง' : '') + (multi ? ' · ' + pk.length + ' รหัส' : '') + ' (ใช้ยอดการนับครั้งล่าสุด/ที่ยึดของแต่ละช่อง)</div>' +
+    '<div class="find-list">' + L.slice(0, lim).map(function (e) {
+      var tag = isTagLoc(e.loc), lots = {};
+      e.items.forEach(function (it) { var l = it.lot || '-'; lots[l] = 1; });
+      var lk = Object.keys(lots);
+      return '<button type="button" class="find-item" data-kdfn="' + esc(e.loc) + '"><span class="kd-ico">' + (tag ? '🏷️' : '📦') + '</span><span class="find-main">' +
+        '<span class="find-top"><span class="loc-pill">' + esc(tag ? virtName(e.loc) : e.loc) + '</span> <b class="find-qty">' + esc(findQtyText(e.items)) + '</b> <span class="small muted">· ' + e.items.length + ' รายการ · ' + esc(kdPassText(e.pass).replace(/ \(.*\)$/, '')) + '</span></span>' +
+        '<span class="find-sub">' + (multi ? Object.keys(e.parts).map(function (pc) { var b = bomInfo(pc) || {}; return '<b>' + esc(pc) + '</b>' + (b.name ? ' ' + esc(b.name) : ''); }).join(', ') + ' · ' : '') +
+          (lk.length > 3 ? lk.length + ' Lot' : lk.map(function (l) { return l === '-' ? 'ไม่มี Lot' : 'Lot ' + esc(l); }).join(' · ')) + '</span></span></button>';
+    }).join('') + '</div>' +
+    (L.length > lim ? '<button type="button" class="btn small" id="kdfCntMore">ดูทั้งหมด ' + L.length + ' ที่</button>' : '') + '</div>';
 }
 // Package นี้ (QR เดียวกันทั้งใบ) แอปสแกนไว้ช่องไหน — ดูในเครื่องก่อน แล้วถามเซิร์ฟเวอร์
 // ตรงทั้งใบ หรือ รหัส + Lot + Package เดียวกัน (ป้ายพิมพ์ใหม่)
@@ -7860,7 +7901,7 @@ function renderKdFind() {
   el.innerHTML = '<div class="find-box kdf-box">' +
     '<div class="kdm-head"><span>' + [KDF.part ? '<b>' + esc(KDF.part) + '</b>' : '', KDF.lot ? 'Lot <b>' + esc(KDF.lot) + '</b>' : '',
         KDF.parts ? '🔎 "<b>' + esc(KDF.q) + '</b>" เจอ <b>' + Object.keys(KDF.parts).length + '</b> รหัส' : ''].filter(String).join(' · ') + (name ? ' <span class="small muted">' + esc(name) + '</span>' : '') + (KDF.part && kdSpecOf(KDF.part) ? ' ' + kdSpecHtml(KDF.part) : '') + '</span>' +
-      '<button type="button" class="btn small" id="kdfX">✕ ล้าง</button></div>' + kdfPkgHtml() +
+      '<button type="button" class="btn small" id="kdfX">✕ ล้าง</button></div>' + kdfPkgHtml() + kdfCountHtml() +
     (lots.length && KDF.pkgRec ? '<details class="kdm-apponly"><summary>📍 Lot นี้ทั้งหมดใน Kingdee อยู่ ' + lots.length + ' ช่อง (กระพริบแดงบนผัง)</summary><div class="find-list">' + lots.map(row).join('') + '</div></details>'
       : lots.length ? '<div class="small">📍 Kingdee บอกว่า Lot นี้อยู่ <b>' + lots.length + '</b> ช่อง (กระพริบแดงบนผัง)</div><div class="find-list">' + lots.slice(0, lim).map(row).join('') + '</div>' +
         (lots.length > lim ? '<button type="button" class="btn small" id="kdfMore">ดูทั้งหมด ' + lots.length + ' ช่อง</button>' : '')
@@ -7872,6 +7913,10 @@ function renderKdFind() {
   '</div>';
   $('kdfX').onclick = kdfClear;
   if ($('kdfMore')) $('kdfMore').onclick = function () { KDF.all = true; renderKdFind(); };
+  if ($('kdfCntMore')) $('kdfCntMore').onclick = function () { KDF.cntAll = true; renderKdFind(); };
+  Array.prototype.forEach.call(el.querySelectorAll('[data-kdfn]'), function (b) {
+    b.onclick = function () { var loc = b.getAttribute('data-kdfn'); if (isVirtLoc(loc)) { startCountCell(loc); return; } mapGotoCell(loc); setTimeout(function () { openKdCell(loc); }, 450); };
+  });
   Array.prototype.forEach.call(el.querySelectorAll('[data-kdfc]'), function (b) {
     b.onclick = function () { var loc = b.getAttribute('data-kdfc'); mapGotoCell(loc); setTimeout(function () { openKdCell(loc); }, 450); };
   });
