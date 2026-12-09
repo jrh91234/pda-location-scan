@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261209-0911'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261209-0919'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6818,7 +6818,7 @@ function kdXferRestore() {
   if (!S.user) { openUserModal(); return; }
   openModal('<h3>↩ กู้คืนรายการที่ถูกเอาออกตอนโอนยอดนับ</h3>' +
     '<p class="small">แสดงรายการในผังที่ถูกเอาออกตอนกด "โอนยอดเข้าผัง" ของรอบนับนี้ · <b>🆕 หลังนับ</b> = สแกนเข้าช่องหลังเวลาที่ช่องนั้นนับเสร็จ (ไม่ได้อยู่ในผลนับ) ติ๊กไว้ให้แล้ว · ' +
-    '<b>✅ อยู่ในผลนับ</b> = กล่องเดียวกันถูกใส่กลับจากผลนับแล้ว ไม่ต้องกู้</p>' +
+    '<b>✅ อยู่ในผลนับ</b> = กล่องเดียวกันถูกใส่กลับจากผลนับแล้ว ไม่ต้องกู้ · <b>🔁</b> = กล่องที่เบิกไปบางส่วนหลังโอน แต่ถูกใส่ยอดนับเต็มกลับ → กู้ยอดหลังเบิกคืน และเอากล่องที่ใส่ซ้ำออก (ติ๊กไว้ให้)</p>' +
     '<div id="xrList" class="small muted">ใส่รหัสแอดมินแล้วกดดูรายการ</div>' +
     '<label>🔒 รหัสแอดมิน</label><input id="xrPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
     '<div class="actions"><button class="btn primary" id="xrOk">ดูรายการ</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
@@ -6841,11 +6841,12 @@ function kdXferRestore() {
     api('adminRestoreXferRemoved', { apply: false }, S.user, pin).then(function (r) {
       b.disabled = false; items = r.items || [];
       if (!items.length) { $('xrList').innerHTML = 'ไม่มีรายการที่ถูกเอาออกจากการโอนในรอบนี้'; b.textContent = 'ดูรายการ'; items = null; return; }
-      var nLate = items.filter(function (x) { return x.late; }).length, nIn = items.filter(function (x) { return x.inCount; }).length;
-      $('xrList').innerHTML = 'ทั้งหมด <b>' + items.length + '</b> · 🆕 หลังนับ <b>' + nLate + '</b> · ✅ อยู่ในผลนับแล้ว ' + nIn + ' · อื่น ๆ ' + (items.length - nLate - nIn) +
+      var nRedo = items.filter(function (x) { return x.redo; }).length;
+      var nLate = items.filter(function (x) { return x.late && !x.redo; }).length, nIn = items.filter(function (x) { return x.inCount && !x.redo && !x.late; }).length;
+      $('xrList').innerHTML = 'ทั้งหมด <b>' + items.length + '</b> · 🆕 หลังนับ <b>' + nLate + '</b>' + (nRedo ? ' · 🔁 ใส่ยอดนับซ้ำ <b>' + nRedo + '</b>' : '') + ' · ✅ อยู่ในผลนับแล้ว ' + nIn + ' · อื่น ๆ ' + (items.length - nLate - nIn - nRedo) +
         '<div class="find-list">' + items.map(function (x, i) {
-          var tagx = x.inCount ? '✅ อยู่ในผลนับ' : x.late ? '🆕 หลังนับ' : '⚪ ก่อนนับ';
-          return '<label class="radio"><input type="checkbox" data-xri="' + i + '"' + (x.late && !x.inCount ? ' checked' : '') + '> ' +
+          var tagx = x.redo ? '🔁 ถูกใส่ยอดนับเต็มกลับ (เบิกไปแล้วหลังโอน)' : x.inCount ? '✅ อยู่ในผลนับ' : x.late ? '🆕 หลังนับ' : '⚪ ก่อนนับ';
+          return '<label class="radio"><input type="checkbox" data-xri="' + i + '"' + (x.redo || (x.late && !x.inCount) ? ' checked' : '') + '> ' +
             '<b>' + esc(x.loc) + '</b> · ' + esc(x.part) + (x.lot ? ' · Lot ' + esc(x.lot) : '') + ' · <b>' + esc(x.qty === '' ? '?' : fmtQty(x.qty, x.unit)) + '</b> · ' + tagx +
             '<br><span class="small muted">สแกนเข้า ' + esc(x.at.slice(5, 16)) + ' · 👤 ' + esc(x.by || '-') + (x.device ? ' · ' + esc(x.device) : '') +
             ' · ช่องนับเสร็จ ' + esc((x.cut || '-').slice(5, 16)) + (x.kind === 'found' ? ' · พบอยู่ที่ ' + esc(x.countLoc) : '') + (x.note ? ' · ' + esc(x.note) : '') + '</span></label>';

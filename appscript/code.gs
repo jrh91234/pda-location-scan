@@ -2000,6 +2000,14 @@ function adminTransferCountToMap(opts, by, pin) {
       (activeByLoc[l] = activeByLoc[l] || []).push(r);
       (activeByQr[String(r.qr_raw)] = activeByQr[String(r.qr_raw)] || []).push(r);
     });
+    // กล่องจากผลนับที่เคยโอนเข้าผังแล้ว แต่ตอนนี้ไม่อยู่ในผัง เพราะเบิก/ย้ายออกจริง → ห้ามใส่กลับ
+    const usedCx = {};
+    rows.forEach(function (r) {
+      const id = String(r.scan_id || ''); if (id.indexOf('CX') !== 0 || String(r.status) !== 'out') return;
+      const why = String(r.out_reason || '');
+      if (why.indexOf('ปรับยอดจากการนับสต๊อก') === 0 || /^พบอยู่ที่ \S+ จากการนับสต๊อก/.test(why) || why.indexOf('กู้คืนกล่องเดิม') === 0) return;
+      usedCx[id.split('_')[0]] = 1;
+    });
     const allowDup = allowDuplicate_();
     const sum = function (list) { return Math.round(list.reduce(function (a, r) { return a + (Number(r.qty) || 0); }, 0) * 1000) / 1000; };
     const now = new Date(), reason = 'ปรับยอดจากการนับสต๊อก' + (round.name ? ' ' + round.name : '') + ' (' + rs.slice(0, 16) + ')';
@@ -2021,10 +2029,11 @@ function adminTransferCountToMap(opts, by, pin) {
       want.forEach(function (c) { wantIds['CX' + String(c.scan_id)] = c; });
       have.forEach(function (r) {
         const base = String(r.scan_id).split('_')[0], c = wantIds[base];
-        if (c && !keepIds[base] && Number(r.qty) === Number(c.qty)) keepIds[base] = r.scan_id;
+        // โอนไปแล้ว → คงไว้แม้ยอดเปลี่ยน (เบิก/แก้ยอดหลังโอน = ความเคลื่อนไหวจริง ห้ามใส่ยอดนับกลับเต็มจำนวน)
+        if (c && !keepIds[base]) keepIds[base] = r.scan_id;
       });
       const removed = have.filter(function (r) { return !Object.values(keepIds).some(function (k) { return k === r.scan_id; }); });
-      const added = want.filter(function (c) { return !keepIds['CX' + String(c.scan_id)]; });
+      const added = want.filter(function (c) { const b = 'CX' + String(c.scan_id); return !keepIds[b] && !usedCx[b]; });
       let movedFrom = 0;
       added.forEach(function (c) {
         const qr = String(c.qr_raw || c.part_code || '');
@@ -2123,8 +2132,12 @@ function adminRestoreXferRemoved(opts, by, pin) {
       return (cutOf[loc] = pass ? xferCountTime_(st, o.items[pass], loc, pass) : '');
     }
     const sh = sheet_(), rows = readAll_(sh), list = [];
-    const cxAt = {};   // กล่องจากผลนับที่อยู่ในผังตอนนี้: loc|qr → true
-    rows.forEach(function (c) { if (!gone_(c.status) && String(c.scan_id).indexOf('CX') === 0 && c.qr_raw) cxAt[String(c.location) + '|' + String(c.qr_raw)] = 1; });
+    const cxAt = {}, cxBase = {};   // กล่องจากผลนับที่อยู่ในผังตอนนี้: loc|qr → true · loc|รหัสเดิม → scan_id
+    rows.forEach(function (c) {
+      if (gone_(c.status) || String(c.scan_id).indexOf('CX') !== 0) return;
+      if (c.qr_raw) cxAt[String(c.location) + '|' + String(c.qr_raw)] = 1;
+      cxBase[String(c.location) + '|' + String(c.scan_id).split('_')[0]] = String(c.scan_id);
+    });
     rows.forEach(function (r) {
       if (String(r.status) !== 'out') return;
       const why = String(r.out_reason || '');
@@ -2133,11 +2146,14 @@ function adminRestoreXferRemoved(opts, by, pin) {
       if (why.indexOf('ปรับยอดจากการนับสต๊อก') === 0) { kind = 'replace'; cloc = String(r.location || ''); }
       else { const m = why.match(/^พบอยู่ที่ (\S+) จากการนับสต๊อก/); if (!m) return; kind = 'found'; cloc = m[1]; }
       const cut = cutFor(cloc), at = fmt_(r.scanned_at);
-      list.push({ r: r, kind: kind, cloc: cloc, cut: cut, late: !!cut && at > cut,
+      // redo = กล่องจากผลนับที่โอนไว้แล้วและมีการเบิก/แก้ยอดหลังโอน แต่การโอนรอบหลังเอาออกแล้วใส่ยอดนับเต็มกลับเข้าไปใหม่
+      const sid = String(r.scan_id), twin = sid.indexOf('CX') === 0 ? cxBase[cloc + '|' + sid.split('_')[0]] : '';
+      const redo = !!twin && twin !== sid;
+      list.push({ r: r, kind: kind, cloc: cloc, cut: cut, late: !!cut && at > cut, redo: redo,
         view: { id: String(r.scan_id), loc: String(r.location || ''), countLoc: cloc, kind: kind, part: String(r.part_code || ''), lot: String(r.lot_no || ''),
                 qty: r.qty === '' || r.qty == null ? '' : Number(r.qty), unit: String(r.unit || ''), at: at, by: String(r.scanned_by || ''), device: String(r.device || ''),
                 note: String(r.note || '').slice(0, 80), outAt: fmt_(r.out_at), outBy: String(r.out_by || ''), cut: cut, late: !!cut && at > cut,
-                inCount: !!(r.qr_raw && cxAt[cloc + '|' + String(r.qr_raw)]) } });
+                inCount: !!(r.qr_raw && cxAt[cloc + '|' + String(r.qr_raw)]), redo: redo, twin: twin } });
     });
     list.sort(function (a, b) { return a.view.loc < b.view.loc ? -1 : a.view.loc > b.view.loc ? 1 : a.view.at < b.view.at ? -1 : 1; });
     if (!opts.apply) return { applied: false, round: rs, items: list.map(function (x) { return x.view; }) };
