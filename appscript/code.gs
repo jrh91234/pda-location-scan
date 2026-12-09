@@ -19,7 +19,7 @@ const TZ = 'Asia/Bangkok';
 const MAX_BATCH = 50;
 
 // ======================= Web App =======================
-const API_ACTIONS = { ping: ping, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
+const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
   getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
@@ -1385,6 +1385,44 @@ function getCountScans(roundStart, knownSig) {
   const sig = items.length + ':' + maxAt + ':p' + pTotal;
   if (knownSig && String(knownSig) === sig) return { same: true, roundStart: rs, sig: sig }; // ไม่มีอะไรเปลี่ยน → ไม่ต้องส่งรายการทั้งหมดกลับ (เบาเน็ตมือถือ)
   return { items: items, roundStart: rs, sig: sig };
+}
+
+/** ยอดนับ "กอง/พาเลท" (ป้าย TAG-…) ของรอบนับปัจจุบัน รวมต่อรหัส Part — ให้แอป H9 Part Location ใช้เป็นยอดตั้งต้นของ Workshop
+ *  ต่อกอง: ใช้ครั้งที่แอดมินยึด ถ้าไม่มีใช้ครั้งล่าสุดที่มีการนับ · ไม่รวมรายการที่ลบ และชื่อคนนับที่เป็น test/ทดสอบ
+ *  แคชตามเวอร์ชันข้อมูล (มีการบันทึก → เวอร์ชันเปลี่ยน → คำนวณใหม่) */
+function getTagCountSummary() {
+  const ver = curCountVer_(), cache = CacheService.getScriptCache(), ck = 'tg:' + ver;
+  const hit = cache.get(ck);
+  if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  const round = countRound_(), rs = (round && round.start) || '';
+  const out = { round: rs, name: (round && round.name) || '', now: fmt_(new Date()), parts: {} };
+  const sh = book_().getSheetByName(COUNT_SCANS_SHEET);
+  if (rs && sh && sh.getLastRow() > 1) {
+    const adopt = countAdopt_(round), rows = [], maxPass = {};
+    readCountScans_(sh).forEach(function (r) {
+      if (String(r.status || '') === 'deleted' || String(r.round_start || '') !== rs) return;
+      const loc = String(r.location || '').toUpperCase();
+      if (!/^TAG-/.test(loc) || /test|ทดสอบ/i.test(String(r.scanned_by || ''))) return;
+      const pass = Math.max(1, Number(r.count_pass) || 1);
+      if (!maxPass[loc] || pass > maxPass[loc]) maxPass[loc] = pass;
+      rows.push({ loc: loc, pass: pass, r: r });
+    });
+    rows.forEach(function (x) {
+      const a = adopt[x.loc], use = a && a[0] ? a[0] : maxPass[x.loc];
+      if (x.pass !== use) return;
+      const code = String(x.r.part_code || '').trim().toUpperCase(), q = Number(x.r.qty);
+      if (!code || !(q > 0)) return;
+      const at = fmt_(x.r.scanned_at);
+      const g = out.parts[code] || (out.parts[code] = { qty: 0, unit: String(x.r.unit || ''), piles: {}, first: at, last: at });
+      g.qty = Math.round((g.qty + q) * 1000) / 1000;
+      const pl = x.loc.replace(/^TAG-(?:\d{10}-)?/, '');
+      g.piles[pl] = Math.round(((g.piles[pl] || 0) + q) * 1000) / 1000;
+      if (at && (!g.first || at < g.first)) g.first = at;
+      if (at > g.last) g.last = at;
+    });
+  }
+  try { const j = JSON.stringify(out); if (j.length < 95000) cache.put(ck, j, 300); } catch (e) {}
+  return out;
 }
 
 // ===== รอบนับที่ผ่านมา: รายการรอบ + ลบทั้งรอบ (ต้องใส่รหัสแอดมิน) =====
