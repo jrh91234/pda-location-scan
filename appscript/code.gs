@@ -932,6 +932,15 @@ function getCellHistory(loc, max) {
     if (cur === loc && String(r.status) === 'out' && !hasLog[id + '|out']) out.push({ at: fmt_(r.out_at), kind: 'out', ev: 'out', id: id, part: String(r.part_code || ''), lot: String(r.lot_no || ''),
       qty: num(r.out_qty !== '' && r.out_qty != null ? r.out_qty : r.qty), unit: String(r.unit || ''), by: String(r.out_by || ''), note: String(r.out_reason || '') + (r.out_job ? ' · Job ' + r.out_job : ''), from: loc, to: '', dev: String(r.device || ''), legacy: true });
   });
+  // ความเคลื่อนไหวของ Kingdee ที่ช่องนี้ (จับได้จากการเทียบยอดทุก 10 นาที · เวลา = เวลายอด Kingdee ชุดที่เห็นการเปลี่ยน)
+  const ks = book_().getSheetByName(KD_MOVE_SHEET);
+  if (ks && ks.getLastRow() > 1) ks.getRange(2, 1, ks.getLastRow() - 1, KD_MOVE_HEADERS.length).getValues().forEach(function (r) {
+    const from = String(r[4] || '').toUpperCase(), to = String(r[5] || '').toUpperCase(), type = String(r[1]);
+    if (from !== loc && to !== loc) return;
+    const kind = type === 'in' ? 'in' : type === 'out' ? 'out' : to === loc ? 'in' : 'out';
+    out.push({ at: fmt_(r[0]), kind: kind, ev: type, src: 'kd', id: '', part: String(r[2] || ''), lot: String(r[3] || ''), qty: num(r[6]), unit: String(r[7] || ''),
+               by: '', note: '', from: from, to: to, dev: '' });
+  });
   out.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
   return { loc: loc, events: out.slice(0, max), total: out.length };
 }
