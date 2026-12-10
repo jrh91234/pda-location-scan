@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261209-1021'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261210-0425'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6403,7 +6403,10 @@ function openKdCellModal(code) {
       (b && b.last ? '<br><span class="muted">เคลื่อนไหวล่าสุดในแอป ' + esc(agoText(b.last)) + '</span>' : '') + '</p>' +
     '<div class="kd-scroll">' + kdTableHtml(b) +
       (function () {
-        if (STV) return ''; // หน้านับสต๊อก: ไม่แสดงความเคลื่อนไหว Kingdee
+        if (STV) return ''; // หน้านับสต๊อก: ไม่แสดงความเคลื่อนไหว Kingdee / ประวัติรับเข้า-จ่ายออก
+        return '<div id="kdHist" class="kd-hist"><div class="sec-title small"><span>📥📤 ประวัติรับเข้า / จ่ายออก ในแอป</span></div><div class="small muted">กำลังโหลด…</div></div>';
+      })() + (function () {
+        if (STV) return '';
         var h = KDM.moves.filter(function (m) { return m[4] === code || m[5] === code; }).slice(0, 15);
         return h.length ? '<div class="sec-title small"><span>📈 ความเคลื่อนไหว Kingdee ของช่องนี้</span></div><div class="find-list">' + h.map(function (m) { return kdmRowHtml(m); }).join('') + '</div>' : '';
       })() + '</div>' +
@@ -6414,6 +6417,7 @@ function openKdCellModal(code) {
       (!STV || (b && b.marked2) ? '' : '<button class="btn ' + (b && b.marked ? '' : 'primary') + '" id="kdMark">' + (b && b.marked ? 'ยกเลิก "นับรอบแรก"' : '✔ นับรอบแรกเสร็จ') + '</button>') +
       '<button class="btn" id="cellUse">' + (STV && b && b.stage === 'recount' ? '🔁 ไปนับซ้ำ (' + esc(kdPassText(kdCurrentPass(code))) + ')' : '📍 ไปนับช่องนี้') + '</button><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
+  if (!STV) loadKdHist(code);
   $('cellUse').onclick = function () { if (kdSameCounter(code)) toast('👁 ดูช่อง ' + code + ' ได้อย่างเดียว — คุณนับครั้งก่อนแล้ว บันทึกไม่ได้', 4000); S.location = code; store('pda_loc', code); setBackTo(STV ? 'stock' : ''); closeModal(); S.view = 'scan'; render(); toast('ตั้ง Location เป็น ' + code); };
   function mark(btn, done, pass, sure) {
     if (done && !sure) { kdConfirmEmpty(code, pass === 2 ? kdCurrentPass(code) : 1, function () { mark(btn, done, pass, true); }); return; }
@@ -6449,6 +6453,52 @@ function openKdCellModal(code) {
     mark(btn, done, 2);
   };
   if ($('kdMark2u')) $('kdMark2u').onclick = function () { if (!S.user) { openUserModal(); return; } mark(this, false, 2); };
+}
+// ประวัติรับเข้า / จ่ายออกของช่อง (จาก Log ของแอป) — แสดงในหน้าต่างเทียบ Kingdee · กรองตามพาร์ทได้
+var KDH = { cache: {}, part: '', all: false };
+function loadKdHist(code) {
+  KDH.part = ''; KDH.all = false;
+  if (KDH.cache[code]) drawKdHist(code, KDH.cache[code]);
+  if (!apiUrl()) { if (!KDH.cache[code]) drawKdHist(code, null, 'ออฟไลน์ — โหลดประวัติไม่ได้'); return; }
+  api('getCellHistory', code, 400).then(function (d) { KDH.cache[code] = d; drawKdHist(code, d); },
+    function (err) { if (!KDH.cache[code]) drawKdHist(code, null, /Unknown action|ไม่รู้จัก/i.test(err.message) ? 'เซิร์ฟเวอร์ยังไม่อัปเดต ลองใหม่อีกครั้งในไม่กี่นาที' : err.message); });
+}
+function drawKdHist(code, d, err) {
+  var el = $('kdHist'); if (!el) return;
+  var head = '<div class="sec-title small"><span>📥📤 ประวัติรับเข้า / จ่ายออก ในแอป</span></div>';
+  if (!d) { el.innerHTML = head + '<div class="small muted">' + esc(err || '') + '</div>'; return; }
+  var evs = (d.events || []).filter(function (e) { return !isTestUser(e.by); });
+  if (!evs.length) { el.innerHTML = head + '<div class="small muted">ยังไม่มีประวัติรับเข้า / จ่ายออกของช่องนี้ในแอป</div>'; return; }
+  var parts = {}; evs.forEach(function (e) { parts[e.part] = (parts[e.part] || 0) + 1; });
+  var pk = Object.keys(parts).sort();
+  var list = KDH.part ? evs.filter(function (e) { return e.part === KDH.part; }) : evs;
+  var sum = { in: [], out: [] }; list.forEach(function (e) { sum[e.kind].push(e); });
+  var lim = KDH.all ? 999 : 15;
+  function noteOf(e) {
+    var n = [];
+    if (e.ev === 'move') n.push(e.kind === 'in' ? 'ย้ายมาจาก ' + e.from : 'ย้ายไป ' + e.to);
+    else if (e.ev === 'out_undo') n.push('ยกเลิกการเอาออก');
+    else if (e.ev === 'create') n.push(e.dev === 'นับสต๊อก' ? 'โอนจากยอดนับสต๊อก' : 'สแกนรับเข้า');
+    else if (e.ev === 'out_part') n.push('เอาออกบางส่วน');
+    if (e.note && e.ev !== 'create') n.push(e.note.replace(/ · เอาออก [0-9.]+ .*$/, ''));
+    return n.join(' · ');
+  }
+  el.innerHTML = head +
+    (pk.length > 1 ? '<div class="kdh-chips"><button type="button" class="chip' + (KDH.part ? '' : ' on') + '" data-kdhp="">ทั้งหมด</button>' +
+      pk.map(function (p) { return '<button type="button" class="chip' + (KDH.part === p ? ' on' : '') + '" data-kdhp="' + esc(p) + '">' + esc(p) + ' <span class="muted">' + parts[p] + '</span></button>'; }).join('') + '</div>' : '') +
+    '<div class="small kdh-sum">📥 รับเข้า <b>' + sum.in.length + '</b> ครั้ง' + (sum.in.length ? ' · ' + esc(findQtyText(sum.in)) : '') +
+      ' &nbsp; 📤 จ่ายออก <b>' + sum.out.length + '</b> ครั้ง' + (sum.out.length ? ' · ' + esc(findQtyText(sum.out)) : '') + '</div>' +
+    '<table class="kdh-tbl"><tbody>' + list.slice(0, lim).map(function (e) {
+      var q = e.qty === '' ? 'ไม่ระบุ' : (e.kind === 'in' ? '+' : '−') + kdFmt(e.qty);
+      return '<tr class="kdh-' + e.kind + '"><td class="kdh-ico">' + (e.kind === 'in' ? '📥' : '📤') + '</td>' +
+        '<td><span class="kd-when">' + esc(fmtWhen(e.at)) + '</span>' + (KDH.part || pk.length < 2 ? '' : ' <b>' + esc(e.part) + '</b>') + (e.lot ? ' <span class="small muted">Lot ' + esc(e.lot) + '</span>' : '') +
+          '<br><span class="small muted">' + esc(noteOf(e)) + (e.by ? ' · 👤 ' + esc(e.by) : '') + '</span></td>' +
+        '<td class="num kdh-q"><b>' + q + '</b> <span class="small muted">' + esc(e.unit) + '</span></td></tr>';
+    }).join('') + '</tbody></table>' +
+    (list.length > lim ? '<button type="button" class="btn small" id="kdhMore">ดูทั้งหมด ' + list.length + ' รายการ</button>' : '') +
+    (d.total > (d.events || []).length ? '<div class="small muted">แสดงล่าสุด ' + d.events.length + ' จาก ' + d.total + ' รายการ</div>' : '');
+  Array.prototype.forEach.call(el.querySelectorAll('[data-kdhp]'), function (b) { b.onclick = function () { KDH.part = b.getAttribute('data-kdhp'); KDH.all = false; drawKdHist(code, d); }; });
+  if ($('kdhMore')) $('kdhMore').onclick = function () { KDH.all = true; drawKdHist(code, d); };
 }
 // หน้าสแกนนับสต๊อก: ตารางยอดแยกตาม "ครั้งที่นับ" (1, 2, 3 ...) ของช่องนี้ + ใครนับ / ใครกดปิด
 // สูตรกล่อง เช่น 3 กล่อง 1000 + 1 กล่อง 741 → "(3×1000+741)" (แบบเดียวกับ H9: กล่อง × ชิ้น + เศษ)

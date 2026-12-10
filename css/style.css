@@ -987,3 +987,16 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .find-total { font-size: 18px; margin-bottom: 4px; }
 .find-total b { color: var(--blue); }
 .find-qty { color: var(--blue); }
+/* ประวัติรับเข้า / จ่ายออกของช่อง (หน้าต่างเทียบ Kingdee) */
+.kd-hist { margin-top: 10px; }
+.kdh-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.kdh-chips .chip { background: #eef2f8; color: #1f3b63; border: 1px solid #c9d4e5; max-width: none; padding: 4px 10px; font-size: 13px; }
+.kdh-chips .chip.on { background: #1f5fbf; color: #fff; border-color: #1f5fbf; }
+.kdh-chips .chip.on .muted { color: #dfe8f7; }
+.kdh-sum { margin: 4px 0 6px; }
+.kdh-tbl { width: 100%; border-collapse: collapse; }
+.kdh-tbl td { padding: 6px 4px; border-top: 1px solid var(--line, #e3e8ef); vertical-align: top; }
+.kdh-ico { width: 24px; }
+.kdh-q { white-space: nowrap; text-align: right; }
+.kdh-in .kdh-q b { color: #1a7f37; }
+.kdh-out .kdh-q b { color: #c62828; }
