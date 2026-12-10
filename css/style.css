@@ -1000,3 +1000,7 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .kdh-q { white-space: nowrap; text-align: right; }
 .kdh-in .kdh-q b { color: #1a7f37; }
 .kdh-out .kdh-q b { color: #c62828; }
+.kdh-src { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 6px; vertical-align: 1px; }
+.kdh-src.app { background: #e6f0ff; color: #1f5fbf; }
+.kdh-src.kd { background: #fff1db; color: #a35a00; }
+.kdh-kd { background: #fffaf2; }
