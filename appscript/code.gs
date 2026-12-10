@@ -19,7 +19,7 @@ const TZ = 'Asia/Bangkok';
 const MAX_BATCH = 50;
 
 // ======================= Web App =======================
-const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
+const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
   getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
@@ -893,6 +893,47 @@ function logToClient_(e, legacy) {
     qty_from: num(e.qty_from), qty_to: num(e.qty_to), unit: String(e.unit || ''), by: String(e.by || ''),
     note: String(e.note || ''), ref: String(e.ref || ''), legacy: !!legacy
   };
+}
+
+/**
+ * ประวัติรับเข้า / จ่ายออกของ 1 ช่อง (ทุกพาร์ท) ล่าสุดก่อน — จาก Log + รายการเก่าที่ไม่มี Log (สร้างจากข้อมูลในชีต Scans)
+ * kind: in = สแกนเข้า / ย้ายเข้า / ยกเลิกเอาออก · out = เอาออก (ทั้งกล่อง/บางส่วน) / ย้ายออก
+ */
+function getCellHistory(loc, max) {
+  loc = clean_(loc, 40).toUpperCase();
+  if (!loc) throw new Error('ไม่พบช่อง');
+  max = Math.min(Number(max) || 300, 1000);
+  const rows = readAll_(sheet_()), byId = {};
+  rows.forEach(function (r) { byId[String(r.scan_id)] = r; });
+  const out = [], hasLog = {};
+  const num = function (v) { return v === '' || v == null || isNaN(Number(v)) ? '' : Number(v); };
+  readLog_().forEach(function (e) {
+    const ev = String(e.event), from = String(e.location_from || '').toUpperCase(), to = String(e.location_to || '').toUpperCase(), id = String(e.scan_id || '');
+    if (id) hasLog[id + '|' + ev] = 1;
+    if (from !== loc && to !== loc) return;
+    let kind = '', q = '';
+    if (ev === 'create' && to === loc) { kind = 'in'; q = num(e.qty_to); }
+    else if (ev === 'out_undo' && to === loc) { kind = 'in'; q = num(e.qty_to); }
+    else if (ev === 'move' && to === loc && from !== loc) { kind = 'in'; q = num(e.qty_to); }
+    else if (ev === 'move' && from === loc && to !== loc) { kind = 'out'; q = num(e.qty_to); }
+    else if (ev === 'out' && from === loc) { kind = 'out'; q = num(e.qty_from); }
+    else if (ev === 'out_part' && from === loc) { kind = 'out'; q = num(e.qty_from) !== '' && num(e.qty_to) !== '' ? Math.round((num(e.qty_from) - num(e.qty_to)) * 1000) / 1000 : ''; }
+    if (!kind) return;
+    const r = byId[id] || {};
+    out.push({ at: fmt_(e.at), kind: kind, ev: ev, id: id, part: String(e.part_code || r.part_code || ''), lot: String(r.lot_no || ''), qty: q, unit: String(e.unit || r.unit || ''),
+               by: String(e.by || ''), note: String(e.note || ''), from: from, to: to, dev: String(r.device || '') });
+  });
+  // รายการเก่า (ก่อนเริ่มเก็บ Log)
+  rows.forEach(function (r) {
+    const id = String(r.scan_id), first = String(r.location_original || r.location || '').toUpperCase(), cur = String(r.location || '').toUpperCase();
+    if (String(r.status) === 'deleted') return;
+    if (first === loc && !hasLog[id + '|create']) out.push({ at: fmt_(r.scanned_at), kind: 'in', ev: 'create', id: id, part: String(r.part_code || ''), lot: String(r.lot_no || ''),
+      qty: num(r.qty_original !== '' && r.qty_original != null ? r.qty_original : r.qty), unit: String(r.unit || ''), by: String(r.scanned_by || ''), note: '', from: '', to: loc, dev: String(r.device || ''), legacy: true });
+    if (cur === loc && String(r.status) === 'out' && !hasLog[id + '|out']) out.push({ at: fmt_(r.out_at), kind: 'out', ev: 'out', id: id, part: String(r.part_code || ''), lot: String(r.lot_no || ''),
+      qty: num(r.out_qty !== '' && r.out_qty != null ? r.out_qty : r.qty), unit: String(r.unit || ''), by: String(r.out_by || ''), note: String(r.out_reason || '') + (r.out_job ? ' · Job ' + r.out_job : ''), from: loc, to: '', dev: String(r.device || ''), legacy: true });
+  });
+  out.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
+  return { loc: loc, events: out.slice(0, max), total: out.length };
 }
 
 /**
