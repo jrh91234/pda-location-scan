@@ -1004,3 +1004,5 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .kdh-src.app { background: #e6f0ff; color: #1f5fbf; }
 .kdh-src.kd { background: #fff1db; color: #a35a00; }
 .kdh-kd { background: #fffaf2; }
+.kd-ended { margin: 6px 0; }
+.kd-endbtn { border-color: #c62828; color: #c62828; }

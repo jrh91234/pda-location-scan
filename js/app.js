@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261210-0431'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261210-0450'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5586,9 +5586,11 @@ function renderKdRound() {
   var el = $('kdRound'); if (!el) return;
   var r = KD.count && KD.count.round;
   el.innerHTML = (r
-    ? '<span>📋 รอบนับ' + (r.name ? ' <b>' + esc(r.name) + '</b>' : '') + ' เริ่ม <b>' + esc(fmtWhen(r.start)) + '</b>' + (r.by ? ' · ตั้งโดย ' + esc(r.by) : '') + '</span>'
+    ? '<span>📋 รอบนับ' + (r.name ? ' <b>' + esc(r.name) + '</b>' : '') + ' เริ่ม <b>' + esc(fmtWhen(r.start)) + '</b>' + (r.by ? ' · ตั้งโดย ' + esc(r.by) : '') + '</span>' +
+      (r.end ? '<div class="msg ok small kd-ended">🏁 <b>จบรอบนับแล้ว</b> ' + esc(fmtWhen(r.end)) + (r.endBy ? ' · โดย ' + esc(r.endBy) : '') + ' — สแกนนับ / กดนับเสร็จเพิ่มไม่ได้ (ยังทำใบปรับยอด / โอนยอดเข้าผังได้)</div>' : '')
     : '<span class="muted">ยังไม่ได้ตั้งรอบนับ — เทียบกับของทั้งหมดในแอปตอนนี้</span>') +
     '<button class="btn small" id="kdRoundBtn">' + (r ? 'เริ่มรอบใหม่' : '▶ เริ่มรอบนับ') + '</button>' +
+    (S.view === 'stock' && r ? '<button class="btn small' + (r.end ? '' : ' kd-endbtn') + '" id="kdRoundEnd">' + (r.end ? '↩ เปิดรอบอีกครั้ง' : '🏁 จบรอบนับ') + '</button>' : '') +
     '<button class="btn small" id="kdBaseBtn">⚖ เทียบกับ: <b>' + (kdBase() === 'first' ? 'รอบแรก' : 'Kingdee') + '</b></button>' +
     '<button class="btn small" id="kdRoundsHist">🗂 รอบที่ผ่านมา</button>' +
     (S.view === 'stock' && r ? '<button class="btn small" id="kdAdjust">📑 ใบปรับยอด</button><button class="btn small" id="kdXferAll">📥 โอนยอดเข้าผัง</button><button class="btn small" id="kdXferUndo">↩ กู้คืนที่ถูกเอาออก</button>' : '') +
@@ -5596,6 +5598,7 @@ function renderKdRound() {
     '<button class="btn small primary" id="kdExportStock">⬇ Excel นับสต๊อก</button>';
   $('kdRoundBtn').onclick = openKdRound;
   $('kdRoundsHist').onclick = openCountRounds;
+  if ($('kdRoundEnd')) $('kdRoundEnd').onclick = function () { openKdRoundEnd(!!r.end); };
   if ($('kdAdjust')) $('kdAdjust').onclick = openStockAdjust;
   if ($('kdXferAll')) $('kdXferAll').onclick = function () { kdTransferToMap(''); };
   if ($('kdXferUndo')) $('kdXferUndo').onclick = kdXferRestore;
@@ -5702,6 +5705,32 @@ function openKdRound() {
       setKdCount(d);
       closeModal(); toast('เริ่มรอบนับแล้ว'); kdRefreshViews();
     }, function (err) { toast(err.message, 3000); $('kdrOk').disabled = false; });
+  };
+}
+function kdRoundEnded() { var r = KD.count && KD.count.round; return !!(r && r.end); }
+// จบรอบนับ / เปิดรอบอีกครั้ง (ต้องใส่รหัสแอดมิน · ตรวจซ้ำที่เซิร์ฟเวอร์)
+function openKdRoundEnd(reopen) {
+  if (!S.user) { openUserModal(); return; }
+  var r = KD.count && KD.count.round; if (!r) return;
+  var x = kdCompute(), bins = x.bins, done = 0, rc = 0, prog = 0, tot = (x.sum && x.sum.kBins) || 0;
+  Object.keys(bins).forEach(function (k) { var b = bins[k]; if (!b.sc) return; if (b.marked) done++; else if (b.na) prog++; if (b.stage === 'recount') rc++; });
+  var tg = Object.keys(tagCompute()).length;
+  openModal('<h3>' + (reopen ? '↩ เปิดรอบนับอีกครั้ง' : '🏁 จบรอบนับ') + '</h3>' +
+    '<p class="small">รอบ' + (r.name ? ' <b>' + esc(r.name) + '</b>' : '') + ' เริ่ม <b>' + esc(fmtWhen(r.start)) + '</b>' + (reopen && r.end ? ' · จบเมื่อ ' + esc(fmtWhen(r.end)) : '') + '</p>' +
+    (reopen ? '<p class="small">เปิดแล้วทุกเครื่องกลับมาสแกนนับ / กดนับเสร็จต่อได้ในรอบเดิม (ข้อมูลเดิมยังอยู่ครบ)</p>'
+      : '<div class="small">สรุปตอนนี้: นับเสร็จ <b>' + done.toLocaleString() + '</b>' + (tot ? ' / ' + tot.toLocaleString() : '') + ' ช่อง' + (tot && tot > done + prog ? ' (ยังไม่นับ ' + (tot - done - prog).toLocaleString() + ')' : '') + ' · กอง/พาเลท <b>' + tg + '</b> กอง' +
+          (rc ? '<br>⚠ ยังต้องนับซ้ำ <b>' + rc + '</b> ช่อง' : '') + (prog ? '<br>⚠ กำลังสแกนค้าง (ยังไม่กดนับเสร็จ) <b>' + prog + '</b> ช่อง' : '') + '</div>' +
+        '<p class="small">จบรอบแล้ว <b>ทุกเครื่องสแกนนับ / กดนับเสร็จเพิ่มไม่ได้</b> (รายการที่สแกนไว้ก่อนเวลาจบแต่ยังค้างส่งยังรับได้) · ข้อมูลไม่ถูกลบ ยังดูรายงาน ทำใบปรับยอด และโอนยอดเข้าผังได้ตามปกติ · เปิดรอบอีกครั้งได้ภายหลัง</p>') +
+    '<label>🔒 รหัสแอดมิน</label><input id="krePin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
+    '<div class="actions"><button class="btn primary" id="kreOk">' + (reopen ? 'เปิดรอบอีกครั้ง' : '🏁 ยืนยันจบรอบ') + '</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
+  $('mCancel').onclick = closeModal;
+  $('kreOk').onclick = function () {
+    var pin = $('krePin').value.trim(), btn = this;
+    if (!pin) { $('krePin').focus(); return; }
+    btn.disabled = true;
+    api('endCountRound', { reopen: !!reopen, start: r.start }, S.user, pin).then(function (d) {
+      setKdCount(d); closeModal(); kdRefreshViews(); toast(reopen ? 'เปิดรอบนับอีกครั้งแล้ว' : '🏁 จบรอบนับแล้ว', 3000);
+    }, function (err) { btn.disabled = false; beep(false); toast(err.message, 3500); $('krePin').value = ''; });
   };
 }
 // หน้านับสต๊อก: ใครนับช่องไหนไปแล้วบ้าง (จากรายการที่สแกน แยกตามครั้งที่นับ) → แตะช่องเพื่อไปช่องนั้น
@@ -6382,6 +6411,7 @@ function kdTableHtml(b, compact) {
 }
 // หน้านับสต๊อก: แตะช่อง / สแกน QR ช่อง / เลือกจากผลค้นหา → เข้าโหมดสแกนนับช่องนั้นทันที (ไม่ผ่านหน้าต่างกลางทาง)
 function startCountCell(code) {
+  if (kdRoundEnded()) { closeModal(); beep(false); toast('🏁 รอบนับนี้จบแล้ว — นับเพิ่มไม่ได้ (ให้แอดมินกด "เปิดรอบอีกครั้ง" ถ้าจำเป็น)', 4000); return; }
   if (locLocked(code)) { closeModal(); beep(false); toast(lockedLocMsg(code), 3500); return; }
   closeModal();
   var ro = kdSameCounter(code); // คนเดิม: เข้าไปดูได้ แต่บันทึก / กดนับเสร็จไม่ได้
