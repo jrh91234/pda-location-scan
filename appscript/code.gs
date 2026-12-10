@@ -19,7 +19,7 @@ const TZ = 'Asia/Bangkok';
 const MAX_BATCH = 50;
 
 // ======================= Web App =======================
-const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
+const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, endCountRound: endCountRound, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
   getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
@@ -1215,6 +1215,19 @@ function setCountRound(opt, by) {
   PropertiesService.getScriptProperties().setProperty('COUNT_ROUND', JSON.stringify(round));
   return getCountState();
 }
+/** จบรอบนับ (ห้ามสแกนนับ / กดนับเสร็จเพิ่ม · ข้อมูลยังอยู่ ใช้ทำใบปรับยอด / โอนเข้าผังได้) · opt.reopen = เปิดรอบอีกครั้ง · ต้องใส่รหัสแอดมิน */
+function endCountRound(opt, by, pin) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  opt = opt || {};
+  const round = countRound_();
+  if (!round || !round.start) throw new Error('ยังไม่ได้ตั้งรอบนับ');
+  if (opt.start && String(opt.start) !== String(round.start)) throw new Error('รอบนับเปลี่ยนไปแล้ว — รีเฟรชแล้วลองใหม่');
+  if (opt.reopen) { delete round.end; delete round.endBy; round.reopenAt = fmt_(new Date()); round.reopenBy = clean_(by, 60); }
+  else { if (round.end) return getCountState(); round.end = fmt_(new Date()); round.endBy = clean_(by, 60); }
+  PropertiesService.getScriptProperties().setProperty('COUNT_ROUND', JSON.stringify(round));
+  return getCountState();
+}
+function countRoundEnded_(round) { return !!(round && round.end); }
 /** กด / ยกเลิก "นับช่องนี้เสร็จ" · pass 2 = นับซ้ำ */
 function markBinCounted(loc, done, by, pass, mid) {
   loc = clean_(loc, 30); mid = clean_(mid, 64);
@@ -1225,6 +1238,7 @@ function markBinCounted(loc, done, by, pass, mid) {
   try {
     const sh = markSheet_();
     const last = sh.getLastRow();
+    if (countRoundEnded_(countRound_())) throw new Error('รอบนับนี้จบแล้ว (' + String(countRound_().end).slice(0, 16) + ') — กดนับเสร็จเพิ่มไม่ได้ ให้แอดมินเปิดรอบอีกครั้งถ้าจำเป็น');
     if (mid && last > 1 && sh.getLastColumn() >= 6 && sh.getRange(2, 6, last - 1, 1).getValues().some(function (r) { return String(r[0]) === mid; })) return getCountState();
     const row = last + 1;
     sh.getRange(row, 1).setNumberFormat('@'); // เก็บเวลาเป็นข้อความ ไม่ให้ชีตแปลงโซนเวลา
@@ -1349,6 +1363,10 @@ function saveCountScans(items, roundStart, roundName) {
       const qr = chk.text;
       if (!id || !qr || !loc) { results.push({ scan_id: id, result: 'invalid', error: 'ข้อมูลไม่ครบ (QR / Location)' }); return; }
       if (chk.error) { results.push({ scan_id: id, result: 'invalid', error: chk.error }); return; }
+      // รอบจบแล้ว: รับเฉพาะรายการที่สแกนก่อนเวลาจบ (ค้างส่งจากเครื่องที่ออฟไลน์)
+      if (round && round.end && rs === String(round.start || '') && !byId[id] && !(function (d) { return !isNaN(d) && fmt_(d) <= String(round.end); })(new Date(it.scanned_at))) {
+        results.push({ scan_id: id, result: 'invalid', error: 'รอบนับนี้จบแล้ว (' + String(round.end).slice(0, 16) + ') — บันทึกเพิ่มไม่ได้' }); return;
+      }
       if (chk.fixed && chk.parsed) Object.assign(it, chk.parsed);
       if (byId[id]) { results.push({ scan_id: id, result: 'exists' }); return; }
       const itemRs = clean_(it.round_start != null ? it.round_start : rs, 30);
