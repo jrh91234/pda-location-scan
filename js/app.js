@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261210-0450'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261210-1033'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2785,16 +2785,22 @@ function partImgIds(code) {
   return (sp && WHIMG.img[wkey(sp)]) || WHIMG.img[wkey(code)] || [];
 }
 function whImgSrc(fid, size) { return 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=w' + size; }
+// โหลดรูปจาก lh3 ไม่ได้ (บางเครื่อง/บางเครือข่าย โดยเฉพาะรูปขนาดใหญ่) → ลองลิงก์ thumbnail ของ Drive · ไม่ได้อีก = ซ่อน/แจ้ง
+function whImgErr(fid, size, hide) {
+  return 'onerror="if(!this.dataset.f){this.dataset.f=1;this.src=\'https://drive.google.com/thumbnail?id=' + esc(encodeURIComponent(fid)) + '&sz=w' + size + '\'}else{' +
+    (hide ? 'this.style.display=\'none\'' : 'this.outerHTML=\'<div class=&quot;small muted pad&quot;>โหลดรูปไม่ได้</div>\'') + '}"';
+}
 // รูปย่อ (แตะเพื่อดูใหญ่) — คืน '' ถ้าไม่มีรูปของ part นี้
 function partThumbHtml(code) {
   var ids = partImgIds(code); if (!ids.length) return '';
-  return '<img class="part-thumb" loading="lazy" alt="" data-whimg="' + esc(code) + '" src="' + esc(whImgSrc(ids[0], 120)) + '" onerror="this.style.display=\'none\'">';
+  return '<img class="part-thumb" loading="lazy" alt="" data-whimg="' + esc(code) + '" src="' + esc(whImgSrc(ids[0], 120)) + '" ' + whImgErr(ids[0], 120, true) + '>';
 }
 function openPartImgs(code) {
   var ids = partImgIds(code); if (!ids.length) return;
   var ns = partNameSpec(code);
   openModal('<h3>' + esc(code) + '</h3><div class="muted small">' + esc(ns[0] || '') + (ns[1] ? ' · ' + esc(ns[1]) : '') + '</div>' +
-    '<div class="photo-grid">' + ids.map(function (f) { return '<div class="photo"><img alt="" src="' + esc(whImgSrc(f, 600)) + '"></div>'; }).join('') + '</div>' +
+    '<div class="photo-grid">' + ids.map(function (f) { return '<div class="photo"><a href="https://drive.google.com/file/d/' + esc(encodeURIComponent(f)) + '/view" target="_blank" rel="noopener"><img alt="" src="' + esc(whImgSrc(f, 1000)) + '" ' + whImgErr(f, 1000) + '></a></div>'; }).join('') + '</div>' +
+    '<div class="small muted">แตะรูปเพื่อเปิดขนาดเต็ม (Google Drive)</div>' +
     '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
 }
