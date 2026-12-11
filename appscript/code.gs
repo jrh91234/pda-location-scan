@@ -2349,10 +2349,16 @@ function kingdeePoll() {
     }
     props.setProperty('KD_SNAP_AT', snapAt);
     props.deleteProperty('KD_POLL_ERR');
+<<<<<<< HEAD
     let auto = 0, lots = 0;
     try { lots = kdAutoLot_(cur); } catch (e3) { console.error('kdAutoLot_ failed: ' + e3); }
     try { auto = kdAutoOut_(cur); } catch (e2) { console.error('kdAutoOut_ failed: ' + e2); }
     return { snapAt: snapAt, rows: nCur, moves: moves.length, first: !nPrev, autoOut: auto, autoLot: lots };
+=======
+    let auto = 0;
+    try { auto = kdAutoOut_(cur); } catch (e2) { console.error('kdAutoOut_ failed: ' + e2); }
+    return { snapAt: snapAt, rows: nCur, moves: moves.length, first: !nPrev, autoOut: auto };
+>>>>>>> 2410d9aefec1d6202c0978767d16452bf64ae286
   } catch (err) {
     props.setProperty('KD_POLL_ERR', fmt_(new Date()) + ' ' + ((err && err.message) || err));
     throw err;
@@ -2443,6 +2449,7 @@ function kdAutoOut_(cur) {
   }
 }
 
+<<<<<<< HEAD
 // ===== กล่องในผังที่ไม่มี Lot → เติม Lot จาก Kingdee ให้อัตโนมัติ =====
 // เงื่อนไข: ช่องเดียวกัน + รหัสสินค้าเดียวกัน (Spec มาจากรหัส จึงตรงกันด้วย) + หน่วยเดียวกัน
 //  + ยอดของกล่อง = ยอด Kingdee ของ Lot นั้นที่ยังไม่มีกล่องในผังรองรับ และต้องมี Lot ที่ตรงแบบนี้ Lot เดียวเท่านั้น
@@ -2501,6 +2508,8 @@ function kdAutoLot_(cur) {
   }
 }
 
+=======
+>>>>>>> 2410d9aefec1d6202c0978767d16452bf64ae286
 // เทียบ 2 รอบ → in (เข้า) / out (ออก) / move (รหัส+Lot เดียวกัน ลดที่ช่องหนึ่ง เพิ่มอีกช่องในรอบเดียวกัน)
 function kdDiff_(prev, cur) {
   const byPL = {}, seen = {};
