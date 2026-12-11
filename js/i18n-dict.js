@@ -8244,6 +8244,22 @@ window.I18N_DICT = {
 "pcs",
 "张"
 ],
+"🚫 ไม่รวมยอดโอนจากนับสต๊อก": [
+"🚫 Exclude stock-count transfers",
+"🚫 不含盘点转入"
+],
+"✓ 🚫 ไม่รวมยอดโอนจากนับสต๊อก": [
+"✓ 🚫 Exclude stock-count transfers",
+"✓ 🚫 不含盘点转入"
+],
+"(ไม่รวมยอดโอนจากนับสต๊อก)": [
+"(excluding stock-count transfers)",
+"(不含盘点转入)"
+],
+"(ไม่รวมโอนจากนับสต๊อก)": [
+"(excluding stock-count transfers)",
+"(不含盘点转入)"
+],
 "ณ": [
 "as of",
 "截至"

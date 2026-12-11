@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261210-1033'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261211-0414'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3018,6 +3018,7 @@ var MAP = { data: (function () { var c = storeJson('pda_map_data'); return c && 
   from: store('pda_map_from') || '', to: store('pda_map_to') || '' };
 MAP.items = storeJson('pda_map_items') || []; MAP.itemsSig = MAP.items.length ? (store('pda_map_sig') || '') : '';
 MAP.q = ''; MAP.findAll = false;
+MAP.noXfer = store('pda_map_noxfer') === '1'; // ไม่นับยอดที่โอนมาจากการนับสต๊อก เป็น "สแกน/แก้ในช่วง"
 var TRAIL_N = 10;
 MAP.live = store('pda_map_live') !== '0'; MAP.loadedAt = 0; MAP.fresh = {};
 var MAP_LIVE_MS = 30000;
@@ -3080,6 +3081,8 @@ function renderMap() {
         '</div>') +
         (!KDV && MAP.mode === 'custom' ? '<div class="kdm-dates map-dates"><label>ตั้งแต่ <input type="date" id="mapFrom" class="field" value="' + esc(MAP.from) + '" max="' + workDay() + '"></label>' +
           '<label>ถึง <input type="date" id="mapTo" class="field" value="' + esc(MAP.to) + '" max="' + workDay() + '"></label></div>' : '') +
+        (KDV ? '' : '<button class="btn small' + (MAP.noXfer ? ' active' : '') + '" id="mapNoXfer" title="ไม่นับกล่องที่โอนเข้าผังจากการนับสต๊อกเป็น &quot;สแกน/แก้&quot; ในช่วงที่เลือก (ยังนับถ้ามีการแก้ยอดจริงหลังโอน)">' +
+          (MAP.noXfer ? '✓ ' : '') + '🚫 ไม่รวมยอดโอนจากนับสต๊อก</button>') +
         '<button class="btn small live-btn' + (MAP.live ? ' active' : '') + '" id="mapLive" title="โหลดผังใหม่เองทุก 30 วินาที (เฉพาะตอนเปิดหน้าผังอยู่)">' +
           '<i class="live-dot"></i>อัปเดตอัตโนมัติ</button><span id="mapAge" class="muted small map-age"></span>' +
         (KDV ? '' : '<button class="btn small' + (MAP.trail ? ' active' : '') + '" id="mapTrail" title="แสดงลูกศร 10 Action ล่าสุด (บันทึก / ย้าย / แก้ยอด / ลบ)">➜ ' + TRAIL_N + ' Action ล่าสุด</button>') +
@@ -3098,7 +3101,7 @@ function renderMap() {
     (STV ? '<div id="tvPanel"></div>' : '') +
     (KDV ? '<div id="mapOut"></div>' : '<div id="mapRecent"></div>' +
       '<div id="mapLegend" class="map-legend small"><span><i class="lg empty"></i>ว่าง</span><span><i class="lg used"></i>มีของ</span>' +
-        '<span><i class="lg today"></i>สแกน/แก้ ' + esc(mapRangeLabel()) + '</span><span><i class="lg cur"></i>Location ปัจจุบัน</span>' +
+        '<span><i class="lg today"></i>สแกน/แก้ ' + esc(mapRangeLabel()) + (MAP.noXfer ? ' (ไม่รวมโอนจากนับสต๊อก)' : '') + '</span><span><i class="lg cur"></i>Location ปัจจุบัน</span>' +
         '<span><i class="lg hot"></i>เคลื่อนไหวใน 1 ชม.</span><span><i class="lg latest"></i>ล่าสุด</span>' +
         (MAP.trail ? '<span><i class="lg-trail"></i><i class="trail-badge">1</i>' + TRAIL_N + ' Action ล่าสุด เรียงตามเวลา (1 = ล่าสุด, จาง = เก่ากว่า)</span><span><i class="lg-move"></i>ย้ายของ: ต้นทาง → ปลายทาง</span>' : '') + '</div>' +
       '<div id="mapOut"></div><div id="rpDock" class="rp-dock"></div>');
@@ -3128,6 +3131,7 @@ function renderMap() {
     if (MAP.live && Date.now() - MAP.loadedAt > MAP_LIVE_MS) loadMap();
     toast(MAP.live ? 'เปิดอัปเดตอัตโนมัติ (ทุก 30 วินาที)' : 'ปิดอัปเดตอัตโนมัติ');
   };
+  if ($('mapNoXfer')) $('mapNoXfer').onclick = function () { MAP.noXfer = !MAP.noXfer; store('pda_map_noxfer', MAP.noXfer ? '1' : '0'); renderMap(); };
   if ($('mapTrail')) $('mapTrail').onclick = function () { MAP.trail = !MAP.trail; store('pda_map_trail', MAP.trail ? '1' : '0'); renderMap(); };
   if (STV) { stkTvInit(); stkHelpInit(); renderKdSnap(); renderKdRound(); bindKdFind(); $('stkPick').onclick = function () { openLocationPicker({ title: 'เลือกช่องที่จะนับ', current: S.location, onPick: startCountCell }); }; kdCheck(); loadCount(); loadCountScans(); } else if (KDV) { bindKdTop(); kdCheck(); loadCount(); }
   bindMapSearch();
@@ -3225,7 +3229,7 @@ function mapAllItems() {
   var seen = {};
   var out = MAP.items.map(function (r) {
     seen[r[0] + '|' + r[1] + '|' + r[2] + '|' + r[3]] = 1;
-    return { loc: r[0], part: String(r[1] || ''), lot: String(r[2] || ''), at: r[3], qty: r[4], unit: r[5], by: String(r[6] || ''), ed: String(r[7] || '') };
+    return { loc: r[0], part: String(r[1] || ''), lot: String(r[2] || ''), at: r[3], qty: r[4], unit: r[5], by: String(r[6] || ''), ed: String(r[7] || ''), cx: !!r[8] };
   });
   // รายการรอส่ง + ที่เครื่องนี้เพิ่งส่งขึ้นไปแต่ผังยังไม่ได้โหลดใหม่
   S.recent.forEach(function (r) {
@@ -3478,7 +3482,8 @@ function fmtDay(d) { var m = /^(\d{4})-(\d\d)-(\d\d)/.exec(d || ''); return m ? 
 function mapRangeCounts(r) {
   var out = {};
   mapAllItems().forEach(function (it) {
-    var at = it.ed && it.ed > String(it.at) ? it.ed : it.at, d = workShiftDate(at);
+    // กรองยอดโอนจากการนับสต๊อก: ไม่ใช้เวลาสแกนนับ (นับเฉพาะถ้ามีการแก้ยอดจริงทีหลัง)
+    var at = MAP.noXfer && it.cx ? it.ed : it.ed && it.ed > String(it.at) ? it.ed : it.at, d = at ? workShiftDate(at) : '';
     if (d && d >= r.from && d <= r.to) out[it.loc] = (out[it.loc] || 0) + 1;
   });
   return out;
@@ -3492,7 +3497,9 @@ function renderMapGrid() {
     return;
   }
   var map = MAP.data.map || {}, pend = mapPendingByLoc(), lay = mapLayout();
-  var rng = isKdView() ? null : mapRange(), rc = rng && MAP.mode !== 'today' ? mapRangeCounts(rng) : null;
+  var rng = isKdView() ? null : mapRange();
+  if (!rng && MAP.noXfer && !isKdView()) rng = { from: workDay(), to: workDay() };
+  var rc = rng && (MAP.mode !== 'today' || MAP.noXfer) ? mapRangeCounts(rng) : null;
   function info(code) {
     var m = map[code] || { n: 0, today: 0 }, p = pend[code] || 0;
     return { n: m.n + p, today: rc ? (rc[code] || 0) : m.today + p, last: m.last, by: m.by, ev: m.ev };
@@ -3515,6 +3522,7 @@ function renderMapGrid() {
   });
   if (KDV) renderKdSummary(kdx); else $('mapSum').innerHTML = 'ทั้งคลัง: มีของ <b>' + used + '</b> / ' + all + ' Location · ' + esc(mapRangeLabel()) + ' <b>' + usedToday + '</b>' +
     ' &nbsp;|&nbsp; โซน ' + esc(shown.join(' + ')) + ': <b>' + zUsed + '</b> / ' + zAll + ' · ' + esc(mapRangeLabel()) + ' <b>' + zToday + '</b>' +
+    (MAP.noXfer ? ' <span class="muted">(ไม่รวมยอดโอนจากนับสต๊อก)</span>' : '') +
     (MAP.err ? ' <span class="err-text">(อัปเดตไม่ได้: ' + esc(MAP.err) + ')</span>' : '');
 
   function zoneHtml(zone) {
