@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261210-1033'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261211-1353'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7560,7 +7560,7 @@ function exportStockCount() {
 }
 
 // ===== ความเคลื่อนไหว Kingdee (เซิร์ฟเวอร์เทียบยอดทุก 10 นาที → ชีต KingdeeMoves) =====
-// moves: [at, type(in|out|move), part, lot, from, to, qty, unit, name, match(ok|kd_only)]
+// moves: [at, type(in|out|move), part, lot, from, to, qty, unit, name, match(ok|kd_only|auto)] · auto = Kingdee จ่ายออกยอดตรงกล่องในผัง เซิร์ฟเวอร์หักกล่องออกให้แล้ว
 var KDM = { moves: storeJson('pda_kdm') || [], appOnly: [], lastPoll: '', snapAt: '', err: '', loadedAt: 0, loading: false,
   range: store('pda_kdm_range') || 'today', more: 0, trail: store('pda_kdm_trail') !== '0',
   from: store('pda_kdm_from') || '', to: store('pda_kdm_to') || '', rm: [], rmKey: '', rmLoading: false, rmErr: '' };
@@ -7599,7 +7599,7 @@ function loadKdMoves() {
     KDM.moves = d.moves || []; KDM.appOnly = d.appOnly || []; KDM.lastPoll = d.lastPoll; KDM.snapAt = d.snapAt; KDM.err = d.err; KDM.dataSince = d.dataSince || '';
     storeJson('pda_kdm', KDM.moves.slice(0, 300));
     if (S.view === 'scan') renderKdLoc();
-    if (S.view === 'kd') { renderKdSnap(); renderKdMoves(); if (changed && MAP.data) renderMapGrid(); }
+    if (S.view === 'kd') { renderKdSnap(); renderKdMoves(); if (changed && MAP.data) { renderMapGrid(); loadMap(); } } // เซิร์ฟเวอร์อาจหักกล่องที่ Kingdee จ่ายออกไปแล้ว → โหลดผังใหม่
   }, function (err) {
     KDM.loading = false; KDM.err = err.message;
     if (S.view === 'kd') renderKdMoves();
@@ -7647,7 +7647,7 @@ function kdmRowHtml(m, showLoc) {
   return '<button type="button" class="find-item kdm-row" data-kdmloc="' + esc(m[5] || m[4]) + '">' +
     '<span class="kd-ico">' + t[0] + '</span><span class="find-main">' +
     '<span class="find-top">' + (showLoc !== false ? where + ' ' : '') + '<b>' + t[1] + ' ' + sign + kdFmt(m[6]) + '</b> <span class="small muted">' + esc(m[7]) + '</span>' +
-      (m[9] === 'kd_only' ? ' <span class="kdm-flag" title="Kingdee มีรายการนี้ แต่วันนี้ยังไม่มีใครสแกนในแอป">ไม่ได้สแกน</span>' : m[9] === 'ok' ? ' <span class="kdm-ok" title="แอปมีการสแกนรายการนี้ในวันเดียวกัน">✓ สแกนแล้ว</span>' : '') + '</span>' +
+      (m[9] === 'auto' ? ' <span class="kdm-ok" title="ยอดที่ Kingdee จ่ายตรงกับกล่องในผัง → ระบบเอากล่องออกจากผังให้อัตโนมัติ">🤖 หักออกจากผังแล้ว</span>' : m[9] === 'kd_only' ? ' <span class="kdm-flag" title="Kingdee มีรายการนี้ แต่วันนี้ยังไม่มีใครสแกนในแอป">ไม่ได้สแกน</span>' : m[9] === 'ok' ? ' <span class="kdm-ok" title="แอปมีการสแกนรายการนี้ในวันเดียวกัน">✓ สแกนแล้ว</span>' : '') + '</span>' +
     '<span class="find-sub">' + esc(m[2]) + (m[3] ? ' · Lot ' + esc(m[3]) : '') + ((m[8] || info.name) ? ' · ' + esc(m[8] || info.name) : '') + (kdSpecOf(m[2]) ? ' · ' + kdSpecHtml(m[2]) : '') + '</span>' +
     '<span class="find-sub muted">' + esc(fmtWhen(m[0])) + ' · ' + esc(agoText(m[0])) + '</span></span></button>';
 }
@@ -7762,7 +7762,7 @@ function exportKdmDaily() {
     XLSX.utils.book_append_sheet(wb, ws3, 'ตามชั่วโมง');
     var ws2 = XLSX.utils.json_to_sheet(list.slice().reverse().map(function (m) {
       return { 'เวลา': m[0], 'วันทำงาน': workShiftDate(m[0]), 'ประเภท': (KDM_TYPE[m[1]] || ['', m[1]])[1], 'รหัส': m[2], 'Lot': m[3], 'จากช่อง': m[4], 'ไปช่อง': m[5], 'จำนวน': m[6], 'หน่วย': m[7], 'ชื่อ': m[8], 'Spec': kdSpecOf(m[2]),
-        'ในแอป': m[9] === 'ok' ? 'สแกนแล้ว' : m[9] === 'kd_only' ? 'ไม่ได้สแกน' : '' };
+        'ในแอป': m[9] === 'auto' ? 'หักออกจากผังอัตโนมัติ' : m[9] === 'ok' ? 'สแกนแล้ว' : m[9] === 'kd_only' ? 'ไม่ได้สแกน' : '' };
     }));
     ws2['!cols'] = [19, 11, 7, 14, 12, 12, 12, 10, 6, 30, 16, 10].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws2, 'รายการ');

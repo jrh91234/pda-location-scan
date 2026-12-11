@@ -2349,10 +2349,94 @@ function kingdeePoll() {
     }
     props.setProperty('KD_SNAP_AT', snapAt);
     props.deleteProperty('KD_POLL_ERR');
-    return { snapAt: snapAt, rows: nCur, moves: moves.length, first: !nPrev };
+    let auto = 0;
+    try { auto = kdAutoOut_(cur); } catch (e2) { console.error('kdAutoOut_ failed: ' + e2); }
+    return { snapAt: snapAt, rows: nCur, moves: moves.length, first: !nPrev, autoOut: auto };
   } catch (err) {
     props.setProperty('KD_POLL_ERR', fmt_(new Date()) + ' ' + ((err && err.message) || err));
     throw err;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ===== Kingdee จ่ายออก → หักกล่องในผังให้อัตโนมัติ (กันสับสนว่าของยังอยู่ในช่อง) =====
+// เงื่อนไข (ต้องครบทุกข้อ):
+//  1) Kingdee มีรายการ "ออก" (type out) ของ ช่อง + รหัส + Lot ภายใน 3 วันที่ผ่านมา
+//  2) ในผังยังมีกล่อง รหัส + Lot นั้นในช่องนั้น ที่สแกนเข้าก่อนเวลาที่ Kingdee จ่าย
+//  3) ยอดตรง: มีกล่องเดียวที่จำนวน = ยอดที่ Kingdee จ่าย (หรือรวมทุกกล่องที่เข้าเงื่อนไข = ยอดที่จ่าย)
+//  4) ผังยังมีของมากกว่า Kingdee ตอนนี้อย่างน้อยเท่ายอดที่จ่าย (ถ้ามีคนกดเอาออกในแอปแล้ว จะไม่หักซ้ำ)
+// กล่องที่เคยถูกหักอัตโนมัติแล้วมีคนกดยกเลิกเอาออก จะไม่ถูกหักอีก · บันทึกใน Log เป็น "เอาออก" โดย KD_AUTO_BY
+const KD_AUTO_BY = 'Kingdee (อัตโนมัติ)';
+const KD_AUTO_REF = 'KD-AUTO';
+const KD_AUTO_HOURS = 72;
+const KD_TEST_RE = /test|ทดสอบ/i;
+function kdAutoKey_(at, loc, part, lot, q) { return [at, loc, part, lot, Math.round(Number(q) * 1000) / 1000].join('|'); }
+function kdAutoOut_(cur) {
+  const mvSh = book_().getSheetByName(KD_MOVE_SHEET);
+  if (!mvSh || mvSh.getLastRow() < 2) return 0;
+  const since = fmt_(new Date(Date.now() - KD_AUTO_HOURS * 3600000));
+  // ไล่จากท้ายชีต (ใหม่สุด) ย้อนไปถึง 3 วัน
+  const n = mvSh.getLastRow() - 1, take = Math.min(n, 3000);
+  const vals = mvSh.getRange(n - take + 2, 1, take, KD_MOVE_HEADERS.length).getValues();
+  const outs = [], ins = {};
+  for (let i = vals.length - 1; i >= 0; i--) {
+    const r = vals[i], at = fmt_(r[0]);
+    if (at < since) break;
+    const q = Number(r[6]) || 0; if (!(q > 0)) continue;
+    if (String(r[1]) === 'in') { ins[at + '|' + String(r[5]).trim() + '|' + String(r[2]).trim() + '|' + q] = 1; continue; }
+    if (String(r[1]) !== 'out') continue;
+    outs.push({ at: at, part: String(r[2]).trim(), lot: String(r[3]).trim(), loc: String(r[4]).trim(), q: q });
+  }
+  // รอบเดียวกัน ช่องเดียวกัน รหัสเดียวกัน ยอดเท่ากัน "ออก" Lot หนึ่ง "เข้า" อีก Lot = แก้ Lot ใน Kingdee ไม่ใช่จ่ายออกจริง → ไม่หัก
+  const real = outs.filter(function (m) { return !ins[m.at + '|' + m.loc + '|' + m.part + '|' + m.q]; });
+  if (!real.length) return 0;
+  real.reverse(); // เก่า → ใหม่
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return 0;
+  try {
+    // รายการที่ทำไปแล้ว / กล่องที่เคยหักอัตโนมัติ (ไม่ทำซ้ำ)
+    const done = {}, autoIds = {};
+    readLog_().forEach(function (e) {
+      if (String(e.ref || '').indexOf(KD_AUTO_REF) !== 0) return;
+      autoIds[String(e.scan_id)] = 1;
+      const k = String(e.note || '').match(/\[KD:([^\]]+)\]/); if (k) done[k[1]] = 1;
+    });
+    const sh = sheet_(), rows = readAll_(sh), byKey = {};
+    rows.forEach(function (r) {
+      if (gone_(r.status) || KD_TEST_RE.test(String(r.scanned_by || ''))) return;
+      const k = String(r.location).trim() + '|' + String(r.part_code).trim() + '|' + String(r.lot_no).trim();
+      (byKey[k] || (byKey[k] = [])).push(r);
+    });
+    const eq = function (a, b) { return Math.abs(a - b) <= Math.max(1, Math.abs(a)) * 0.0005; };
+    const qOf = function (r) { return r.qty === '' || r.qty == null || isNaN(Number(r.qty)) ? null : Number(r.qty); };
+    const now = new Date(), events = [];
+    real.forEach(function (m) {
+      const key = kdAutoKey_(m.at, m.loc, m.part, m.lot, m.q);
+      if (done[key]) return;
+      const k = m.loc + '|' + m.part + '|' + m.lot, list = (byKey[k] || []).filter(function (r) { return !gone_(r.status); });
+      if (!list.length) return;
+      const appTot = list.reduce(function (s, r) { const v = qOf(r); return s + (v == null ? 0 : v); }, 0);
+      const kdNow = cur[k] ? cur[k].q : 0;
+      if (appTot - kdNow < m.q - Math.max(1, m.q) * 0.0005) return; // ผังไม่ได้เกิน Kingdee → มีคนหักแล้ว / ยอดไม่เกี่ยวกัน
+      const ok = list.filter(function (r) { return qOf(r) != null && !autoIds[String(r.scan_id)] && fmt_(r.scanned_at) <= m.at; });
+      ok.sort(function (a, b) { return fmt_(a.scanned_at) < fmt_(b.scanned_at) ? -1 : 1; }); // กล่องเก่าออกก่อน
+      let pick = ok.filter(function (r) { return eq(qOf(r), m.q); }).slice(0, 1);
+      if (!pick.length && ok.length > 1 && eq(ok.reduce(function (s, r) { return s + qOf(r); }, 0), m.q)) pick = ok;
+      if (!pick.length) return;
+      done[key] = 1;
+      pick.forEach(function (r) {
+        const cq = qOf(r), reason = 'Kingdee จ่ายออก ' + m.q + ' (' + m.at + ')';
+        const set = { status: 'out', out_by: KD_AUTO_BY, out_at: now, out_reason: reason, out_qty: cq, out_job: '' };
+        Object.keys(set).forEach(function (h) { sh.getRange(r._row, HEADERS.indexOf(h) + 1).setValue(set[h]); r[h] = set[h]; });
+        autoIds[String(r.scan_id)] = 1;
+        events.push({ scan_id: r.scan_id, event: 'out', part_code: r.part_code, qr_raw: r.qr_raw, location_from: r.location,
+                      qty_from: cq, qty_to: 0, unit: r.unit, by: KD_AUTO_BY, at: now,
+                      note: reason + ' · ยอดตรงกับกล่องในผัง → หักออกอัตโนมัติ [KD:' + key + ']', ref: KD_AUTO_REF });
+      });
+    });
+    logEvents_(events);
+    return events.length;
   } finally {
     lock.releaseLock();
   }
@@ -2418,6 +2502,7 @@ function getKingdeeMoves(opt) {
       const part = String(e.part_code || ''), from = String(e.location_from || ''), to = String(e.location_to || '');
       if (to) idx[day + '|' + part + '|to|' + to] = 1;
       if (from) idx[day + '|' + part + '|from|' + from] = 1;
+      if (String(e.ref || '') === KD_AUTO_REF) { const k = String(e.note || '').match(/\[KD:([^\]]+)\]/); if (k) idx['auto|' + k[1]] = 1; }
       if (ev === 'move' && day === today) appMoves.push([at, part, from, to, String(e.by || '')]);
     });
     const kdIdx = {};
@@ -2427,7 +2512,7 @@ function getKingdeeMoves(opt) {
       if (to) kdIdx[day + '|' + part + '|' + to] = 1;
       const ok = t === 'move' ? !!(idx[day + '|' + part + '|from|' + from] || idx[day + '|' + part + '|to|' + to])
         : t === 'in' ? !!idx[day + '|' + part + '|to|' + to] : !!idx[day + '|' + part + '|from|' + from];
-      m.push(ok ? 'ok' : 'kd_only');
+      m.push(t === 'out' && idx['auto|' + kdAutoKey_(m[0], from, part, m[3], m[6])] ? 'auto' : ok ? 'ok' : 'kd_only');
     });
     appMoves.forEach(function (a) {
       if (!kdIdx[today + '|' + a[1] + '|' + a[2]] && !kdIdx[today + '|' + a[1] + '|' + a[3]]) appOnly.push(a);
