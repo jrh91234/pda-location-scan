@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261211-1353'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261211-1409'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -65,7 +65,7 @@ function itemLines(r, qtyHtml, locHtml) {
     line('ชื่อ', ((b.name || partNameSpec(r.part_code)[0]) ? esc(b.name || partNameSpec(r.part_code)[0]) : '') + (r.part_code ? pkwBtnHtml(r.part_code) : ''), 'il-name') +
     line('Spec', (b.spec || kdSpecOf(r.part_code)) ? esc(b.spec || kdSpecOf(r.part_code)) : '', 'il-spec') + // BOM ก่อน ไม่มี → ใช้ Spec จาก Kingdee
     line('จำนวน', qtyHtml !== undefined ? qtyHtml : esc(fmtQty(r.qty, r.unit))) +
-    line('Lot', (r.lot_no ? esc(r.lot_no) : '') + (r.pkg_ref ? ' <span class="muted small">· Pkg ' + esc(r.pkg_ref) + '</span>' : '')) +
+    line('Lot', (r.lot_no ? esc(r.lot_no) + lotKdTag(r) : '') + (r.pkg_ref ? ' <span class="muted small">· Pkg ' + esc(r.pkg_ref) + '</span>' : '')) +
     line('Location', locHtml !== undefined ? locHtml : (r.location ? '<span class="loc-pill">' + esc(r.location) + '</span>' : '')) +
     (r.note ? line('หมายเหตุ', '<span class="note-v">📝 ' + esc(r.note) + '</span>') : '') +
   '</div>';
@@ -995,7 +995,7 @@ function openQtyModal(opts) {
   var cur = rec.qty !== '' && rec.qty != null ? String(rec.qty) : '';
   openModal('<h3>แก้ยอด</h3>' +
     '<div class="card-lite"><b>' + esc(rec.part_code || rec.qr_raw) + '</b>' +
-      (rec.lot_no ? '<br>Lot ' + esc(rec.lot_no) : '') +
+      (rec.lot_no ? '<br>Lot ' + esc(rec.lot_no) + lotKdTag(rec) : '') +
       (rec.location ? '<br>Location <b>' + esc(rec.location) + '</b>' : '') +
       (cur !== '' ? '<br><span class="muted">ยอดปัจจุบัน ' + esc(fmtQty(rec.qty, rec.unit)) + '</span>' : '') + '</div>' +
     '<label>ยอดใหม่' + (rec.unit ? ' (' + esc(rec.unit) + ')' : '') + '</label>' +
@@ -3221,11 +3221,14 @@ function bkkMin(at) {
   var d = new Date(t + 7 * 3600000);
   return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes());
 }
+// Lot ที่เซิร์ฟเวอร์เติมให้จาก Kingdee (กล่องสแกนเข้าโดยไม่มี Lot · ช่อง+รหัส+ยอดตรงกับ Kingdee) — note มีคำว่า "Lot ดึงจาก Kingdee"
+var LOT_KD_HTML = '<span class="lot-kd" title="กล่องนี้สแกนเข้าโดยไม่มี Lot — ระบบเติม Lot ให้จาก Kingdee เพราะช่อง รหัส และยอดตรงกัน">(ดึงจาก Kingdee)</span>';
+function lotKdTag(r) { return r && String(r.note || '').indexOf('Lot ดึงจาก Kingdee') >= 0 ? ' ' + LOT_KD_HTML : ''; }
 function mapAllItems() {
   var seen = {};
   var out = MAP.items.map(function (r) {
     seen[r[0] + '|' + r[1] + '|' + r[2] + '|' + r[3]] = 1;
-    return { loc: r[0], part: String(r[1] || ''), lot: String(r[2] || ''), at: r[3], qty: r[4], unit: r[5], by: String(r[6] || ''), ed: String(r[7] || '') };
+    return { loc: r[0], part: String(r[1] || ''), lot: String(r[2] || ''), at: r[3], qty: r[4], unit: r[5], by: String(r[6] || ''), ed: String(r[7] || ''), lotKd: !!r[8] };
   });
   // รายการรอส่ง + ที่เครื่องนี้เพิ่งส่งขึ้นไปแต่ผังยังไม่ได้โหลดใหม่
   S.recent.forEach(function (r) {
@@ -4127,7 +4130,7 @@ function openTimeline(scanId, back) {
     var r = d.record, del = r.status === 'deleted' || r.status === 'out';
     var head = '<div class="tl-head' + (del ? ' deleted' : '') + '">' +
       '<div class="tl-part">' + esc(r.part_code || r.qr_raw) + '</div>' + bomLine(r.part_code) +
-      '<div class="row-sub">' + (r.lot_no ? '<span>Lot ' + esc(r.lot_no) + '</span>' : '') + (r.pkg_ref ? '<span>Pkg ' + esc(r.pkg_ref) + '</span>' : '') + '</div>' +
+      '<div class="row-sub">' + (r.lot_no ? '<span>Lot ' + esc(r.lot_no) + lotKdTag(r) + '</span>' : '') + (r.pkg_ref ? '<span>Pkg ' + esc(r.pkg_ref) + '</span>' : '') + '</div>' +
       '<div class="tl-now">' + (del ? (r.status === 'out' ? '<span class="tag out">เอาออกแล้ว</span>' : '<span class="tag deleted">ลบแล้ว</span>')
         : 'ตอนนี้อยู่ <button class="loc-pill" id="tlCell">' + esc(r.location) + '</button> · <b>' + esc(fmtQty(r.qty, r.unit) || '-') + '</b>') + '</div>' +
       (r.status === 'out' ? '<div class="small out-text">📤 ' + esc(r.out_by) + ' · ' + esc(r.out_at) + ' · ' + esc(r.out_reason) + (r.out_job ? ' · Job <b>' + esc(r.out_job) + '</b>' : '') + '</div>' : '') +
@@ -4185,7 +4188,7 @@ function openPartPackages(partCode, back) {
     var rows = d.rows.map(function (r) {
       return '<button class="pkg-row" data-pkg="' + esc(r.scan_id) + '">' +
         '<span class="loc-pill">' + esc(r.location) + '</span>' +
-        '<span class="pkg-mid">' + (r.lot_no ? 'Lot ' + esc(r.lot_no) : '') + (r.pkg_ref ? ' · Pkg ' + esc(r.pkg_ref) : '') + '</span>' +
+        '<span class="pkg-mid">' + (r.lot_no ? 'Lot ' + esc(r.lot_no) + lotKdTag(r) : '') + (r.pkg_ref ? ' · Pkg ' + esc(r.pkg_ref) : '') + '</span>' +
         '<b>' + esc(fmtQty(r.qty, r.unit) || '-') + '</b></button>';
     }).join('');
     $('modal').querySelector('.sheet').innerHTML = '<h3>ทุกกล่องของ ' + esc(d.part_code) + '</h3>' +
@@ -5293,7 +5296,7 @@ function kdCompute() {
     var b = A[it.loc] || (A[it.loc] = {}), x = kk(it.part, it.lot);
     var e = b[x] || (b[x] = { part: it.part, lot: lot ? it.lot : '', q: 0, unit: it.unit || '', n: 0, noQty: 0, pending: 0, lots: {} });
     var q = kdNum(it.qty); if (q == null) e.noQty++; else e.q += q;
-    e.n++; if (it.pending) e.pending++; e.lots[it.lot] = 1;
+    e.n++; if (it.pending) e.pending++; e.lots[it.lot] = 1; if (it.lotKd) e.lotKd = 1;
     if (it.by) { var bl = e.bys || (e.bys = []); if (bl.indexOf(it.by) < 0) bl.push(it.by); }
     if (it.at) { if (!e.at || it.at > e.at) { e.at = it.at; e.by = it.by; } if (!e.at0 || it.at < e.at0) e.at0 = it.at; }
   });
@@ -6402,7 +6405,7 @@ function kdTableHtml(b, compact) {
       var info = bomInfo(y.part) || {}, name = (y.k && y.k.name) || info.name || '';
       var diff = y.k && y.a && !y.a.noQty && !y.unitBad ? y.a.q - y.k.q : null;
       var ico = y.eq ? '✅' : !y.a ? (b.st === 'todo' ? '○' : '❌') : !y.k ? '➕' : '⚠';
-      return '<tr class="' + (y.eq ? 'ok' : 'bad') + '"><td>' + partThumbHtml(y.part) + '<span class="kd-ico">' + ico + '</span><b>' + esc(y.part) + '</b>' + pkwBtnHtml(y.part) + (y.lot ? '<br><span class="small">Lot ' + esc(y.lot) + '</span>' : '') +
+      return '<tr class="' + (y.eq ? 'ok' : 'bad') + '"><td>' + partThumbHtml(y.part) + '<span class="kd-ico">' + ico + '</span><b>' + esc(y.part) + '</b>' + pkwBtnHtml(y.part) + (y.lot ? '<br><span class="small">Lot ' + esc(y.lot) + (y.a && y.a.lotKd ? ' ' + LOT_KD_HTML : '') + '</span>' : '') +
           (name ? '<br><span class="small muted">' + esc(name) + '</span>' : '') +
           (kdSpecOf(y.part) ? '<br>' + kdSpecHtml(y.part) : '') +
           (function () { var g = kdAgeOf(b.loc, y); return g ? '<br>' + kdAgeHtml(g) : ''; })() + '</td>' +
@@ -7589,7 +7592,7 @@ function loadKdRange(force) {
   });
 }
 var KDM_TYPE = { in: ['🟢', 'เข้า'], out: ['🔴', 'ออก'], move: ['🟠', 'ย้าย'] };
-MAP_EV.kd_in = '🟢 เข้า (Kingdee)'; MAP_EV.kd_out = '🔴 ออก (Kingdee)';
+MAP_EV.kd_in = '🟢 เข้า (Kingdee)'; MAP_EV.lot_kd = '🏷 เติม Lot จาก Kingdee'; MAP_EV.kd_out = '🔴 ออก (Kingdee)';
 function loadKdMoves() {
   if (KDM.loading || !apiUrl()) return;
   KDM.loading = true;

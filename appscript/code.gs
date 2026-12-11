@@ -370,7 +370,7 @@ function getLocationMap(opt) {
   const map = {}, items = [];
   rows.forEach(function (r) {
     if (gone_(r.status) || !r.location) return;
-    items.push([r.location, r.part_code, r.lot_no, String(r.scanned_at).slice(0, 16), r.qty, r.unit, r.scanned_by, String(r.edited_at || '').slice(0, 16)]); // ใช้ค้นหาบนผัง + FIFO + เทียบ Kingdee (ตัดผู้ทดสอบ)
+    items.push([r.location, r.part_code, r.lot_no, String(r.scanned_at).slice(0, 16), r.qty, r.unit, r.scanned_by, String(r.edited_at || '').slice(0, 16)].concat(r.note.indexOf(KD_LOT_MARK) >= 0 ? [1] : [])); // ใช้ค้นหาบนผัง + FIFO + เทียบ Kingdee (ตัดผู้ทดสอบ)
     const m = map[r.location] || (map[r.location] = { n: 0, today: 0, last: '', by: '' });
     m.n++;
     const at = r.edited_at > r.scanned_at ? r.edited_at : r.scanned_at;
@@ -2349,9 +2349,10 @@ function kingdeePoll() {
     }
     props.setProperty('KD_SNAP_AT', snapAt);
     props.deleteProperty('KD_POLL_ERR');
-    let auto = 0;
+    let auto = 0, lots = 0;
+    try { lots = kdAutoLot_(cur); } catch (e3) { console.error('kdAutoLot_ failed: ' + e3); }
     try { auto = kdAutoOut_(cur); } catch (e2) { console.error('kdAutoOut_ failed: ' + e2); }
-    return { snapAt: snapAt, rows: nCur, moves: moves.length, first: !nPrev, autoOut: auto };
+    return { snapAt: snapAt, rows: nCur, moves: moves.length, first: !nPrev, autoOut: auto, autoLot: lots };
   } catch (err) {
     props.setProperty('KD_POLL_ERR', fmt_(new Date()) + ' ' + ((err && err.message) || err));
     throw err;
@@ -2434,6 +2435,64 @@ function kdAutoOut_(cur) {
                       qty_from: cq, qty_to: 0, unit: r.unit, by: KD_AUTO_BY, at: now,
                       note: reason + ' · ยอดตรงกับกล่องในผัง → หักออกอัตโนมัติ [KD:' + key + ']', ref: KD_AUTO_REF });
       });
+    });
+    logEvents_(events);
+    return events.length;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ===== กล่องในผังที่ไม่มี Lot → เติม Lot จาก Kingdee ให้อัตโนมัติ =====
+// เงื่อนไข: ช่องเดียวกัน + รหัสสินค้าเดียวกัน (Spec มาจากรหัส จึงตรงกันด้วย) + หน่วยเดียวกัน
+//  + ยอดของกล่อง = ยอด Kingdee ของ Lot นั้นที่ยังไม่มีกล่องในผังรองรับ และต้องมี Lot ที่ตรงแบบนี้ Lot เดียวเท่านั้น
+//  (ไม่มีกล่องไหนตรงพอดี แต่ Kingdee มี Lot เดียว และรวมกล่องไม่มี Lot ทั้งหมด = ยอด Lot นั้น → เติมให้ทุกกล่อง)
+// lot_no = Lot จริง (ใช้เทียบยอดได้) · หมายเหตุ (note) ต่อท้าย KD_LOT_MARK → หน้าเว็บแสดง "(ดึงจาก Kingdee)"
+const KD_LOT_MARK = 'Lot ดึงจาก Kingdee';
+function kdAutoLot_(cur) {
+  const kdBy = {}; // ช่อง|รหัส → [{ lot, q, unit }]
+  Object.keys(cur).forEach(function (k) {
+    const e = cur[k]; if (!e.lot) return;
+    (kdBy[e.loc + '|' + e.part] || (kdBy[e.loc + '|' + e.part] = [])).push({ lot: e.lot, q: e.q, unit: String(e.unit || '').toUpperCase() });
+  });
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return 0;
+  try {
+    const sh = sheet_(), rows = readAll_(sh), groups = {};
+    const qOf = function (r) { return r.qty === '' || r.qty == null || isNaN(Number(r.qty)) ? null : Number(r.qty); };
+    const eq = function (a, b) { return Math.abs(a - b) <= Math.max(1, Math.abs(a)) * 0.0005; };
+    rows.forEach(function (r) {
+      if (gone_(r.status) || KD_TEST_RE.test(String(r.scanned_by || ''))) return;
+      const loc = String(r.location).trim(), part = String(r.part_code).trim(), gk = loc + '|' + part;
+      if (!kdBy[gk]) return;
+      const g = groups[gk] || (groups[gk] = { noLot: [], used: {} });
+      const lot = String(r.lot_no).trim();
+      if (!lot) g.noLot.push(r); else g.used[lot] = (g.used[lot] || 0) + (qOf(r) || 0);
+    });
+    const now = new Date(), events = [];
+    function fill(r, k) {
+      const note = String(r.note || '');
+      const set = { lot_no: k.lot, note: note ? note + ' · ' + KD_LOT_MARK : KD_LOT_MARK };
+      Object.keys(set).forEach(function (h) {
+        const c = sh.getRange(r._row, HEADERS.indexOf(h) + 1); if (h === 'lot_no') c.setNumberFormat('@'); c.setValue(set[h]); r[h] = set[h];
+      });
+      events.push({ scan_id: r.scan_id, event: 'lot_kd', part_code: r.part_code, qr_raw: r.qr_raw, qty_from: qOf(r), qty_to: qOf(r), unit: r.unit,
+                    by: KD_AUTO_BY, at: now, note: 'เติม Lot ' + k.lot + ' จาก Kingdee (ช่อง ' + r.location + ' · ยอด ' + qOf(r) + ' ตรงกับ Kingdee)', ref: 'KD-LOT' });
+    }
+    Object.keys(groups).forEach(function (gk) {
+      const g = groups[gk]; if (!g.noLot.length) return;
+      const lots = kdBy[gk].map(function (k) { return { lot: k.lot, unit: k.unit, left: k.q - (g.used[k.lot] || 0) }; }).filter(function (k) { return k.left > 1e-9; });
+      if (!lots.length) return;
+      const unitOk = function (r, k) { const u = String(r.unit || '').toUpperCase(); return !u || !k.unit || u === k.unit; };
+      const rest = [];
+      g.noLot.sort(function (a, b) { return fmt_(a.scanned_at) < fmt_(b.scanned_at) ? -1 : 1; }).forEach(function (r) {
+        const q = qOf(r); if (q == null || q <= 0) return;
+        const hit = lots.filter(function (k) { return k.left > 1e-9 && unitOk(r, k) && eq(k.left, q); });
+        if (hit.length === 1) { fill(r, hit[0]); hit[0].left -= q; } else if (!hit.length) rest.push(r);
+      });
+      const open = lots.filter(function (k) { return k.left > 1e-9; });
+      if (rest.length > 1 && open.length === 1 && rest.every(function (r) { return unitOk(r, open[0]); }) &&
+          eq(rest.reduce(function (s, r) { return s + qOf(r); }, 0), open[0].left)) rest.forEach(function (r) { fill(r, open[0]); });
     });
     logEvents_(events);
     return events.length;
