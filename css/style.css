@@ -498,6 +498,7 @@ main.view-kd > .map-top, .map-top.tall { position: static; }
 .kdm-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; flex-wrap: wrap; }
 .kdm-sum { margin: 4px 0; }
 .kdm-flag { display: inline-block; font-size: 11px; font-weight: 700; color: #b42318; background: #fde8e8; border-radius: 5px; padding: 0 5px; }
+.lot-kd { font-size: 11px; color: #175cd3; background: #eff4ff; border-radius: 5px; padding: 0 4px; white-space: nowrap; }
 .kdm-ok { display: inline-block; font-size: 11px; color: #067647; background: #dcfae6; border-radius: 5px; padding: 0 5px; }
 .kdm-apponly { margin-top: 6px; font-size: 13px; }
 .kdm-apponly summary { cursor: pointer; font-weight: 600; }
