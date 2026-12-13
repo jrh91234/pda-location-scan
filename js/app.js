@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261211-1409'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261213-1619'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -528,6 +528,7 @@ function camContinuous(raw) {
   if (!S.user) { beep(false); return { cls: 'err', html: '❌ ยังไม่ได้ใส่ชื่อผู้สแกน — ปิดกล้องแล้วใส่ชื่อก่อน' }; }
   if (!S.location) { beep(false); return { cls: 'err', html: '❌ ยังไม่ได้เลือก Location — <b>สแกน QR ของ Location ก่อน</b>' }; }
   if (isStockScan() && kdLocDone(S.location)) { beep(false); return { cls: 'err', html: '✅ ' + esc(S.location) + ' ตรงกันแล้ว จบงาน — ไม่ต้องนับเพิ่ม' }; }
+  if (isStockScan() && kdRoundEnded()) { beep(false); return { cls: 'err', html: esc(KD_ENDED_MSG) }; }
   if (isStockScan() && kdSameCounter(S.location)) { beep(false); return { cls: 'err', html: kdSameMsg(S.location) }; }
   var p = parseQr(text);
   var d = { qr_raw: p.qr_raw, part_code: p.part_code, lot_no: p.lot_no, qty: p.qty, unit: p.unit, pkg_ref: p.pkg_ref,
@@ -787,6 +788,7 @@ function saveDraft() {
   if (!S.location) { beep(false); openLocationPicker(); return; }
   var stMode = isStockScan();
   if (stMode && kdLocDone(S.location)) { beep(false); setMsg('err', '✅ ' + esc(S.location) + ' ตรงกันแล้ว จบงาน — ไม่ต้องนับเพิ่ม'); return; }
+  if (stMode && kdRoundEnded()) { beep(false); setMsg('err', esc(KD_ENDED_MSG)); return; }
   if (stMode && kdSameCounter(S.location)) { beep(false); setMsg('err', kdSameMsg(S.location)); return; }
   if (stMode && !(d.scan_id && photosFor(d.scan_id, d).length)) {
     beep(false); setMsg('err', '📷 นับสต๊อกต้องถ่ายรูปแนบอย่างน้อย 1 รูปก่อนบันทึก');
@@ -5717,6 +5719,7 @@ function openKdRound() {
   };
 }
 function kdRoundEnded() { var r = KD.count && KD.count.round; return !!(r && r.end); }
+var KD_ENDED_MSG = '🏁 รอบนับนี้จบแล้ว — ดูรายการ/รูปได้อย่างเดียว บันทึกเพิ่มไม่ได้ (ให้แอดมินกด "เปิดรอบอีกครั้ง" ถ้าจำเป็น)';
 // จบรอบนับ / เปิดรอบอีกครั้ง (ต้องใส่รหัสแอดมิน · ตรวจซ้ำที่เซิร์ฟเวอร์)
 function openKdRoundEnd(reopen) {
   if (!S.user) { openUserModal(); return; }
@@ -6420,12 +6423,12 @@ function kdTableHtml(b, compact) {
 }
 // หน้านับสต๊อก: แตะช่อง / สแกน QR ช่อง / เลือกจากผลค้นหา → เข้าโหมดสแกนนับช่องนั้นทันที (ไม่ผ่านหน้าต่างกลางทาง)
 function startCountCell(code) {
-  if (kdRoundEnded()) { closeModal(); beep(false); toast('🏁 รอบนับนี้จบแล้ว — นับเพิ่มไม่ได้ (ให้แอดมินกด "เปิดรอบอีกครั้ง" ถ้าจำเป็น)', 4000); return; }
+  var ended = kdRoundEnded(); // จบรอบแล้ว: ยังเข้าไปดูรายการ / รูปในช่องได้ แต่บันทึก / กดนับเสร็จไม่ได้
   if (locLocked(code)) { closeModal(); beep(false); toast(lockedLocMsg(code), 3500); return; }
   closeModal();
   var ro = kdSameCounter(code); // คนเดิม: เข้าไปดูได้ แต่บันทึก / กดนับเสร็จไม่ได้
   S.location = code; store('pda_loc', code); setBackTo('stock'); setDraft(null); S.view = 'scan'; render(); stkSync(true);
-  toast(ro ? '👁 ดูช่อง ' + code + ' ได้อย่างเดียว — คุณนับครั้งก่อนแล้ว บันทึกไม่ได้' : 'นับช่อง ' + code + ' — สแกนของได้เลย', ro ? 4000 : undefined);
+  toast(ended ? '👁 ดูช่อง ' + code + ' ได้อย่างเดียว — จบรอบนับแล้ว บันทึกเพิ่มไม่ได้' : ro ? '👁 ดูช่อง ' + code + ' ได้อย่างเดียว — คุณนับครั้งก่อนแล้ว บันทึกไม่ได้' : 'นับช่อง ' + code + ' — สแกนของได้เลย', ended || ro ? 4000 : undefined);
 }
 function openKdCell(code) {
   if (locLocked(code)) { beep(false); toast(lockedLocMsg(code), 3500); return; }
@@ -6453,8 +6456,9 @@ function openKdCellModal(code) {
       '<button class="btn" id="cellUse">' + (STV && b && b.stage === 'recount' ? '🔁 ไปนับซ้ำ (' + esc(kdPassText(kdCurrentPass(code))) + ')' : '📍 ไปนับช่องนี้') + '</button><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
   if (!STV) loadKdHist(code);
-  $('cellUse').onclick = function () { if (kdSameCounter(code)) toast('👁 ดูช่อง ' + code + ' ได้อย่างเดียว — คุณนับครั้งก่อนแล้ว บันทึกไม่ได้', 4000); S.location = code; store('pda_loc', code); setBackTo(STV ? 'stock' : ''); closeModal(); S.view = 'scan'; render(); toast('ตั้ง Location เป็น ' + code); };
+  $('cellUse').onclick = function () { if (kdRoundEnded()) toast('👁 ดูช่อง ' + code + ' ได้อย่างเดียว — จบรอบนับแล้ว', 4000); else if (kdSameCounter(code)) toast('👁 ดูช่อง ' + code + ' ได้อย่างเดียว — คุณนับครั้งก่อนแล้ว บันทึกไม่ได้', 4000); S.location = code; store('pda_loc', code); setBackTo(STV ? 'stock' : ''); closeModal(); S.view = 'scan'; render(); toast('ตั้ง Location เป็น ' + code); };
   function mark(btn, done, pass, sure) {
+    if (kdRoundEnded()) { beep(false); toast(KD_ENDED_MSG, 4000); return; }
     if (done && !sure) { kdConfirmEmpty(code, pass === 2 ? kdCurrentPass(code) : 1, function () { mark(btn, done, pass, true); }); return; }
     btn.disabled = true;
     (done ? new Promise(function (ok, no) { kdMarkDone(code, pass, function (d, queued, err) { if (err) no(err); else ok(d || KD.count); }); }) : api('markBinCounted', code, done, S.user, pass)).then(function (d) {
@@ -7060,11 +7064,16 @@ function renderKdLoc() {
 function kdDoneApply() {
   var el = $('kdLoc'); if (!el || !el.parentNode) return;
   var info = S.backTo === 'stock' && S.location ? kdLocDone(S.location) : null;
+  var ended = S.backTo === 'stock' && S.location && kdRoundEnded();
   var note = $('kdDoneNote');
   ['kdBackStock', 'kdEmptyBtn', 'kdActBtn', 'kdRoNote'].forEach(function (id) {
     var b = $(id); if (!b) return;
-    if (info) b.style.display = 'none'; else if (id === 'kdBackStock') b.style.display = '';
+    if (info || (ended && !(id === 'kdActBtn' && b.classList.contains('done')))) b.style.display = 'none'; else if (id === 'kdBackStock') b.style.display = ''; // ป้าย Active แล้ว: ยังกดดูรูปตำแหน่งได้
   });
+  // จบรอบนับแล้ว: ดูรายการ / รูปได้อย่างเดียว (ซ่อนปุ่มนับเสร็จ / ช่องว่าง / Active)
+  var en = $('kdEndNote');
+  if (ended && !en) { en = document.createElement('div'); en.id = 'kdEndNote'; en.className = 'msg warn kd-end-note'; el.parentNode.insertBefore(en, el); }
+  if (en) { en.style.display = ended ? '' : 'none'; if (ended) en.innerHTML = '👁 <b>ดูได้อย่างเดียว</b> — ' + esc(KD_ENDED_MSG.replace(/^🏁 /, '')); }
   if (info && !note) { note = document.createElement('div'); note.id = 'kdDoneNote'; note.className = 'msg ok kd-done-note'; el.parentNode.insertBefore(note, el); }
   if (note) { note.style.display = info ? '' : 'none'; if (info) note.innerHTML = '✅ <b>ตรงกันแล้ว — จบงาน</b><br><span class="small">' + esc(info.text) + ' · ไม่ต้องนับเพิ่ม</span>'; }
 }
