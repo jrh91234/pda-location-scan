@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261213-1619'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261214-0134'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6537,7 +6537,9 @@ function drawKdHist(code, d, err) {
       var q = e.qty === '' ? 'ไม่ระบุ' : (e.kind === 'in' ? '+' : '−') + kdFmt(e.qty);
       var kd = e.src === 'kd';
       return '<tr class="kdh-' + e.kind + (kd ? ' kdh-kd' : '') + '"><td class="kdh-ico">' + (e.kind === 'in' ? '📥' : '📤') + '</td>' +
-        '<td><span class="kdh-src ' + (kd ? 'kd' : 'app') + '">' + (kd ? 'Kingdee' : 'แอป') + '</span> <span class="kd-when">' + esc(fmtWhen(e.at)) + '</span>' + (KDH.part || pk.length < 2 ? '' : ' <b>' + esc(e.part) + '</b>') + (e.lot ? ' <span class="small muted">Lot ' + esc(e.lot) + '</span>' : '') +
+        '<td><span class="kdh-src ' + (kd ? 'kd' : 'app') + '">' + (kd ? 'Kingdee' : 'แอป') + '</span> <span class="kd-when">' + esc(fmtWhen(e.at)) + '</span>' + (e.part ? '<br><b>' + esc(e.part) + '</b>' : '') + (e.lot ? ' <span class="small muted">Lot ' + esc(e.lot) + '</span>' : '') +
+          (function () { if (!e.part) return ''; var ns = partNameSpec(e.part), sp = kdSpecOf(e.part) || ns[1]; // รหัส + Spec + ชื่อ ทุกแถว (ไม่ใช่แค่ Lot)
+            return (sp ? '<br><span class="kd-spec">' + esc(sp) + '</span>' : '') + (ns[0] ? (sp ? ' ' : '<br>') + '<span class="small muted">' + esc(ns[0]) + '</span>' : ''); })() +
           '<br><span class="small muted">' + esc(noteOf(e)) + (e.by ? ' · 👤 ' + esc(e.by) : '') + '</span></td>' +
         '<td class="num kdh-q"><b>' + q + '</b> <span class="small muted">' + esc(e.unit) + '</span></td></tr>';
     }).join('') + '</tbody></table>' +
