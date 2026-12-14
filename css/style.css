@@ -1012,3 +1012,54 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .cell-last-note { color: #9a5b00; font-size: 12px; }
 .cell-histd .kd-hist > .sec-title { display: none; }
 .xf-dup { color: #9a5b00; }
+
+
+/* ======================= QR เปล่า / งานเศษ (blankqr) ======================= */
+.bq-wrap { max-width: 1100px; margin: 0 auto; padding: 12px; }
+.bq-header-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.bq-subtabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.bq-tab { background: #e2e8f0; border: none; border-radius: 8px; padding: 8px 12px; font-weight: 600; cursor: pointer; font-family: inherit; }
+.bq-tab.active { background: #1f5fbf; color: #fff; }
+.bq-status-ok { background: #dcfce7; color: #15803d; padding: 4px 10px; border-radius: 999px; font-size: .82rem; font-weight: 700; }
+.bq-grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 14px; align-items: start; }
+@media (max-width: 820px) { .bq-grid { grid-template-columns: 1fr; } }
+.bq-card { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; }
+.bq-card h3 { margin: 0 0 10px; font-size: 1.05rem; }
+.bq-step { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+.bq-step label { display: block; font-size: .88rem; margin-bottom: 4px; }
+.bq-row { display: flex; gap: 6px; align-items: center; }
+.bq-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 540px) { .bq-row-2 { grid-template-columns: 1fr; } }
+.bq-wrap input, .bq-wrap select { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-family: inherit; font-size: .95rem; }
+.bq-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.bq-link { background: none; border: none; color: #1f5fbf; text-decoration: underline; cursor: pointer; font-size: .84rem; padding: 4px 0 0; font-family: inherit; }
+.bq-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .75rem; font-weight: 700; }
+.bq-badge.ok { background: #dcfce7; color: #15803d; }
+.bq-badge.danger { background: #fee2e2; color: #b91c1c; }
+.bq-badge.info { background: #dbeafe; color: #1e40af; }
+.bq-parsed { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; font-size: .86rem; background: #fff; padding: 8px; border-radius: 6px; border: 1px solid #cbd5e1; }
+.bq-preview { margin-top: 8px; padding: 6px 10px; background: #eff6ff; border: 1px dashed #93c5fd; border-radius: 6px; font-size: .85rem; color: #1e40af; word-break: break-all; }
+.bq-alert { padding: 8px 10px; border-radius: 8px; font-size: .88rem; margin-top: 8px; }
+.bq-ok { background: #dcfce7; color: #15803d; border: 1px solid #86efac; }
+.bq-warn { background: #fef3c7; color: #b45309; border: 1px solid #fcd34d; }
+.bq-danger { background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
+.bq-copy-box { display: inline-flex; align-items: center; gap: 8px; background: #f8fafc; border: 1px solid #cbd5e1; padding: 6px 10px; border-radius: 8px; margin-top: 6px; flex-wrap: wrap; justify-content: center; }
+.bq-summary > div { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed #e2e8f0; font-size: .9rem; }
+.bq-gen-form { display: grid; grid-template-columns: 0.7fr 0.8fr 1.2fr 1fr; gap: 8px; }
+@media (max-width: 700px) { .bq-gen-form { grid-template-columns: 1fr 1fr; } }
+.bq-sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin-top: 12px; }
+.bq-sticker { background: #fff; border: 1.5px dashed #64748b; border-radius: 8px; padding: 10px; text-align: center; }
+.bq-st-tag { font-size: .75rem; font-weight: 700; margin-bottom: 4px; }
+.bq-st-qr { display: flex; justify-content: center; }
+.bq-st-id { font-family: monospace; font-size: .78rem; font-weight: 700; margin-top: 4px; word-break: break-all; }
+.bq-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.bq-table th, .bq-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #e2e8f0; }
+
+@media print {
+  @page { margin: 2mm; }
+  .view-blankqr ~ *, header.top, .drawer, .bq-no-print { display: none !important; }
+  .view-blankqr .bq-wrap { padding: 0; }
+  .view-blankqr .bq-sticker-grid { display: block; margin: 0; }
+  .view-blankqr .bq-sticker { border: none; padding: 2mm 1mm; margin: 0 auto; page-break-after: always; break-after: page; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .view-blankqr .bq-sticker:last-child { page-break-after: auto; break-after: auto; }
+}
