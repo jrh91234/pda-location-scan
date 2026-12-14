@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261214-0855'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261214-0911'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -1668,12 +1668,55 @@ function openOutModal(rec, onDone, onBack) {
       MAP.loadedAt = 0; if (isMapView()) loadMap();
       if (!onBack) closeModal();
       toast(res.partial ? '📤 เอาออก ' + fmtQty(r.q, rec.unit) + ' · เหลือ ' + fmtQty(res.qty, res.unit) : '📤 เอาออกจาก ' + res.location + ' แล้ว', 3000);
-      if (onDone) onDone(res);
       refreshScanParts();
+      // เอาออกทั้งกล่องแล้ว → ช่องเดียวกันยังมีกล่องรหัส/จำนวนเดียวกันที่น่าจะเป็นกล่องนับซ้ำ? เตือนก่อนกลับหน้าเดิม
+      if (!res.partial) outDupCheck(rec, function () { if (onDone) onDone(res); }); else if (onDone) onDone(res);
     }, function (err) { beep(false); btn.disabled = false; btn.textContent = '📤 ยืนยันเอาออก'; toast(err.message, 3500); });
   };
 }
 
+// กล่องที่น่าจะเป็น "กล่องเดียวกันที่ถูกนับ/สแกนซ้ำ": ช่องเดียวกัน · รหัสเดียวกัน · จำนวนเท่ากัน · Lot ไม่ขัดกัน
+// และ (กล่องหนึ่งไม่มี Lot หรือทั้งคู่มาจากการโอนยอดนับสต๊อก (CX…) โดยคนนับต่างกัน)
+function isDupBox(a, b) {
+  if (!a || !b || a.scan_id === b.scan_id) return false;
+  if (String(a.location) !== String(b.location) || String(a.part_code) !== String(b.part_code)) return false;
+  if (a.qty === '' || b.qty === '' || Number(a.qty) !== Number(b.qty)) return false;
+  var la = String(a.lot_no || ''), lb = String(b.lot_no || '');
+  if (la && lb && la !== lb) return false;
+  var diffBy = String(a.scanned_by || '').toLowerCase() !== String(b.scanned_by || '').toLowerCase();
+  if (!la && !lb) return diffBy;   // ไม่มี Lot ทั้งคู่: คนเดียวกันมักเป็นของจริง 2 กล่อง
+  if (!la || !lb) return true;     // กล่องหนึ่งมี Lot อีกกล่องไม่มี = มักเป็นกล่องเดียวกันสแกน 2 แบบ
+  return /^CX/.test(a.scan_id) && /^CX/.test(b.scan_id) && diffBy;
+}
+function outDupCheck(rec, next) {
+  if (!apiUrl()) { next(); return; }
+  api('listScans', { location: rec.location, limit: 200 }).then(function (d) {
+    var list = (d.rows || []).filter(function (r) { return r.status !== 'out' && r.status !== 'deleted' && isDupBox(rec, r); });
+    if (!list.length) { next(); return; }
+    openModal('<h3>⚠ อาจเป็นกล่องนับซ้ำ</h3>' +
+      '<p class="small">ใน <span class="loc-pill">' + esc(rec.location) + '</span> ยังมีกล่อง <b>' + esc(rec.part_code) + '</b> จำนวนเท่ากัน (' + esc(fmtQty(rec.qty, rec.unit)) + ') เหลืออยู่ — ' +
+        'ถ้าเป็นกล่องเดียวกับที่เพิ่งเอาออก (เช่น นับ/สแกนซ้ำ คนหนึ่งมี Lot อีกคนไม่มี) ของจริงไม่มีแล้ว ให้กด <b>เอาออกด้วย</b></p>' +
+      '<p class="small muted">เพิ่งเอาออก: Lot ' + esc(rec.lot_no || '-') + ' · 👤 ' + esc(rec.scanned_by || '-') + '</p>' +
+      list.map(function (r) {
+        return '<div class="card-lite" data-dupc="' + esc(r.scan_id) + '"><b>' + esc(r.part_code) + '</b>' + itemLines(r) +
+          '<div class="row-sub muted small"><span>' + esc(fmtWhen(r.scanned_at)) + '</span><span>👤 ' + esc(r.scanned_by) + '</span></div>' +
+          '<button class="btn small warn" data-dupout="' + esc(r.scan_id) + '">📤 เอาออกด้วย (กล่องนับซ้ำ)</button></div>';
+      }).join('') +
+      '<div class="actions"><button class="btn" id="dupNo">ไม่ใช่ — ยังมีของจริง</button></div>');
+    $('dupNo').onclick = function () { closeModal(); next(); };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-dupout]'), function (b) {
+      b.onclick = function () {
+        var id = b.getAttribute('data-dupout'); b.disabled = true; b.textContent = 'กำลังเอาออก…';
+        api('outScan', id, S.user, { qty: '', reason: 'กล่องนับซ้ำ (ซ้ำกับกล่องที่เอาออกแล้ว ' + rec.scan_id + ')', job: '' }).then(function (res) {
+          upsertRecent(res, false); saveRecent(); MAP.loadedAt = 0; if (isMapView()) loadMap(); refreshScanParts();
+          var c = b.closest('[data-dupc]'); if (c) c.innerHTML = '✅ เอาออก ' + esc(res.part_code || '') + ' แล้ว';
+          toast('📤 เอาออกกล่องนับซ้ำแล้ว', 2500);
+          if (!document.querySelector('[data-dupout]:not([disabled])')) setTimeout(function () { closeModal(); next(); }, 700);
+        }, function (err) { b.disabled = false; b.textContent = '📤 เอาออกด้วย (กล่องนับซ้ำ)'; toast(err.message, 3500); });
+      };
+    });
+  }, function () { next(); });
+}
 // ยกเลิกการเอาออก (ทั้งกล่อง) → กล่องกลับเข้าช่องเดิม
 function openUndoOutModal(rec, onDone) {
   if (!S.user) { openUserModal(); return; }
@@ -6979,13 +7022,17 @@ function kdTransferToMap(loc) {
       }
       if (!list.length) { $('xfPrev').innerHTML = '⚠ ไม่มีช่องที่มีผลนับในรอบนี้'; b.textContent = 'ดูตัวอย่าง'; return; }
       var f = function (n) { return kdFmt(kdNum(n)); };
-      $('xfPrev').innerHTML = '<b>' + list.length + ' ช่อง</b> · ต้องเปลี่ยน <b>' + ch.length + '</b> · ตรงกับผังอยู่แล้ว ' + (list.length - ch.length) +
+      var nDup = list.reduce(function (t, x) { return t + ((x.dups && x.dups.length) || 0); }, 0);
+      $('xfPrev').innerHTML = (nDup ? '<div class="msg warn small">⚠ พบรายการที่<b>อาจนับซ้ำ ' + nDup + ' จุด</b> (ช่องเดียวกัน รหัสเดียวกัน จำนวนเท่ากัน แต่คนละคนนับ / กล่องหนึ่งไม่มี Lot) — ถ้าโอนไป ผังจะมีของเกินจริง ควรตรวจและลบรายการที่ซ้ำในผลนับก่อน</div>' : '') +
+        '<b>' + list.length + ' ช่อง</b> · ต้องเปลี่ยน <b>' + ch.length + '</b> · ตรงกับผังอยู่แล้ว ' + (list.length - ch.length) +
         (list.some(function (x) { return x.done; }) ? ' · ⚠ โอนไปแล้วบางช่อง (โอนซ้ำได้ ไม่ซ้ำซ้อน)' : '') +
         '<div class="adm-del-list"><table class="kd-table"><thead><tr><th>ช่อง</th><th>ครั้ง</th><th class="num">ผังเดิม</th><th class="num">ผลนับ</th><th>เปลี่ยน</th></tr></thead><tbody>' +
         list.slice(0, 300).map(function (x) {
           return '<tr><td>' + esc(x.loc) + (x.done ? ' ✓' : '') + '</td><td>' + (x.adopted ? '📌' : '') + x.pass + '</td><td class="num">' + f(x.mapQty) + ' <span class="muted">(' + x.mapItems + ')</span></td><td class="num">' + f(x.cntQty) + ' <span class="muted">(' + x.cntItems + ')</span></td>' +
             '<td>' + (x.remove || x.add ? '−' + x.remove + ' +' + x.add + (x.movedFrom ? ' · ย้ายมา ' + x.movedFrom : '') : '<span class="muted">ตรงแล้ว</span>') +
-            (x.late ? '<br><span class="small">🛡 คงไว้ ' + x.late + ' (สแกนเข้าหลังนับเสร็จ)</span>' : '') + '</td></tr>';
+            (x.late ? '<br><span class="small">🛡 คงไว้ ' + x.late + ' (สแกนเข้าหลังนับเสร็จ)</span>' : '') +
+            (x.dups && x.dups.length ? x.dups.map(function (d) { return '<br><span class="small xf-dup">⚠ อาจนับซ้ำ: <b>' + esc(d.part) + '</b> ' + f(d.qty) + ' ' + esc(d.unit || '') + ' — ' +
+              d.boxes.map(function (z) { return esc(z.by || '-') + ' ' + (z.lot ? 'Lot ' + esc(z.lot) : 'ไม่มี Lot'); }).join(' / ') + '</span>'; }).join('') : '') + '</td></tr>';
         }).join('') + '</tbody></table></div>' + (list.length > 300 ? '… อีก ' + (list.length - 300) + ' ช่อง' : '');
       if (!ch.length) { b.textContent = 'ดูตัวอย่าง'; return; }
       stage = 1; b.textContent = '✔ ยืนยันโอน ' + ch.length + ' ช่อง';
