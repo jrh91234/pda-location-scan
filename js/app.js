@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261214-0233'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261214-0855'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4016,9 +4016,10 @@ function openMapCell(code, scrollTop, dropId) {
   var local = S.recent.filter(function (r) { return r.status === 'pending' && r.location === code; });
   var mi = MAP.data && MAP.data.map && MAP.data.map[code];
   openModal('<h3>Location <span class="loc-pill">' + esc(code) + '</span></h3>' +
-    (mi && mi.last ? '<p class="small">เคลื่อนไหวล่าสุด: <b>' + esc(agoText(mi.last)) + '</b> · ' + (MAP_EV[mi.ev] || esc(mi.ev || '')) +
+    (mi && mi.last ? '<p class="small" id="cellLast">เคลื่อนไหวล่าสุด: <b>' + esc(agoText(mi.last)) + '</b> · ' + (MAP_EV[mi.ev] || esc(mi.ev || '')) +
       (mi.part ? ' · ' + esc(mi.part) : '') + (mi.by ? ' · 👤 ' + esc(mi.by) : '') + '</p>' : '') +
     '<div id="cellOut" class="center muted pad">กำลังโหลด…</div>' +
+    '<details class="cell-histd"><summary class="small">📥📤 ประวัติรับเข้า / จ่ายออกของช่องนี้</summary><div id="kdHist" class="kd-hist"><div class="small muted">กำลังโหลด…</div></div></details>' +
     '<div class="actions"><button class="btn" id="cellUse">📍 ตั้งเป็น Location ปัจจุบัน</button><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
   $('cellUse').onclick = function () {
@@ -4072,9 +4073,35 @@ function openMapCell(code, scrollTop, dropId) {
     var rows = d.rows.filter(function (r) { return r.location === code; });
     CELL_CACHE[code] = rows;
     draw(rows, !!cached); // มีรายการเดิมแสดงอยู่แล้ว → อัปเดตโดยคงตำแหน่งเลื่อน
+    cellLastFix(code);
   }, function (err) {
     var el = $('cellOut'); if (el && !cached) { el.className = 'msg err'; el.textContent = err.message; }
   });
+  // ประวัติของช่อง: ใช้บอก "เคลื่อนไหวล่าสุด" ให้ละเอียด (กล่องไหน · Lot · จำนวน) + รายการเต็มในหัวข้อพับได้
+  KDH.part = ''; KDH.src = ''; KDH.all = false;
+  if (KDH.cache[code]) { drawKdHist(code, KDH.cache[code]); cellLastFix(code); }
+  if (apiUrl()) api('getCellHistory', code, 400).then(function (d) { KDH.cache[code] = d; if ($('cellLast') || $('kdHist')) { drawKdHist(code, d); cellLastFix(code); } },
+    function (err) { if (!KDH.cache[code]) drawKdHist(code, null, err.message); });
+}
+// "เคลื่อนไหวล่าสุด" เดิมบอกแค่รหัส → ถ้าเป็นการเอาออก/ย้ายออกของรหัสที่ยังมีกล่องอื่นเหลือในช่อง ดูเหมือนข้อมูลขัดกัน
+// → บอกให้ชัดว่าเอาออกกล่องไหน (Lot · จำนวน) และในช่องยังเหลือกล่องของรหัสนี้อีกกี่กล่อง
+function cellLastFix(code) {
+  var el = $('cellLast'), d = KDH.cache[code], rows = CELL_CACHE[code];
+  if (!el || !d || !rows) return;
+  var e = (d.events || []).filter(function (x) { return x.src !== 'kd' && !isTestUser(x.by); })[0]; if (!e) return;
+  var lbl = MAP_EV[e.ev === 'move' && e.kind === 'out' ? 'move_out' : e.ev] || esc(e.ev);
+  var same = rows.filter(function (r) { return r.part_code === e.part; }), still = e.id && rows.some(function (r) { return r.scan_id === e.id; });
+  var note = '';
+  if (e.kind === 'out' && e.ev !== 'out_part' && same.length) {
+    var q = same.reduce(function (t, r) { return t + (Number(r.qty) || 0); }, 0);
+    note = still ? '⚠ กล่องนี้ยังแสดงอยู่ในช่อง (อาจถูกยกเลิกการเอาออก / รอซิงก์)' : 'เป็นกล่องอื่น — ในช่องยังเหลือรหัสนี้ ' + same.length + ' กล่อง' + (q ? ' · ' + kdFmt(q) + ' ' + esc(same[0].unit || '') : '');
+  } else if (e.ev === 'out_part' && still) {
+    var cur = rows.filter(function (r) { return r.scan_id === e.id; })[0];
+    note = 'เอาออกบางส่วน — กล่องนี้ยังเหลือ ' + kdFmt(cur.qty) + ' ' + esc(cur.unit || '');
+  }
+  el.innerHTML = 'เคลื่อนไหวล่าสุด: <b>' + esc(agoText(e.at)) + '</b> · ' + lbl + ' · <b>' + esc(e.part) + '</b>' + (e.lot ? ' Lot ' + esc(e.lot) : '') +
+    (e.qty !== '' ? ' · ' + (e.kind === 'in' ? '+' : '−') + kdFmt(e.qty) + ' ' + esc(e.unit || '') : '') + (e.by ? ' · 👤 ' + esc(e.by) : '') +
+    (e.kind === 'out' && e.to ? ' → ' + esc(e.to) : '') + (note ? '<br><span class="cell-last-note">' + note + '</span>' : '');
 }
 
 // ======================= Timeline ประวัติของแต่ละรายการ =======================

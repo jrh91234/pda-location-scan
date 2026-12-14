@@ -1007,3 +1007,7 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .kdh-kd { background: #fffaf2; }
 .kd-ended { margin: 6px 0; }
 .kd-endbtn { border-color: #c62828; color: #c62828; }
+.cell-histd { margin: 10px 0 4px; }
+.cell-histd > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.cell-last-note { color: #9a5b00; font-size: 12px; }
+.cell-histd .kd-hist > .sec-title { display: none; }
