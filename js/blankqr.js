@@ -682,6 +682,25 @@
 
   window.renderBlankQr = renderBlankQrView;
 
+  window.isBlankQrCode = function (raw) {
+    var val = String(raw || '').trim();
+    if (!val) return false;
+    if (/^BLK-/i.test(val) || /^[A-Z0-9]+-\d{6}-\d{4}-[A-Z0-9]{3}$/i.test(val)) return true;
+    if ((val.indexOf('http://') === 0 || val.indexOf('https://') === 0) && val.indexOf('id=') >= 0) return true;
+    return false;
+  };
+
+  window.resolveBlankQrForScan = function (raw) {
+    var blankId = extractBlankId(raw);
+    if (!blankId) return Promise.resolve('');
+    return apiPost({ action: 'lookupBlankQR', blankId: blankId }).then(function (res) {
+      if (res && res.found && res.record && res.record.status === 'USED' && res.record.newQrString) {
+        return res.record.newQrString;
+      }
+      return '';
+    });
+  };
+
   // Auto-open if URL has ?id=BLK-...
   window.addEventListener('DOMContentLoaded', function () {
     var params = new URLSearchParams(window.location.search);

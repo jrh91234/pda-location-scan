@@ -465,6 +465,21 @@ function refreshScanParts() { if (S.view === 'scan' || S.view === 'manual') { re
 // สแกนสินค้า → ขึ้นเป็น "รอบันทึก" (draft) ยังไม่บันทึก
 // สแกนใหม่อีกครั้ง → แทนที่ draft เดิม (ครั้งแรกไม่ถูกบันทึก) / เลือก Location แล้วกดปุ่ม "บันทึก"
 function handleScan(raw) {
+  if (window.isBlankQrCode && window.resolveBlankQrForScan && window.isBlankQrCode(raw)) {
+    setMsg('warn', '⏳ กำลังดึงข้อมูลล่าสุดของ QR เปล่า...');
+    window.resolveBlankQrForScan(raw).then(function (resolvedText) {
+      if (resolvedText) {
+        handleScan(resolvedText);
+      } else {
+        beep(false);
+        setMsg('err', '❌ QR เปล่านี้ยังไม่ได้ผูกข้อมูลงานเศษ (กรุณาไปที่เมนู "QR เปล่า / งานเศษ" เพื่อใส่ข้อมูลก่อน)');
+      }
+    }).catch(function (err) {
+      beep(false);
+      setMsg('err', '❌ ดึงข้อมูล QR เปล่าไม่สำเร็จ: ' + esc(err && err.message || err));
+    });
+    return;
+  }
   var chk = checkScan(raw);
   var text = chk.text;
   var tg = String(text || raw || '').replace(/\s+/g, '').toUpperCase();
