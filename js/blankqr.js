@@ -16,6 +16,7 @@
     summary: { total: 0, available: 0, used: 0 },
     lastResult: null,
     lastBatch: [],
+    selectedIds: {},
     scanner: null
   };
 
@@ -511,7 +512,7 @@
   function renderLookupTab() {
     var body = document.getElementById('bqBody');
     body.innerHTML =
-      '<div class="bq-card">' +
+      '<div class="bq-card bq-no-print">' +
         '<h3>ตรวจสอบ QR เปล่า (ดึงข้อมูลจริงที่ผูกไว้)</h3>' +
         '<div class="bq-row">' +
           '<input type="text" id="bqLookupInput" class="bq-mono" placeholder="สแกน QR เปล่า หรือพิมพ์ BLK-..." />' +
@@ -520,16 +521,18 @@
         '</div>' +
         '<div id="bqLookupRes" class="hidden" style="margin-top:12px"></div>' +
       '</div>' +
-      '<div class="bq-card" style="margin-top:12px">' +
+      '<div class="bq-card bq-no-print" style="margin-top:12px">' +
         '<div class="bq-row" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:10px">' +
           '<h3>ประวัติ QR เปล่าทั้งหมด</h3>' +
-          '<div class="bq-row">' +
+          '<div class="bq-row" style="flex-wrap:wrap">' +
             '<select id="bqHistFilter"><option value="ALL">ทุกสถานะ</option><option value="AVAILABLE">AVAILABLE</option><option value="USED">USED</option></select>' +
+            '<button type="button" class="btn primary hidden" id="bqReprintBtn">🖨️ พิมพ์ที่เลือก (<span id="bqSelCount">0</span>)</button>' +
             '<button type="button" class="btn" id="bqHistRefresh">🔄 รีเฟรช</button>' +
           '</div>' +
         '</div>' +
         '<div id="bqHistTableWrap" style="overflow-x:auto"><p class="muted">กำลังโหลด...</p></div>' +
-      '</div>';
+      '</div>' +
+      '<div id="bqReprintArea" class="bq-sticker-grid"></div>';
 
     document.getElementById('bqLookupBtn').onclick = runLookup;
     document.getElementById('bqLookupInput').onchange = runLookup;
@@ -537,6 +540,7 @@
     document.getElementById('bqLookupCam').onclick = function () { openCamScanner('bqLookupInput'); };
     document.getElementById('bqHistFilter').onchange = renderHistoryTable;
     document.getElementById('bqHistRefresh').onclick = loadHistory;
+    document.getElementById('bqReprintBtn').onclick = reprintSelectedBlanks;
 
     loadHistory();
   }
@@ -591,18 +595,115 @@
     });
   }
 
+  function updateSelectedUi() {
+    var count = Object.keys(state.selectedIds).filter(function (k) { return state.selectedIds[k]; }).length;
+    var btn = document.getElementById('bqReprintBtn');
+    var cntEl = document.getElementById('bqSelCount');
+    if (cntEl) cntEl.textContent = String(count);
+    if (btn) btn.classList.toggle('hidden', count === 0);
+  }
+
   function renderHistoryTable() {
     var wrap = document.getElementById('bqHistTableWrap');
     if (!wrap) return;
     var f = (document.getElementById('bqHistFilter') && document.getElementById('bqHistFilter').value) || 'ALL';
     var rows = state.history.filter(function (r) { return f === 'ALL' || r.status === f; });
-    if (!rows.length) { wrap.innerHTML = '<p class="muted">ไม่มีข้อมูล</p>'; return; }
+    if (!rows.length) { wrap.innerHTML = '<p class="muted">ไม่มีข้อมูล</p>'; updateSelectedUi(); return; }
+
+    var allChecked = rows.length > 0 && rows.every(function (r) { return !!state.selectedIds[r.blankId]; });
     wrap.innerHTML =
-      '<table class="bq-table"><thead><tr><th>Blank ID</th><th>สถานะ</th><th>QR ใหม่</th><th>จำนวนเศษ</th></tr></thead><tbody>' +
+      '<table class="bq-table"><thead><tr>' +
+        '<th style="width:32px"><input type="checkbox" id="bqSelectAll" ' + (allChecked ? 'checked' : '') + ' style="width:auto" /></th>' +
+        '<th>Blank ID</th><th>สถานะ</th><th>QR ใหม่</th><th>จำนวนเศษ</th><th>ดู QR</th>' +
+      '</tr></thead><tbody>' +
       rows.map(function (r) {
-        return '<tr><td class="bq-mono">' + escHtml(r.blankId) + '</td><td>' + escHtml(r.status) + '</td><td class="bq-mono">' + escHtml(r.newQrString || '-') + '</td><td><b>' + (r.newQty !== '' ? escHtml(r.newQty) : '-') + '</b></td></tr>';
+        var checked = state.selectedIds[r.blankId] ? 'checked' : '';
+        return '<tr>' +
+          '<td><input type="checkbox" class="bq-row-chk" data-id="' + escHtml(r.blankId) + '" ' + checked + ' style="width:auto" /></td>' +
+          '<td class="bq-mono">' + escHtml(r.blankId) + '</td>' +
+          '<td>' + escHtml(r.status) + '</td>' +
+          '<td class="bq-mono">' + escHtml(r.newQrString || '-') + '</td>' +
+          '<td><b>' + (r.newQty !== '' ? escHtml(r.newQty) : '-') + '</b></td>' +
+          '<td><button type="button" class="btn bq-view-qr" data-id="' + escHtml(r.blankId) + '" style="padding:4px 8px;font-size:.8rem">ดู QR</button></td>' +
+        '</tr>';
       }).join('') +
       '</tbody></table>';
+
+    var selAll = document.getElementById('bqSelectAll');
+    if (selAll) {
+      selAll.onchange = function () {
+        rows.forEach(function (r) { state.selectedIds[r.blankId] = selAll.checked; });
+        renderHistoryTable();
+      };
+    }
+    Array.prototype.forEach.call(wrap.querySelectorAll('.bq-row-chk'), function (chk) {
+      chk.onchange = function () {
+        state.selectedIds[chk.getAttribute('data-id')] = chk.checked;
+        updateSelectedUi();
+      };
+    });
+    Array.prototype.forEach.call(wrap.querySelectorAll('.bq-view-qr'), function (btn) {
+      btn.onclick = function () {
+        var id = btn.getAttribute('data-id');
+        var rec = state.history.filter(function (x) { return x.blankId === id; })[0];
+        if (rec) openBlankQrModal(rec);
+      };
+    });
+    updateSelectedUi();
+  }
+
+  function openBlankQrModal(rec) {
+    var m = document.getElementById('modal');
+    if (!m) return;
+    var qrUrl = getAppBaseUrl() + '?id=' + encodeURIComponent(rec.blankId);
+    m.innerHTML =
+      '<div class="modal-card" style="max-width:380px;text-align:center">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">' +
+          '<b>QR Code เปล่า</b><button type="button" class="btn" id="bqModalClose">ปิด</button>' +
+        '</div>' +
+        '<div id="bqModalQrBox" style="display:inline-block;padding:10px;background:#fff;border:1px solid #cbd5e1;border-radius:8px"></div>' +
+        '<div class="bq-mono" style="margin-top:8px;font-weight:700">' + escHtml(rec.blankId) + '</div>' +
+        (rec.status === 'USED' && rec.newQrString ? '<div class="bq-alert bq-ok" style="margin-top:8px;text-align:left"><b>ข้อมูลที่ผูกไว้:</b><br><code class="bq-mono">' + escHtml(rec.newQrString) + '</code></div>' : '') +
+        '<div style="margin-top:12px;display:flex;gap:8px">' +
+          '<button type="button" class="btn primary" id="bqModalPrintOne" style="flex:1">🖨️ พิมพ์ดวงนี้</button>' +
+        '</div>' +
+      '</div>';
+    m.classList.remove('hidden');
+    document.getElementById('bqModalClose').onclick = function () { m.classList.add('hidden'); };
+    document.getElementById('bqModalPrintOne').onclick = function () {
+      m.classList.add('hidden');
+      printStickersFromIds([rec.blankId]);
+    };
+    ensureQrLib().then(function () {
+      var box = document.getElementById('bqModalQrBox');
+      if (box) new window.QRCode(box, { text: qrUrl, width: 160, height: 160 });
+    });
+  }
+
+  function reprintSelectedBlanks() {
+    var ids = Object.keys(state.selectedIds).filter(function (k) { return state.selectedIds[k]; });
+    if (!ids.length) { notify('กรุณาเลือกรายการที่ต้องการพิมพ์'); return; }
+    printStickersFromIds(ids);
+  }
+
+  function printStickersFromIds(ids) {
+    var area = document.getElementById('bqReprintArea');
+    if (!area) return;
+    ensureQrLib().then(function () {
+      area.innerHTML = '';
+      var baseUrl = getAppBaseUrl();
+      ids.forEach(function (id) {
+        var card = document.createElement('div');
+        card.className = 'bq-sticker';
+        card.innerHTML = '<div class="bq-st-tag">QR เปล่า (งานเศษ)</div><div class="bq-st-qr"></div>';
+        area.appendChild(card);
+        new window.QRCode(card.querySelector('.bq-st-qr'), {
+          text: baseUrl + '?id=' + encodeURIComponent(id),
+          width: 112, height: 112
+        });
+      });
+      setTimeout(function () { window.print(); }, 150);
+    });
   }
 
   // ---------- Sub-tab 4: Settings ----------

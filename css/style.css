@@ -1055,10 +1055,13 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .bq-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
 .bq-table th, .bq-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #e2e8f0; }
 
+#bqReprintArea { display: none; }
+
 @media print {
   @page { margin: 2mm; }
   .view-blankqr ~ *, header.top, .drawer, .bq-no-print { display: none !important; }
   .view-blankqr .bq-wrap { padding: 0; }
+  .view-blankqr #bqReprintArea { display: block !important; }
   .view-blankqr .bq-sticker-grid { display: block; margin: 0; }
   .view-blankqr .bq-sticker { border: none; padding: 2mm 1mm; margin: 0 auto; page-break-after: always; break-after: page; display: flex; flex-direction: column; align-items: center; justify-content: center; }
   .view-blankqr .bq-sticker:last-child { page-break-after: auto; break-after: auto; }
