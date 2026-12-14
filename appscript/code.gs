@@ -650,7 +650,7 @@ function outScan(scanId, by, opt) {
  * ยกเลิกการเอาออก (ทั้งกล่อง) — กล่องกลับเข้า Location เดิม ยอดเดิม · ประวัติการเอาออกยังอยู่ใน Log (out → out_undo)
  * ไม่ได้ถ้า QR เดียวกันถูกเก็บเข้าใหม่ไปแล้ว (จะเป็นกล่องซ้ำ)
  */
-function undoOut(scanId, by, reason) {
+function undoOut(scanId, by, reason, pin) {
   const id = clean_(scanId, 64);
   by = clean_(by, 60); reason = clean_(reason, 200);
   if (!id) throw new Error('ไม่พบรหัสรายการ');
@@ -663,6 +663,9 @@ function undoOut(scanId, by, reason) {
     const row = rows.filter(function (r) { return String(r.scan_id) === id; })[0];
     if (!row) throw new Error('ไม่พบรายการนี้ในระบบ');
     if (String(row.status) !== 'out') throw new Error('รายการนี้ไม่ได้อยู่ในสถานะเอาออก');
+    // คนที่เอาออกเองยกเลิกได้เลย · ของคนอื่น (รวมถึงเอาออกอัตโนมัติ) ต้องใช้รหัสแอดมิน
+    if (String(row.out_by || '') !== by && String(pin || '') !== COUNT_ADMIN_PIN)
+      throw new Error(pin ? 'รหัสแอดมินไม่ถูกต้อง' : 'เอาออกโดย ' + (row.out_by || '-') + ' — ต้องใช้รหัสแอดมินเพื่อยกเลิก');
     const again = rows.filter(function (r) { return String(r.scan_id) !== id && !gone_(r.status) && String(r.qr_raw) === String(row.qr_raw); })[0];
     if (again && !allowDuplicate_()) throw new Error('กล่องนี้ถูกเก็บเข้าใหม่แล้วที่ ' + again.location + ' — ยกเลิกการเอาออกไม่ได้ (จะเป็นกล่องซ้ำ)');
     const now = new Date(), was = { by: String(row.out_by || ''), at: fmt_(row.out_at), reason: String(row.out_reason || ''), job: String(row.out_job || '') };
@@ -938,7 +941,7 @@ function getCellHistory(loc, max) {
     if (!kind) return;
     const r = byId[id] || {};
     out.push({ at: fmt_(e.at), kind: kind, ev: ev, id: id, part: String(e.part_code || r.part_code || ''), lot: String(r.lot_no || ''), qty: q, unit: String(e.unit || r.unit || ''),
-               by: String(e.by || ''), note: String(e.note || ''), from: from, to: to, dev: String(r.device || '') });
+               by: String(e.by || ''), note: String(e.note || ''), from: from, to: to, dev: String(r.device || ''), st: String(r.status || '') });
   });
   // รายการเก่า (ก่อนเริ่มเก็บ Log)
   rows.forEach(function (r) {
@@ -947,7 +950,7 @@ function getCellHistory(loc, max) {
     if (first === loc && !hasLog[id + '|create']) out.push({ at: fmt_(r.scanned_at), kind: 'in', ev: 'create', id: id, part: String(r.part_code || ''), lot: String(r.lot_no || ''),
       qty: num(r.qty_original !== '' && r.qty_original != null ? r.qty_original : r.qty), unit: String(r.unit || ''), by: String(r.scanned_by || ''), note: '', from: '', to: loc, dev: String(r.device || ''), legacy: true });
     if (cur === loc && String(r.status) === 'out' && !hasLog[id + '|out']) out.push({ at: fmt_(r.out_at), kind: 'out', ev: 'out', id: id, part: String(r.part_code || ''), lot: String(r.lot_no || ''),
-      qty: num(r.out_qty !== '' && r.out_qty != null ? r.out_qty : r.qty), unit: String(r.unit || ''), by: String(r.out_by || ''), note: String(r.out_reason || '') + (r.out_job ? ' · Job ' + r.out_job : ''), from: loc, to: '', dev: String(r.device || ''), legacy: true });
+      qty: num(r.out_qty !== '' && r.out_qty != null ? r.out_qty : r.qty), unit: String(r.unit || ''), by: String(r.out_by || ''), note: String(r.out_reason || '') + (r.out_job ? ' · Job ' + r.out_job : ''), from: loc, to: '', dev: String(r.device || ''), st: 'out', legacy: true });
   });
   // ความเคลื่อนไหวของ Kingdee ที่ช่องนี้ (จับได้จากการเทียบยอดทุก 10 นาที · เวลา = เวลายอด Kingdee ชุดที่เห็นการเปลี่ยน)
   const ks = book_().getSheetByName(KD_MOVE_SHEET);

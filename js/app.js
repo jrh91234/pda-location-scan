@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261214-0911'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261214-0924'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -1720,10 +1720,12 @@ function outDupCheck(rec, next) {
 // ยกเลิกการเอาออก (ทั้งกล่อง) → กล่องกลับเข้าช่องเดิม
 function openUndoOutModal(rec, onDone) {
   if (!S.user) { openUserModal(); return; }
+  var needPin = String(rec.out_by || '') !== String(S.user); // ของคนอื่น / เอาออกอัตโนมัติ → แอดมินเท่านั้น
   openModal('<h3>↩️ ยกเลิกการเอาออก</h3>' +
     '<div class="card-lite"><b>' + esc(rec.part_code || rec.qr_raw) + '</b> · ' + esc(fmtQty(rec.out_qty !== '' ? rec.out_qty : rec.qty, rec.unit)) +
       '<div class="small out-text">📤 ' + esc(rec.out_by) + ' · ' + esc(rec.out_at) + ' · ' + esc(rec.out_reason) + (rec.out_job ? ' · Job ' + esc(rec.out_job) : '') + '</div></div>' +
     '<p>กล่องจะกลับเข้า <span class="loc-pill">' + esc(rec.location) + '</span> ด้วยยอดเดิม · ประวัติการเอาออกยังเก็บไว้</p>' +
+    (needPin ? '<p class="small warn-text">เอาออกโดย <b>' + esc(rec.out_by || '-') + '</b> — ต้องใช้รหัสแอดมิน</p><input id="uPin" class="field" type="password" inputmode="numeric" placeholder="รหัสแอดมิน">' : '') +
     '<label>เหตุผล</label>' + ['เอาออกผิดกล่อง', 'ยังไม่ได้เบิกจริง', 'ของกลับมาที่เดิม', 'อื่นๆ'].map(function (x, i) {
       return '<label class="radio"><input type="radio" name="uWhy" value="' + esc(x) + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(x) + '</label>';
     }).join('') + '<input id="uNote" class="field" placeholder="รายละเอียด (ถ้ามี)">' +
@@ -1732,14 +1734,16 @@ function openUndoOutModal(rec, onDone) {
   $('mOk').onclick = function () {
     var c = document.querySelector('input[name="uWhy"]:checked');
     var why = [c ? c.value : '', $('uNote').value.trim()].filter(function (x) { return x; }).join(': ');
+    var pin = needPin ? $('uPin').value.trim() : '';
+    if (needPin && !pin) { toast('กรุณาใส่รหัสแอดมิน'); $('uPin').focus(); return; }
     var btn = $('mOk'); btn.disabled = true; btn.textContent = 'กำลังบันทึก…';
-    api('undoOut', rec.scan_id, S.user, why).then(function (res) {
+    api('undoOut', rec.scan_id, S.user, why, pin).then(function (res) {
       beep(true);
       upsertRecent(res, false); saveRecent();
       MAP.loadedAt = 0; if (isMapView()) loadMap();
       toast('↩️ ' + res.part_code + ' กลับเข้า ' + res.location + ' แล้ว', 3000);
       if (onDone) onDone(res); else closeModal();
-    }, function (err) { beep(false); btn.disabled = false; btn.textContent = '↩️ ยืนยัน กลับเข้าช่อง'; toast(err.message, 4000); });
+    }, function (err) { beep(false); btn.disabled = false; btn.textContent = '↩️ ยืนยัน กลับเข้าช่อง'; if ($('uPin')) $('uPin').value = ''; toast(err.message, 4000); });
   };
 }
 
@@ -6627,6 +6631,7 @@ function drawKdHist(code, d, err) {
   function sumLine(ic, t, x) { return ic + ' ' + t + ' 📥 รับเข้า <b>' + x.in.length + '</b> ครั้ง' + (x.in.length ? ' · ' + esc(findQtyText(x.in)) : '') +
       ' &nbsp; 📤 จ่ายออก <b>' + x.out.length + '</b> ครั้ง' + (x.out.length ? ' · ' + esc(findQtyText(x.out)) : ''); }
   var lim = KDH.all ? 999 : 15;
+  var inCell = !!el.closest('.cell-histd'), undoSeen = {}; // ปุ่มยกเลิกการเอาออก เฉพาะหน้าต่างช่องในผัง · กล่องละปุ่มเดียว (เอาออกครั้งล่าสุด)
   function noteOf(e) {
     var n = [];
     if (e.src === 'kd') return e.ev === 'move' ? (e.kind === 'in' ? 'ย้ายมาจาก ' + e.from : 'ย้ายไป ' + e.to) : e.kind === 'in' ? 'ยอด Kingdee เพิ่ม' : 'ยอด Kingdee ลด';
@@ -6650,7 +6655,8 @@ function drawKdHist(code, d, err) {
         '<td><span class="kdh-src ' + (kd ? 'kd' : 'app') + '">' + (kd ? 'Kingdee' : 'แอป') + '</span> <span class="kd-when">' + esc(fmtWhen(e.at)) + '</span>' + (e.part ? '<br><b>' + esc(e.part) + '</b>' : '') + (e.lot ? ' <span class="small muted">Lot ' + esc(e.lot) + '</span>' : '') +
           (function () { if (!e.part) return ''; var ns = partNameSpec(e.part), sp = kdSpecOf(e.part) || ns[1]; // รหัส + Spec + ชื่อ ทุกแถว (ไม่ใช่แค่ Lot)
             return (sp ? '<br><span class="kd-spec">' + esc(sp) + '</span>' : '') + (ns[0] ? (sp ? ' ' : '<br>') + '<span class="small muted">' + esc(ns[0]) + '</span>' : ''); })() +
-          '<br><span class="small muted">' + esc(noteOf(e)) + (e.by ? ' · 👤 ' + esc(e.by) : '') + '</span></td>' +
+          '<br><span class="small muted">' + esc(noteOf(e)) + (e.by ? ' · 👤 ' + esc(e.by) : '') + '</span>' +
+          (inCell && !kd && e.ev === 'out' && e.st === 'out' && e.id && !undoSeen[e.id] && (undoSeen[e.id] = 1) ? '<br><button type="button" class="btn small warn" data-kdhundo="' + esc(e.id) + '">↩️ ยกเลิกการเอาออก</button>' : '') + '</td>' +
         '<td class="num kdh-q"><b>' + q + '</b> <span class="small muted">' + esc(e.unit) + '</span></td></tr>';
     }).join('') + '</tbody></table>' +
     (list.length > lim ? '<button type="button" class="btn small" id="kdhMore">ดูทั้งหมด ' + list.length + ' รายการ</button>' : '') +
@@ -6658,6 +6664,19 @@ function drawKdHist(code, d, err) {
   Array.prototype.forEach.call(el.querySelectorAll('[data-kdhs]'), function (b) { b.onclick = function () { KDH.src = b.getAttribute('data-kdhs'); KDH.all = false; drawKdHist(code, d); }; });
   Array.prototype.forEach.call(el.querySelectorAll('[data-kdhp]'), function (b) { b.onclick = function () { KDH.part = b.getAttribute('data-kdhp'); KDH.all = false; drawKdHist(code, d); }; });
   if ($('kdhMore')) $('kdhMore').onclick = function () { KDH.all = true; drawKdHist(code, d); };
+  Array.prototype.forEach.call(el.querySelectorAll('[data-kdhundo]'), function (b) {
+    b.onclick = function () {
+      var id = b.getAttribute('data-kdhundo'); b.disabled = true; b.textContent = 'กำลังโหลด…';
+      api('getTimeline', id).then(function (t) {
+        var r = t.record;
+        if (!r || r.status !== 'out') { toast('กล่องนี้ไม่ได้อยู่ในสถานะเอาออกแล้ว', 3000); delete KDH.cache[code]; openMapCell(code); return; }
+        var back = function () { openMapCell(code); }; back.back = back;
+        openUndoOutModal(r, function () { delete KDH.cache[code]; delete CELL_CACHE[code]; openMapCell(code); });
+        // ปุ่ม "ยกเลิก" ในหน้าต่างยืนยัน → กลับหน้าช่อง
+        if ($('mCancel')) $('mCancel').onclick = back;
+      }, function (err) { b.disabled = false; b.textContent = '↩️ ยกเลิกการเอาออก'; toast(err.message, 3500); });
+    };
+  });
 }
 // หน้าสแกนนับสต๊อก: ตารางยอดแยกตาม "ครั้งที่นับ" (1, 2, 3 ...) ของช่องนี้ + ใครนับ / ใครกดปิด
 // สูตรกล่อง เช่น 3 กล่อง 1000 + 1 กล่อง 741 → "(3×1000+741)" (แบบเดียวกับ H9: กล่อง × ชิ้น + เศษ)
