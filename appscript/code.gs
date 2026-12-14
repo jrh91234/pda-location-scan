@@ -408,6 +408,23 @@ function getLocationMap(opt) {
   if (opt.sig !== sig) out.items = items;
   return out;
 }
+// ผลนับที่อาจซ้ำ (กล่องเดียวกันถูกนับ 2 ครั้ง): รหัส + จำนวนเท่ากัน · Lot ไม่ขัดกัน · คนนับต่างกัน หรือกล่องหนึ่งไม่มี Lot
+function xferDups_(want) {
+  const out = [], used = {};
+  for (let i = 0; i < want.length; i++) for (let j = i + 1; j < want.length; j++) {
+    const a = want[i], b = want[j];
+    if (used[i] || used[j] || String(a.part_code) !== String(b.part_code)) continue;
+    if (a.qty === '' || b.qty === '' || a.qty == null || b.qty == null || Number(a.qty) !== Number(b.qty)) continue;
+    const la = String(a.lot_no || ''), lb = String(b.lot_no || '');
+    if (la && lb && la !== lb) continue;
+    const ba = String(a.scanned_by || '').toLowerCase(), bb = String(b.scanned_by || '').toLowerCase();
+    if (ba === bb) continue; // คนเดียวกันนับ 2 กล่องเท่ากัน = มักเป็นของจริง 2 กล่อง
+    used[i] = used[j] = 1;
+    out.push({ part: String(a.part_code), qty: Number(a.qty), unit: String(a.unit || ''), boxes: [a, b].map(function (c) { return { by: String(c.scanned_by || ''), lot: String(c.lot_no || ''), id: String(c.scan_id || '') }; }) });
+    if (out.length >= 20) return out;
+  }
+  return out;
+}
 function hashStr_(str) {
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
@@ -2110,7 +2127,7 @@ function adminTransferCountToMap(opts, by, pin) {
       });
       report.push({ loc: loc, pass: pass, adopted: !!(ad && ad[0]), mapItems: have.length, mapQty: sum(have), cntItems: want.length, cntQty: sum(want),
                     remove: removed.length, add: added.length, keep: Object.keys(keepIds).length, movedFrom: movedFrom, done: done[loc] || null,
-                    late: late.length, cut: cut });
+                    late: late.length, cut: cut, dups: xferDups_(want) });
       if (!apply || (!removed.length && !added.length)) return;
       removed.forEach(function (r) {
         outSet[r.scan_id] = { r: r, note: reason };
