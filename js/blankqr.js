@@ -737,48 +737,22 @@
     };
   }
 
-  // ---------- Camera Modal ----------
+  // ---------- Camera Modal (ใช้กล้องตัวเดียวกับเมนู Scan) ----------
   function openCamScanner(targetId) {
-    var m = document.getElementById('modal');
-    m.innerHTML =
-      '<div class="modal-card" style="max-width:440px">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">' +
-          '<b>สแกน QR Code</b><button type="button" class="btn" id="bqCamClose">ปิด</button>' +
-        '</div>' +
-        '<div id="bqCamReader" style="width:100%"></div>' +
-      '</div>';
-    m.classList.remove('hidden');
-
-    function closeCam() {
-      m.classList.add('hidden');
-      if (state.scanner) {
-        state.scanner.stop().then(function () { state.scanner.clear(); }).catch(function () {});
-        state.scanner = null;
-      }
+    if (typeof window.openCameraScanner !== 'function') {
+      notify('ไม่พบฟังก์ชันกล้องในระบบ');
+      return;
     }
-    document.getElementById('bqCamClose').onclick = closeCam;
-
-    ensureScannerLib().then(function () {
-      state.scanner = new window.Html5Qrcode('bqCamReader');
-      state.scanner.start(
-        { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 240, height: 240 } },
-        function (txt) {
-          var el = document.getElementById(targetId);
-          if (el) {
-            el.value = txt.trim();
-            el.dispatchEvent(new Event('input'));
-            el.dispatchEvent(new Event('change'));
-          }
-          closeCam();
-          notify('สแกนสำเร็จ!');
-        },
-        function () {}
-      ).catch(function (err) {
-        notify('เปิดกล้องไม่สำเร็จ: ' + err);
-        closeCam();
-      });
-    }).catch(function (err) { notify(err.message); closeCam(); });
+    window.openCameraScanner(function (txt) {
+      var el = document.getElementById(targetId);
+      if (el) {
+        el.value = String(txt || '').trim();
+        el.dispatchEvent(new Event('input'));
+        el.dispatchEvent(new Event('change'));
+      }
+      if (typeof window.beep === 'function') window.beep(true);
+      notify('สแกนสำเร็จ!');
+    });
   }
 
   window.renderBlankQr = renderBlankQrView;
