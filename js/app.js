@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261214-0134'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261214-0232'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6414,7 +6414,7 @@ function kdTableHtml(b, compact) {
           (function () { var g = kdAgeOf(b.loc, y); return g ? '<br>' + kdAgeHtml(g) : ''; })() + '</td>' +
         '<td class="num">' + (y.k ? kdFmt(y.k.q) + ' <span class="small muted">' + esc(y.k.unit) + '</span>' : '—') +
           (y.k ? '<br><span class="kd-when muted">ยอด ณ ' + esc(kdWhen(kdSnapText())) + '</span>' : '') + '</td>' + // แสดงเฉพาะยอดสต๊อก ไม่แสดงเข้า/ออก (สับสนว่ายังมีของหรือไม่)
-        '<td class="num">' + (y.a ? (y.a.noQty ? '<span class="small">ไม่ระบุจำนวน</span>' : kdFmt(y.a.q)) + ' <span class="small muted">' + esc(y.a.unit) + '</span><br><span class="small muted">' + y.a.n + ' กล่อง' + (y.a.pending ? ' · รอส่ง ' + y.a.pending : '') + '</span>' +
+        '<td class="num">' + (y.a ? '<span class="kd-ph" data-kdph="' + esc(y.part + '|' + (y.lot || '')) + '"></span>' : '') + (y.a ? (y.a.noQty ? '<span class="small">ไม่ระบุจำนวน</span>' : kdFmt(y.a.q)) + ' <span class="small muted">' + esc(y.a.unit) + '</span><br><span class="small muted">' + y.a.n + ' กล่อง' + (y.a.pending ? ' · รอส่ง ' + y.a.pending : '') + '</span>' +
           (y.a.at ? '<br><span class="kd-when">' + (y.a.at0 && y.a.at0.slice(0, 10) !== y.a.at.slice(0, 10) ? esc(kdWhen(y.a.at0)) + ' – ' : '') + esc(kdWhen(y.a.at)) + '</span>' +
             (y.a.by ? '<br><span class="small muted">👤 ' + esc((y.a.bys && y.a.bys.length > 1 ? y.a.bys : [y.a.by]).join(', ')) + '</span>' : '') : '') : '—') + '</td>' +
         (compact ? '' : '<td class="num">' + (y.unitBad ? '<span class="small">หน่วยต่างกัน</span>' : diff == null ? (y.k && !y.a ? '−' + kdFmt(y.k.q) : y.a && !y.k ? '+' + kdFmt(y.a.q) : '') : diff ? (diff > 0 ? '+' : '') + kdFmt(diff) : '0') + '</td>') +
@@ -6455,7 +6455,7 @@ function openKdCellModal(code) {
       (!STV || (b && b.marked2) ? '' : '<button class="btn ' + (b && b.marked ? '' : 'primary') + '" id="kdMark">' + (b && b.marked ? 'ยกเลิก "นับรอบแรก"' : '✔ นับรอบแรกเสร็จ') + '</button>') +
       '<button class="btn" id="cellUse">' + (STV && b && b.stage === 'recount' ? '🔁 ไปนับซ้ำ (' + esc(kdPassText(kdCurrentPass(code))) + ')' : '📍 ไปนับช่องนี้') + '</button><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
-  if (!STV) loadKdHist(code);
+  if (!STV) { loadKdHist(code); kdRowPhotos(code); }
   $('cellUse').onclick = function () { if (kdRoundEnded()) toast('👁 ดูช่อง ' + code + ' ได้อย่างเดียว — จบรอบนับแล้ว', 4000); else if (kdSameCounter(code)) toast('👁 ดูช่อง ' + code + ' ได้อย่างเดียว — คุณนับครั้งก่อนแล้ว บันทึกไม่ได้', 4000); S.location = code; store('pda_loc', code); setBackTo(STV ? 'stock' : ''); closeModal(); S.view = 'scan'; render(); toast('ตั้ง Location เป็น ' + code); };
   function mark(btn, done, pass, sure) {
     if (kdRoundEnded()) { beep(false); toast(KD_ENDED_MSG, 4000); return; }
@@ -6492,6 +6492,46 @@ function openKdCellModal(code) {
     mark(btn, done, 2);
   };
   if ($('kdMark2u')) $('kdMark2u').onclick = function () { if (!S.user) { openUserModal(); return; } mark(this, false, 2); };
+}
+// รูปถ่ายของกล่องที่สแกนเข้าช่องนี้ (ชีต Scans) → ปุ่ม "🖼 N รูป" ในแถวเทียบ Kingdee (ตามรหัส / รหัส+Lot)
+function kdRowPhotos(code) {
+  function fill(rows) {
+    var g = {};
+    rows.forEach(function (r) {
+      if (r.location !== code) return;
+      var ids = photosFor(r.scan_id, r); if (!ids.length) return;
+      [r.part_code + '|' + (r.lot_no || ''), r.part_code + '|'].forEach(function (k) { (g[k] = g[k] || []).push({ r: r, ids: ids }); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#modal [data-kdph]'), function (sp) {
+      var k = sp.getAttribute('data-kdph'), list = g[k]; if (!list) { sp.innerHTML = ''; return; }
+      var n = list.reduce(function (t, x) { return t + x.ids.length; }, 0);
+      sp.innerHTML = '<button type="button" class="pchip kd-phbtn">🖼 ' + n + ' รูป</button><br>';
+      sp.firstChild.onclick = function (e) { e.stopPropagation(); kdPhotoModal(code, k, list); };
+    });
+  }
+  if (CELL_CACHE[code]) fill(CELL_CACHE[code]);
+  if (!apiUrl()) return;
+  api('listScans', { location: code, limit: 200 }).then(function (d) {
+    var rows = d.rows.filter(function (r) { return r.location === code; }); CELL_CACHE[code] = rows;
+    if ($('modal').querySelector('[data-kdph]')) fill(rows);
+  }, function () { /* ออฟไลน์ → ไม่แสดงปุ่มรูป */ });
+}
+function kdPhotoModal(code, key, list) {
+  var part = key.split('|')[0], lot = key.split('|')[1], ns = partNameSpec(part), byId = {};
+  list.forEach(function (x) { byId[x.r.scan_id] = x.r; });
+  openModal('<h3>🖼 รูป <span class="loc-pill">' + esc(code) + '</span></h3>' +
+    '<div class="small"><b>' + esc(part) + '</b>' + (lot ? ' · Lot ' + esc(lot) : '') + (kdSpecOf(part) || ns[1] ? ' ' + kdSpecHtml(part) : '') + (ns[0] ? '<br><span class="muted">' + esc(ns[0]) + '</span>' : '') + '</div>' +
+    list.map(function (x) {
+      return '<div class="row"><div class="row-main"><div class="row-sub muted small"><span>' + esc(fmtWhen(x.r.scanned_at)) + '</span><span>👤 ' + esc(x.r.scanned_by) + '</span><span>' + (x.r.qty === '' ? 'ไม่ระบุจำนวน' : kdFmt(x.r.qty) + ' ' + esc(x.r.unit)) + '</span>' + (x.r.lot_no && !lot ? '<span>Lot ' + esc(x.r.lot_no) + '</span>' : '') + '</div>' +
+        '<div class="cell-photos">' + x.ids.map(function (id) { return '<img class="loading" data-cpid="' + esc(id) + '" data-sid="' + esc(x.r.scan_id) + '" alt="">'; }).join('') + '</div></div></div>';
+    }).join('') +
+    '<div class="actions"><button class="btn" id="kdphBack">← กลับ</button></div>');
+  $('kdphBack').onclick = function () { openKdCellModal(code); };
+  Array.prototype.forEach.call(document.querySelectorAll('#modal img[data-cpid]'), function (img) {
+    loadPhoto(img.getAttribute('data-cpid')).then(function (data) { img.classList.remove('loading'); if (data) img.src = data; else img.classList.add('fail'); },
+      function () { img.classList.remove('loading'); img.classList.add('fail'); });
+    img.onclick = function () { if (!img.src) return; var sid = img.getAttribute('data-sid'); viewPhoto(img.src, sid, byId[sid], function () { kdPhotoModal(code, key, list); }); };
+  });
 }
 // ประวัติรับเข้า / จ่ายออกของช่อง (จาก Log ของแอป) — แสดงในหน้าต่างเทียบ Kingdee · กรองตามพาร์ทได้
 var KDH = { cache: {}, part: '', src: '', all: false };
