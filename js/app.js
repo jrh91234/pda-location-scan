@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-0746'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-0748'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5701,7 +5701,7 @@ function renderKdRound() {
           STK ? '<button class="btn small" id="kdStkReport">📊 รายงานการนับ</button>' : '',
           STK ? '<button class="btn small" id="stkAccBtn">👤 สรุปคนนับผิด</button>' : '']) +
         (STK && r ? g('หลังนับ', ['<button class="btn small" id="kdAdjust">📑 ใบปรับยอด</button>', '<button class="btn small" id="kdXferAll">📥 โอนยอดเข้าผัง</button>', '<button class="btn small" id="kdXferUndo">↩ กู้คืนที่ถูกเอาออก</button>']) : '') +
-        (STK ? g('กอง', ['<button class="btn small" id="kdTagBtn">🏷️ กอง / พาเลท</button>', '<button class="btn small" id="kdTagPrint">🖨️ พิมพ์ป้ายกอง</button>']) : '') +
+        (STK ? g('Public area', ['<button class="btn small" id="kdTagBtn">🏷️ กอง / พาเลท</button>', '<button class="btn small" id="kdTagPrint">🖨️ พิมพ์ป้ายกอง</button>']) : '') +
         (STK ? g('แสดงผล', ['<button type="button" class="btn small stk-helpbtn" id="stkHelpBtn"></button>', '<button type="button" class="btn small" id="stkTvBtn">📺 โหมด TV</button>']) : '') +
         '</div>';
     })();
