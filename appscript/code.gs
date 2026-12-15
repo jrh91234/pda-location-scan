@@ -1064,12 +1064,13 @@ function getTagLabels(roundKey) {
   if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
   return { round_key: roundKey, ranges: tagRows_(roundKey) };
 }
+const TAG_MAX_BATCH = 2000; // ต่อครั้ง (สร้างเพิ่มกี่ครั้งก็ได้ เลขต่อกันไป)
 /** ออกเลขป้ายใหม่ count ใบ ต่อจากเลขสูงสุดของรอบนี้ (ล็อกกันสองเครื่องกดพร้อมกัน) */
 function issueTagLabels(roundKey, count, digits, by) {
   roundKey = clean_(roundKey, 20);
   if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
   count = Math.floor(Number(count));
-  if (!(count >= 1 && count <= 500)) throw new Error('จำนวนป้ายต้องอยู่ระหว่าง 1–500');
+  if (!(count >= 1 && count <= TAG_MAX_BATCH)) throw new Error('จำนวนป้ายต้องอยู่ระหว่าง 1–' + TAG_MAX_BATCH);
   digits = Math.max(1, Math.min(8, Math.floor(Number(digits)) || 4));
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
