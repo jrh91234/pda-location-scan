@@ -1150,3 +1150,6 @@ body:has(#htBar) main { padding-bottom: 130px; }
 .kd-whpal { flex-basis: 100%; margin: 4px 0; font-size: 15px; }
 .kd-whpal b { font-size: 20px; color: var(--blue, #1e63c4); }
 .ht-adm { background: #e8f5e9; color: #2e7d32; border-radius: 6px; padding: 0 6px; font-size: 12px; font-weight: 700; }
+.adm-btn { font-size: 18px; opacity: .85; }
+.adm-btn.on { background: #2e7d32; border-radius: 10px; opacity: 1; box-shadow: 0 0 0 2px #a5d6a7; }
+.adm-note { background: #e8f5e9; color: #2e7d32; border-radius: 8px; padding: 6px 10px; margin: 6px 0; font-weight: 600; }
