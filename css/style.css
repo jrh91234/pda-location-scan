@@ -1166,3 +1166,4 @@ body.ht-dragging .cell.ht { touch-action: none; }
 @media (min-width: 700px) { .ps-g { grid-template-columns: 2fr 1fr 1fr auto; } }
 .cell.ht .ht-v.ht-sm { font-size: 9px; letter-spacing: -.4px; }
 .loc-hid-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line, #eee); }
+.ps-loc { margin: 6px 0; display: flex; gap: 8px; align-items: center; }
