@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-1202'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-1207'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3178,8 +3178,20 @@ if (MAP_WIDE_MQ) {
 
 // ===== ความสูงช่อง / พาร์ท (ซม.) — แอดมินใส่ · เลือกทีละหลายช่องบนผัง · เตือนตอนเก็บของสูงเกินช่อง · หาช่องว่างที่สูงพอ =====
 var HT = { cells: {}, parts: {}, packs: {}, sel: {}, mode: false, at: 0 };
-(function () { try { var h = JSON.parse(store('pda_heights') || 'null'); if (h) { HT.cells = h.cells || {}; HT.parts = h.parts || {}; HT.packs = h.packs || {}; } } catch (e) { /* ไม่มีแคช */ } })();
-function htApply(d) { HT.cells = (d && d.cells) || {}; HT.parts = (d && d.parts) || {}; HT.packs = (d && d.packs) || {}; HT.at = Date.now(); store('pda_heights', JSON.stringify({ cells: HT.cells, parts: HT.parts, packs: HT.packs })); if (S.view === 'parts') renderPartSetList(); }
+(function () { try { var h = JSON.parse(store('pda_heights') || 'null'); if (h) { HT.cells = h.cells || {}; HT.parts = h.parts || {}; HT.packs = h.packs || {}; window.LOC_HIDDEN = h.hide || {}; locHideApply.sig = Object.keys(window.LOC_HIDDEN).sort().join(','); window.LOCATIONS = (window.LOCATIONS_ALL || window.LOCATIONS || []).filter(function (c) { return !locLocked(c); }); Object.keys(LOCATION_SET).forEach(function (k) { delete LOCATION_SET[k]; }); window.LOCATIONS.forEach(function (c) { LOCATION_SET[c] = true; }); } } catch (e) { /* ไม่มีแคช */ } })();
+function htApply(d) { HT.cells = (d && d.cells) || {}; HT.parts = (d && d.parts) || {}; HT.packs = (d && d.packs) || {}; HT.at = Date.now(); store('pda_heights', JSON.stringify({ cells: HT.cells, parts: HT.parts, packs: HT.packs, hide: (d && d.hide) || {} })); locHideApply((d && d.hide) || {}); if (S.view === 'parts') renderPartSetList(); }
+// Location ที่แอดมินลบ → ใช้กลไก "ช่องไม่มีจริงแล้ว" (locLocked): หายจากผัง / ตัวเลือกช่อง / ตัวหาร · สแกนป้ายช่องนั้นจะแจ้งว่าเลือกไม่ได้
+function locHideApply(h) {
+  var sig = Object.keys(h).sort().join(',');
+  if (sig === locHideApply.sig) return; locHideApply.sig = sig;
+  window.LOC_HIDDEN = h;
+  window.LOCATIONS = (window.LOCATIONS_ALL || window.LOCATIONS || []).filter(function (c) { return !locLocked(c); });
+  Object.keys(LOCATION_SET).forEach(function (k) { delete LOCATION_SET[k]; });
+  window.LOCATIONS.forEach(function (c) { LOCATION_SET[c] = true; });
+  mapLayout.v = null; if (typeof kdCompute !== 'undefined') kdCompute.key = null;
+  Object.keys(HT.sel).forEach(function (c) { if (h[c]) delete HT.sel[c]; });
+  if (isMapView()) { var lay = mapLayout(); if (!lay[MAP.zone]) MAP.zone = Object.keys(lay).sort()[0] || MAP.zone; renderMap(); }
+}
 function htLoad(force) {
   if (!apiUrl() || (!force && Date.now() - HT.at < 300000)) return Promise.resolve();
   return api('getHeights').then(function (d) { htApply(d); if (HT.mode && htOk()) renderMapGrid(); }, function () { /* เซิร์ฟเวอร์ยังไม่อัปเดต */ });
@@ -3330,6 +3342,43 @@ function renderPartSetList() {
     };
   });
 }
+function locHideSend(codes, on, done) {
+  if (!adminOn()) { toast('ต้องเข้าโหมดแอดมินก่อน (🔒 ที่หัวแอป)'); return; }
+  adminTouch();
+  api('setHeights', 'hide', codes, on ? 1 : '', S.user || '', ADMIN_PIN).then(function (d) {
+    beep(true); toast((on ? 'ลบ ' : 'กู้คืน ') + codes.length + ' Location แล้ว', 3000); HT.sel = {}; htApply(d); htBarRender(); if (done) done();
+  }, function (err) { beep(false); toast(err.message, 3500); });
+}
+// สรุปช่องที่เลือกเป็นแถว (ชั้นวาง): "CP-07 ทั้งแถว (32)" หรือ "CP-05 5 ช่อง"
+function locRackSummary(codes) {
+  var by = {}; codes.forEach(function (c) { var k = c.replace(/-\d+[A-Z]$/, ''); (by[k] = by[k] || []).push(c); });
+  var all = {}; (window.LOCATIONS_ALL || []).forEach(function (c) { var k = c.replace(/-\d+[A-Z]$/, ''); all[k] = (all[k] || 0) + 1; });
+  return Object.keys(by).sort().map(function (k) { return '<b>' + esc(k) + '</b> ' + (by[k].length >= (all[k] || 0) ? 'ทั้งแถว' : '') + ' (' + by[k].length + ' ช่อง)'; }).join(' · ');
+}
+function locHideAsk(codes) {
+  if (!codes.length) return;
+  var map = (MAP.data && MAP.data.map) || {}, kdUse = {};
+  (KD.rows || []).forEach(function (r) { kdUse[r[0]] = 1; });
+  var busy = codes.filter(function (c) { return (map[c] && map[c].n) || kdUse[c]; });
+  openModal('<h3>🚫 ลบ Location ' + codes.length + ' ช่อง?</h3><p class="small">' + locRackSummary(codes) + '</p>' +
+    '<p class="small muted">ช่องที่ลบจะหายจากผัง ตัวเลือกช่อง และตัวหารความคืบหน้า · สแกนป้ายช่องนี้จะแจ้งว่า "ไม่มีจริงแล้ว" · ข้อมูลเดิมไม่ถูกลบ กู้คืนได้ที่ 🗂 ที่ลบแล้ว</p>' +
+    (busy.length ? '<div class="msg warn small">⚠ มีของอยู่ ' + busy.length + ' ช่อง (ในแอปหรือ Kingdee): ' + esc(busy.slice(0, 8).join(', ') + (busy.length > 8 ? ' …' : '')) + ' — ควรย้ายของออกก่อน</div>' : '') +
+    '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn danger" id="mOk">🚫 ลบ ' + codes.length + ' ช่อง</button></div>');
+  $('mCancel').onclick = closeModal;
+  $('mOk').onclick = function () { this.disabled = true; locHideSend(codes, true, closeModal); };
+}
+function locHiddenModal() {
+  var h = Object.keys(window.LOC_HIDDEN || {}).sort(), by = {};
+  h.forEach(function (c) { var k = c.replace(/-\d+[A-Z]$/, ''); (by[k] = by[k] || []).push(c); });
+  openModal('<h3>🗂 Location ที่ลบแล้ว (' + h.length + ')</h3>' +
+    (h.length ? '<div class="find-list">' + Object.keys(by).sort().map(function (k) {
+      return '<div class="loc-hid-row"><span><b>' + esc(k) + '</b> <span class="small muted">' + by[k].length + ' ช่อง</span></span><button type="button" class="btn small" data-lhr="' + esc(k) + '">↩ กู้คืนแถวนี้</button></div>';
+    }).join('') + '</div>' : '<p class="muted small">ยังไม่มี</p>') +
+    '<div class="actions">' + (h.length ? '<button class="btn" id="lhAll">↩ กู้คืนทั้งหมด</button>' : '') + '<button class="btn" id="mCancel">ปิด</button></div>');
+  $('mCancel').onclick = closeModal;
+  if ($('lhAll')) $('lhAll').onclick = function () { locHideSend(h, false, closeModal); };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-lhr]'), function (b) { b.onclick = function () { locHideSend(by[b.getAttribute('data-lhr')], false, locHiddenModal); }; });
+}
 function htOk() { return S.view === 'map' || S.view === 'kd'; } // ผัง + หน้า Kingdee (ไม่ใช่หน้านับสต๊อก)
 function htSelList() { return Object.keys(HT.sel).sort(); }
 function htToggle(codes) {
@@ -3347,7 +3396,10 @@ function htBarRender() {
   bar.innerHTML = '<div class="ht-row"><b>📏 ความสูงช่อง</b> <span class="ht-adm">🔓 แอดมิน</span> <span class="small">เลือกแล้ว <b>' + sel.length + '</b> ช่อง' + (sel.length ? ' <span class="muted">(' + esc(sel.slice(0, 4).join(', ') + (sel.length > 4 ? ' …' : '')) + ')</span>' : ' — แตะช่อง / <b>กดค้างแล้วลาก</b> = เลือกเป็นกรอบ / แตะเลขชั้น (A, B) = ทั้งแถว / แตะชื่อชั้นวาง = ทั้งชั้นวาง') + '</span></div>' +
     '<div class="ht-row"><input id="htCm" class="field" type="number" inputmode="decimal" min="1" max="2000" placeholder="สูง (ซม.)" value="' + esc(keep.cm || (same && hs.length ? hs[0] : '')) + '">' +
     '<button class="btn small primary" id="htSave"' + (sel.length ? '' : ' disabled') + '>💾 บันทึก</button><button class="btn small" id="htClr"' + (sel.length ? '' : ' disabled') + '>🗑 ลบค่า</button>' +
-    '<button class="btn small" id="htNone"' + (sel.length ? '' : ' disabled') + '>ยกเลิกเลือก</button><button class="btn small" id="htFit">🔍 หาช่องว่างที่สูงพอ</button><button class="btn small" id="htOff">✕ ปิด</button></div>';
+    '<button class="btn small" id="htNone"' + (sel.length ? '' : ' disabled') + '>ยกเลิกเลือก</button><button class="btn small" id="htFit">🔍 หาช่องว่างที่สูงพอ</button>' +
+    '<button class="btn small danger" id="htDel"' + (sel.length ? '' : ' disabled') + ' title="ลบ Location ที่เลือกออกจากผัง (แตะชื่อชั้นวาง = เลือกทั้งแถว)">🚫 ลบ Location</button>' +
+    '<button class="btn small" id="htHid">🗂 ที่ลบแล้ว (' + Object.keys(window.LOC_HIDDEN || {}).length + ')</button>' +
+    '<button class="btn small" id="htOff">✕ ปิด</button></div>';
   function save(cm) {
     var pin = adminOn() ? ADMIN_PIN : ''; if (!pin) { htExit(); toast('ต้องเข้าโหมดแอดมินก่อน (🔒 ที่หัวแอป)'); return; } adminTouch();
     if (cm !== '' && !(Number(cm) > 0)) { toast('ใส่ความสูงเป็น ซม.'); $('htCm').focus(); return; }
@@ -3361,6 +3413,8 @@ function htBarRender() {
   $('htNone').onclick = function () { HT.sel = {}; renderMapGrid(); htBarRender(); };
   $('htOff').onclick = htExit;
   $('htFit').onclick = function () { htFitModal(''); };
+  $('htDel').onclick = function () { locHideAsk(sel); };
+  $('htHid').onclick = locHiddenModal;
 }
 // เตือนตอนเก็บของ: ความสูงพาร์ทเกินความสูงช่อง
 function htWarnText(loc, part) {
@@ -3878,7 +3932,7 @@ function renderMapGrid() {
         if (racks[rk][b].indexOf(lv) < 0) return '<td></td>';
         var code = zone + '-' + rk + '-' + b + lv, i = info(code);
         rAll++; if (i.n) rUsed++;
-        if (HT.mode && htOk()) return '<td><button class="cell ht' + (HT.sel[code] ? ' ht-sel' : '') + (HT.cells[code] ? ' ht-has' : '') + '" data-cell="' + code + '" title="' + code + (HT.cells[code] ? ' · สูง ' + HT.cells[code] + ' ซม.' : ' · ยังไม่ใส่ความสูง') + '">' + (HT.cells[code] || '') + '</button></td>';
+        if (HT.mode && htOk()) return '<td><button class="cell ht' + (HT.sel[code] ? ' ht-sel' : '') + (HT.cells[code] ? ' ht-has' : '') + '" data-cell="' + code + '" title="' + code + (HT.cells[code] ? ' · สูง ' + HT.cells[code] + ' ซม.' : ' · ยังไม่ใส่ความสูง') + '">' + (HT.cells[code] ? '<span class="ht-v' + (String(HT.cells[code]).length > 3 ? ' ht-sm' : '') + '">' + HT.cells[code] + '</span>' : '') + '</button></td>';
         if (KDV) return kdCellHtml(code, kdx);
         var show = rng ? i.today : i.n;
         var cls = !show ? 'empty' : (i.today ? 'today' : 'used');
