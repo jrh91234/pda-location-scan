@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-1142'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-1151'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3191,6 +3191,61 @@ function htEnter() {
   adminAsk(function () { htEnter(); }); return;
 }
 function htExit() { HT.mode = false; HT.sel = {}; HT.pin = ''; renderMap(); }
+// กดค้างแล้วลาก = เลือกเป็นกรอบสี่เหลี่ยม (ช่วงช่อง × ช่วงชั้น ในชั้นวางเดียวกัน) · ถ้าช่องแรกถูกเลือกอยู่ = ลากเพื่อยกเลิกเลือก
+// มือถือ: ต้องกดค้าง ~0.35 วิ ก่อนลาก (ถ้าลากทันที = เลื่อนจอตามปกติ) · เมาส์: กดแล้วลากได้เลย
+var HTD = { on: false, timer: 0, start: null, add: true, base: null, x: 0, y: 0, endAt: 0, last: '' };
+function htParse(code) { var m = /^([A-Z]+-\d+)-(\d+)([A-Z])$/.exec(code || ''); return m ? { rack: m[1], bay: Number(m[2]), lv: m[3] } : null; }
+function htCellAt(x, y) { var el = document.elementFromPoint(x, y); el = el && el.closest ? el.closest('.cell.ht[data-cell]') : null; return el ? el.getAttribute('data-cell') : ''; }
+function htDragApply(cur) {
+  if (!cur || cur === HTD.last) return; HTD.last = cur;
+  var a = htParse(HTD.start), b = htParse(cur), codes;
+  if (a && b && a.rack === b.rack) {
+    var b1 = Math.min(a.bay, b.bay), b2 = Math.max(a.bay, b.bay), l1 = a.lv < b.lv ? a.lv : b.lv, l2 = a.lv < b.lv ? b.lv : a.lv;
+    codes = Array.prototype.map.call(document.querySelectorAll('.cell.ht[data-cell^="' + a.rack + '-"]'), function (x) { return x.getAttribute('data-cell'); })
+      .filter(function (c) { var p = htParse(c); return p && p.bay >= b1 && p.bay <= b2 && p.lv >= l1 && p.lv <= l2; });
+  } else codes = [HTD.start, cur];
+  var next = {}; Object.keys(HTD.base).forEach(function (k) { next[k] = 1; });
+  codes.forEach(function (c) { if (HTD.add) next[c] = 1; else delete next[c]; });
+  HT.sel = next;
+  Array.prototype.forEach.call(document.querySelectorAll('.cell.ht[data-cell]'), function (x) { x.classList.toggle('ht-sel', !!HT.sel[x.getAttribute('data-cell')]); });
+  htBarRender();
+}
+function htDragBegin(code) {
+  HTD.on = true; HTD.start = code; HTD.add = !HT.sel[code]; HTD.last = ''; HTD.base = {};
+  Object.keys(HT.sel).forEach(function (k) { HTD.base[k] = 1; });
+  document.body.classList.add('ht-dragging'); try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) {}
+  htDragApply(code);
+}
+function htDragEnd() {
+  clearTimeout(HTD.timer); HTD.timer = 0;
+  if (HTD.on) { HTD.on = false; HTD.endAt = Date.now(); document.body.classList.remove('ht-dragging'); }
+}
+function htDragInit(out) {
+  if (out._htDrag) return; out._htDrag = true;
+  out.addEventListener('pointerdown', function (e) {
+    if (!HT.mode || !htOk()) return;
+    var c = e.target.closest && e.target.closest('.cell.ht[data-cell]'); if (!c) return;
+    var code = c.getAttribute('data-cell'); HTD.x = e.clientX; HTD.y = e.clientY;
+    clearTimeout(HTD.timer);
+    if (e.pointerType === 'mouse') { HTD.timer = -1; HTD.pending = code; return; }
+    HTD.timer = setTimeout(function () { HTD.timer = 0; htDragBegin(code); }, 350);
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (HTD.on) { htDragApply(htCellAt(e.clientX, e.clientY)); return; }
+    if (!HTD.timer) return;
+    var moved = Math.abs(e.clientX - HTD.x) + Math.abs(e.clientY - HTD.y) > 8;
+    if (!moved) return;
+    if (HTD.timer === -1) { HTD.timer = 0; htDragBegin(HTD.pending); htDragApply(htCellAt(e.clientX, e.clientY)); }
+    else { clearTimeout(HTD.timer); HTD.timer = 0; } // ลากก่อนครบเวลากดค้าง = เลื่อนจอ
+  });
+  // ระหว่างลากเลือก: ห้ามจอเลื่อน (iOS ต้องกันที่ touchmove แบบ passive:false)
+  document.addEventListener('touchmove', function (e) {
+    if (!HTD.on) return; e.preventDefault();
+    var t = e.touches[0]; if (t) htDragApply(htCellAt(t.clientX, t.clientY));
+  }, { passive: false });
+  ['pointerup', 'pointercancel', 'touchend', 'touchcancel'].forEach(function (ev) { document.addEventListener(ev, function () { if (HTD.timer === -1) HTD.timer = 0; htDragEnd(); }); });
+  out.addEventListener('contextmenu', function (e) { if (HT.mode && e.target.closest && e.target.closest('.cell.ht')) e.preventDefault(); });
+}
 function htOk() { return S.view === 'map' || S.view === 'kd'; } // ผัง + หน้า Kingdee (ไม่ใช่หน้านับสต๊อก)
 function htSelList() { return Object.keys(HT.sel).sort(); }
 function htToggle(codes) {
@@ -3205,7 +3260,7 @@ function htBarRender() {
   if (!bar) { bar = document.createElement('div'); bar.id = 'htBar'; bar.className = 'ht-bar'; document.body.appendChild(bar); }
   var sel = htSelList(), hs = sel.map(function (c) { return HT.cells[c]; }).filter(Boolean), same = hs.length === sel.length && hs.every(function (h) { return h === hs[0]; });
   var keep = { cm: $('htCm') ? $('htCm').value : '' };
-  bar.innerHTML = '<div class="ht-row"><b>📏 ความสูงช่อง</b> <span class="ht-adm">🔓 แอดมิน</span> <span class="small">เลือกแล้ว <b>' + sel.length + '</b> ช่อง' + (sel.length ? ' <span class="muted">(' + esc(sel.slice(0, 4).join(', ') + (sel.length > 4 ? ' …' : '')) + ')</span>' : ' — แตะช่อง / แตะเลขชั้น (A, B) = ทั้งแถว / แตะชื่อชั้นวาง = ทั้งชั้นวาง') + '</span></div>' +
+  bar.innerHTML = '<div class="ht-row"><b>📏 ความสูงช่อง</b> <span class="ht-adm">🔓 แอดมิน</span> <span class="small">เลือกแล้ว <b>' + sel.length + '</b> ช่อง' + (sel.length ? ' <span class="muted">(' + esc(sel.slice(0, 4).join(', ') + (sel.length > 4 ? ' …' : '')) + ')</span>' : ' — แตะช่อง / <b>กดค้างแล้วลาก</b> = เลือกเป็นกรอบ / แตะเลขชั้น (A, B) = ทั้งแถว / แตะชื่อชั้นวาง = ทั้งชั้นวาง') + '</span></div>' +
     '<div class="ht-row"><input id="htCm" class="field" type="number" inputmode="decimal" min="1" max="2000" placeholder="สูง (ซม.)" value="' + esc(keep.cm || (same && hs.length ? hs[0] : '')) + '">' +
     '<button class="btn small primary" id="htSave"' + (sel.length ? '' : ' disabled') + '>💾 บันทึก</button><button class="btn small" id="htClr"' + (sel.length ? '' : ' disabled') + '>🗑 ลบค่า</button>' +
     '<button class="btn small" id="htNone"' + (sel.length ? '' : ' disabled') + '>ยกเลิกเลือก</button><button class="btn small" id="htFit">🔍 หาช่องว่างที่สูงพอ</button><button class="btn small" id="htOff">✕ ปิด</button></div>';
@@ -3771,7 +3826,7 @@ function renderMapGrid() {
   Array.prototype.forEach.call(out.querySelectorAll('[data-cell]'), function (b) {
     b.onclick = function () {
       var code = b.getAttribute('data-cell');
-      if (HT.mode && htOk()) { htToggle([code]); return; }
+      if (HT.mode && htOk()) { if (Date.now() - HTD.endAt < 400) return; htToggle([code]); return; }
       if (window.innerWidth < 1000 && !RP.open) {
         var rk = b.closest('.rack');
         if (rk) { openRackZoom(rk, code); return; }
@@ -3781,6 +3836,7 @@ function renderMapGrid() {
   });
   if (HT.mode && htOk()) {
     Array.prototype.forEach.call(out.querySelectorAll('[data-htlv]'), function (th) { th.onclick = function () { htToggle(Array.prototype.map.call(th.parentNode.querySelectorAll('[data-cell]'), function (x) { return x.getAttribute('data-cell'); })); }; });
+    htDragInit(out);
     Array.prototype.forEach.call(out.querySelectorAll('.rack-head'), function (h) { h.classList.add('ht-rackhead'); h.title = 'เลือกทั้งแถวชั้นวาง'; h.onclick = function () { htToggle(Array.prototype.map.call(h.parentNode.querySelectorAll('[data-cell]'), function (x) { return x.getAttribute('data-cell'); })); }; });
   }
   refreshRackZoom();

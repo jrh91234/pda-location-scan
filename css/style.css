@@ -1153,3 +1153,6 @@ body:has(#htBar) main { padding-bottom: 130px; }
 .adm-btn { font-size: 18px; opacity: .85; }
 .adm-btn.on { background: #2e7d32; border-radius: 10px; opacity: 1; box-shadow: 0 0 0 2px #a5d6a7; }
 .adm-note { background: #e8f5e9; color: #2e7d32; border-radius: 8px; padding: 6px 10px; margin: 6px 0; font-weight: 600; }
+.cell.ht { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+body.ht-dragging { -webkit-user-select: none; user-select: none; }
+body.ht-dragging .cell.ht { touch-action: none; }
