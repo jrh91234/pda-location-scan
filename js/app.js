@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-1207'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-1217'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3260,7 +3260,15 @@ function htDragInit(out) {
 }
 // ===== หน้า "ตั้งค่าพาร์ท": Packing std (ชิ้น/กล่อง) จากป้าย QR ที่สแกน + ความสูงพาเลทเต็ม 1 พาเลท (ซม.) =====
 // Packing std จากป้าย = จำนวนต่อกล่องที่พบบ่อยที่สุดของกล่องที่อยู่ในคลังตอนนี้ · แอดมินแก้ทับได้ (เก็บในชีต Heights ชนิด pack)
-var PSET = { q: '', f: 'all', lim: 60 };
+var PSET = { q: '', f: 'all', lim: 60, loc: '' };
+// สแกนในหน้าตั้งค่าพาร์ท: ป้ายของ → ค้นรหัสพาร์ท · ป้ายช่อง → แสดงพาร์ทในช่องนั้น (ทั้งในแอปและ Kingdee)
+function psetScan(raw) {
+  raw = normalizeScan(raw); if (!raw) return;
+  var loc = asLocation(raw);
+  if (loc) { PSET.loc = loc; PSET.q = ''; }
+  else { var p = parseQr(raw); PSET.q = String(p.part_code || raw).toUpperCase(); PSET.loc = ''; }
+  PSET.f = 'all'; PSET.lim = 60; beep(true); renderPartSet();
+}
 function psetData() {
   var parts = {};
   function P(code) { code = String(code || '').trim().toUpperCase(); if (!code) return null; return parts[code] || (parts[code] = { code: code, qty: {}, boxes: 0, unit: '', name: '', kd: 0 }); }
@@ -3286,19 +3294,27 @@ function renderPartSet() {
   $('main').innerHTML = '<section class="card"><h2>📐 ตั้งค่าพาร์ท</h2>' +
     '<p class="small muted">Packing std (ชิ้น/กล่อง) คำนวณจากป้าย QR ที่สแกนเข้าคลัง (ค่าที่พบบ่อยที่สุด) · ความสูงพาเลท = ความสูงเมื่อวางเต็ม 1 พาเลท ใช้เตือนตอนเก็บของสูงเกินช่อง และหาช่องว่างที่สูงพอ</p>' +
     (adminOn() ? '<div class="adm-note small">🔓 โหมดแอดมิน — แก้ค่าได้</div>' : '<div class="msg warn small">🔒 ดูได้อย่างเดียว — กด 🔒 ที่หัวแอปเพื่อเข้าโหมดแอดมินก่อนแก้ค่า</div>') +
-    '<input id="psQ" class="field" autocomplete="off" autocapitalize="characters" placeholder="🔍 ค้นหา รหัส / ชื่อ / Spec" value="' + esc(PSET.q) + '">' +
+    '<div class="kdf-bar"><input id="psQ" class="field" autocomplete="off" spellcheck="false" autocapitalize="characters" enterkeyhint="search" placeholder="🔍 สแกน / พิมพ์ รหัส · ชื่อ · Spec · Location" value="' + esc(PSET.q) + '">' +
+      '<button class="btn primary" id="psCam" title="เปิดกล้องสแกนป้ายของหรือป้ายช่อง">📸 สแกน</button></div>' +
+    (PSET.loc ? '<div class="small ps-loc">📍 พาร์ทใน <b>' + esc(PSET.loc) + '</b> <button type="button" class="btn small" id="psLocX">✕ ล้าง</button></div>' : '') +
     '<div class="seg ps-seg">' + [['all', 'ทั้งหมด'], ['scan', 'มีป้ายที่สแกน'], ['noh', 'ยังไม่มีความสูง'], ['mix', 'Packing ไม่เท่ากัน']].map(function (x) {
       return '<button type="button" data-psf="' + x[0] + '" class="' + (PSET.f === x[0] ? 'active' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' +
     '<div id="psList"></div></section>';
   var t = 0;
-  $('psQ').oninput = function () { clearTimeout(t); t = setTimeout(function () { PSET.q = $('psQ').value; PSET.lim = 60; renderPartSetList(); }, 200); };
+  $('psQ').oninput = function () { var v = $('psQ').value; if (looksLikeScan(v)) return; clearTimeout(t); t = setTimeout(function () { PSET.q = v; PSET.loc = ''; PSET.lim = 60; renderPartSetList(); }, 200); };
+  $('psQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); var v = $('psQ').value; if (looksLikeScan(v)) psetScan(v); else { PSET.q = v; PSET.loc = ''; renderPartSetList(); } $('psQ').blur(); } });
+  $('psCam').onclick = function () { openCameraScanner(function (raw) { psetScan(raw); }); };
+  if ($('psLocX')) $('psLocX').onclick = function () { PSET.loc = ''; renderPartSet(); };
   Array.prototype.forEach.call(document.querySelectorAll('[data-psf]'), function (b) { b.onclick = function () { PSET.f = b.getAttribute('data-psf'); PSET.lim = 60; renderPartSet(); }; });
   renderPartSetList();
 }
 function renderPartSetList() {
   var el = $('psList'); if (!el) return;
   var q = PSET.q.trim().toUpperCase().split(/\s+/).filter(String), adm = adminOn();
+  var inLoc = null;
+  if (PSET.loc) { inLoc = {}; mapAllItems().forEach(function (it) { if (it.loc === PSET.loc && !isTestUser(it.by)) inLoc[String(it.part).toUpperCase()] = 1; }); (KD.rows || []).forEach(function (r) { if (r[0] === PSET.loc) inLoc[String(r[1]).toUpperCase()] = 1; }); }
   var all = psetData(), list = all.filter(function (o) {
+    if (inLoc && !inLoc[o.code]) return false;
     if (PSET.f === 'scan' && !o.boxes) return false;
     if (PSET.f === 'noh' && o.h) return false;
     if (PSET.f === 'mix' && o.vals.length < 2) return false;
@@ -3308,7 +3324,7 @@ function renderPartSetList() {
   }).sort(function (a, b) { return b.boxes - a.boxes || b.kd - a.kd || (a.code < b.code ? -1 : 1); });
   var nH = all.filter(function (o) { return o.h; }).length;
   var loading = (MAP.loading && !MAP.items.length) || (KD.loading && !KD.rows.length);
-  el.innerHTML = '<div class="small muted ps-sum">' + (loading ? '⏳ กำลังโหลดข้อมูล… · ' : '') + 'พาร์ท ' + all.length.toLocaleString('en-US') + ' รหัส · ใส่ความสูงแล้ว ' + nH + ' · แสดง ' + Math.min(list.length, PSET.lim) + ' / ' + list.length + '</div>' +
+  el.innerHTML = '<div class="small muted ps-sum">' + (loading ? '⏳ กำลังโหลดข้อมูล… · ' : '') + (inLoc && !list.length ? '<span class="err-text">ไม่มีพาร์ทในช่องนี้</span> · ' : '') + 'พาร์ท ' + all.length.toLocaleString('en-US') + ' รหัส · ใส่ความสูงแล้ว ' + nH + ' · แสดง ' + Math.min(list.length, PSET.lim) + ' / ' + list.length + '</div>' +
     list.slice(0, PSET.lim).map(function (o) {
       var lblTxt = o.lbl ? '<b>' + kdFmt(o.lbl) + '</b> ' + esc(o.unit || '') + '/กล่อง <span class="muted">(จาก ' + o.qty[o.lbl] + ' / ' + o.boxes + ' กล่อง)</span>' +
           (o.vals.length > 1 ? '<div class="small muted">พบหลายค่า: ' + o.vals.slice(0, 5).map(function (v) { return kdFmt(v) + ' × ' + o.qty[v]; }).join(' · ') + '</div>' : '')
