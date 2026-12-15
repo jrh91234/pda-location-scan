@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-1136'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-1138'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -153,7 +153,7 @@ function render() {
   if (window.lcStopInline) { window.lcStopInline(); window.lcStopInline = null; } // ออกจากหน้านับลาเบล/วาดใหม่ → ปิดกล้อง
   if (window.prStopPoll) window.prStopPoll();
   if (!isMapView()) closeRackZoom();
-  if (!htOk()) { HT.mode = false; HT.sel = {}; if ($('htBar')) $('htBar').remove(); }
+  if (!htOk()) { HT.mode = false; HT.sel = {}; HT.pin = ''; if ($('htBar')) $('htBar').remove(); }
   var pending = pendingCount(), cur = viewInfo(S.view);
   $('app').innerHTML =
     '<header class="top">' +
@@ -3139,6 +3139,22 @@ function htLoad(force) {
   return api('getHeights').then(function (d) { htApply(d); if (HT.mode && htOk()) renderMapGrid(); }, function () { /* เซิร์ฟเวอร์ยังไม่อัปเดต */ });
 }
 setTimeout(function () { htLoad(); }, 4000); // โหลดไว้ใช้เตือนตอนเก็บของ
+// เข้าโหมดใส่ความสูงได้เฉพาะแอดมิน: ใส่รหัสครั้งเดียวตอนเข้าโหมด (จำไว้จนกดปิด / ออกจากหน้า)
+function htEnter() {
+  openModal('<h3>📏 ความสูงช่อง — โหมดแอดมิน</h3><p class="small muted">ใส่ / แก้ความสูงช่องได้เฉพาะแอดมิน</p>' +
+    '<label>🔒 รหัสแอดมิน</label><input id="htInPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
+    '<div class="actions"><button class="btn primary" id="htInOk">เข้าโหมดแอดมิน</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
+  $('mCancel').onclick = closeModal;
+  function go() {
+    var pin = $('htInPin').value.trim();
+    if (pin !== ADMIN_PIN) { beep(false); toast('รหัสแอดมินไม่ถูกต้อง', 2500); $('htInPin').value = ''; $('htInPin').focus(); return; }
+    closeModal(); HT.pin = pin; HT.mode = true; HT.sel = {}; htLoad(true); renderMap(); toast('🔓 เข้าโหมดแอดมิน: ใส่ความสูงช่อง', 2500);
+  }
+  $('htInOk').onclick = go;
+  $('htInPin').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  setTimeout(function () { if ($('htInPin')) $('htInPin').focus(); }, 50);
+}
+function htExit() { HT.mode = false; HT.sel = {}; HT.pin = ''; renderMap(); }
 function htOk() { return S.view === 'map' || S.view === 'kd'; } // ผัง + หน้า Kingdee (ไม่ใช่หน้านับสต๊อก)
 function htSelList() { return Object.keys(HT.sel).sort(); }
 function htToggle(codes) {
@@ -3152,14 +3168,13 @@ function htBarRender() {
   if (!HT.mode || !htOk()) { if (bar) bar.remove(); return; }
   if (!bar) { bar = document.createElement('div'); bar.id = 'htBar'; bar.className = 'ht-bar'; document.body.appendChild(bar); }
   var sel = htSelList(), hs = sel.map(function (c) { return HT.cells[c]; }).filter(Boolean), same = hs.length === sel.length && hs.every(function (h) { return h === hs[0]; });
-  var keep = { cm: $('htCm') ? $('htCm').value : '', pin: $('htPin') ? $('htPin').value : '' };
-  bar.innerHTML = '<div class="ht-row"><b>📏 ความสูงช่อง</b> <span class="small">เลือกแล้ว <b>' + sel.length + '</b> ช่อง' + (sel.length ? ' <span class="muted">(' + esc(sel.slice(0, 4).join(', ') + (sel.length > 4 ? ' …' : '')) + ')</span>' : ' — แตะช่อง / แตะเลขชั้น (A, B) = ทั้งแถว / แตะชื่อชั้นวาง = ทั้งชั้นวาง') + '</span></div>' +
+  var keep = { cm: $('htCm') ? $('htCm').value : '' };
+  bar.innerHTML = '<div class="ht-row"><b>📏 ความสูงช่อง</b> <span class="ht-adm">🔓 แอดมิน</span> <span class="small">เลือกแล้ว <b>' + sel.length + '</b> ช่อง' + (sel.length ? ' <span class="muted">(' + esc(sel.slice(0, 4).join(', ') + (sel.length > 4 ? ' …' : '')) + ')</span>' : ' — แตะช่อง / แตะเลขชั้น (A, B) = ทั้งแถว / แตะชื่อชั้นวาง = ทั้งชั้นวาง') + '</span></div>' +
     '<div class="ht-row"><input id="htCm" class="field" type="number" inputmode="decimal" min="1" max="2000" placeholder="สูง (ซม.)" value="' + esc(keep.cm || (same && hs.length ? hs[0] : '')) + '">' +
-    '<input id="htPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="รหัสแอดมิน" value="' + esc(keep.pin) + '">' +
     '<button class="btn small primary" id="htSave"' + (sel.length ? '' : ' disabled') + '>💾 บันทึก</button><button class="btn small" id="htClr"' + (sel.length ? '' : ' disabled') + '>🗑 ลบค่า</button>' +
     '<button class="btn small" id="htNone"' + (sel.length ? '' : ' disabled') + '>ยกเลิกเลือก</button><button class="btn small" id="htFit">🔍 หาช่องว่างที่สูงพอ</button><button class="btn small" id="htOff">✕ ปิด</button></div>';
   function save(cm) {
-    var pin = $('htPin').value.trim(); if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); $('htPin').focus(); return; }
+    var pin = HT.pin; if (!pin) { htExit(); toast('ต้องเข้าโหมดแอดมินก่อน'); return; }
     if (cm !== '' && !(Number(cm) > 0)) { toast('ใส่ความสูงเป็น ซม.'); $('htCm').focus(); return; }
     var n = sel.length; $('htSave').disabled = true;
     api('setHeights', 'cell', sel, cm, S.user || '', pin).then(function (d) {
@@ -3169,7 +3184,7 @@ function htBarRender() {
   $('htSave').onclick = function () { save($('htCm').value.trim()); };
   $('htClr').onclick = function () { save(''); };
   $('htNone').onclick = function () { HT.sel = {}; renderMapGrid(); htBarRender(); };
-  $('htOff').onclick = function () { HT.mode = false; HT.sel = {}; renderMap(); };
+  $('htOff').onclick = htExit;
   $('htFit').onclick = function () { htFitModal(''); };
 }
 // เตือนตอนเก็บของ: ความสูงพาร์ทเกินความสูงช่อง
@@ -3182,9 +3197,9 @@ function htFitModal(q) {
   openModal('<h3>🔍 หาช่องว่างที่สูงพอ</h3>' +
     '<div class="form-grid"><label>รหัสพาร์ท หรือ ความสูง (ซม.) <input id="hfQ" class="field" autocomplete="off" autocapitalize="characters" placeholder="เช่น 5001ZZ00291 หรือ 80" value="' + esc(q) + '"></label></div>' +
     '<div class="actions"><button class="btn primary" id="hfGo">ค้นหา</button></div><div id="hfOut"></div>' +
-    '<details class="small"><summary>📐 ตั้งความสูงพาร์ท (แอดมิน)</summary><div class="form-grid"><label>รหัสพาร์ท <input id="hpP" class="field" autocapitalize="characters" value="' + esc(/^\d+(\.\d+)?$/.test(q) ? '' : q) + '"></label>' +
-    '<label>สูง (ซม.) <input id="hpCm" class="field" type="number" inputmode="decimal"></label><label>รหัสแอดมิน <input id="hpPin" class="field" type="password" inputmode="numeric" autocomplete="off"></label></div>' +
-    '<button class="btn small primary" id="hpSave">💾 บันทึกความสูงพาร์ท</button></details>' +
+    (HT.pin ? '<details class="small"><summary>📐 ตั้งความสูงพาร์ท (แอดมิน)</summary><div class="form-grid"><label>รหัสพาร์ท <input id="hpP" class="field" autocapitalize="characters" value="' + esc(/^\d+(\.\d+)?$/.test(q) ? '' : q) + '"></label>' +
+    '<label>สูง (ซม.) <input id="hpCm" class="field" type="number" inputmode="decimal"></label></div>' +
+    '<button class="btn small primary" id="hpSave">💾 บันทึกความสูงพาร์ท</button></details>' : '') +
     '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
   function run() {
@@ -3203,9 +3218,9 @@ function htFitModal(q) {
   }
   $('hfGo').onclick = run;
   $('hfQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); run(); } });
-  $('hpSave').onclick = function () {
-    var part = $('hpP').value.trim().toUpperCase(), cm = $('hpCm').value.trim(), pin = $('hpPin').value.trim();
-    if (!part) { toast('ใส่รหัสพาร์ท'); return; } if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); return; }
+  if ($('hpSave')) $('hpSave').onclick = function () {
+    var part = $('hpP').value.trim().toUpperCase(), cm = $('hpCm').value.trim(), pin = HT.pin;
+    if (!part) { toast('ใส่รหัสพาร์ท'); return; } if (!pin) { toast('ต้องเข้าโหมดแอดมินก่อน'); return; }
     api('setHeights', 'part', [part], cm, S.user || '', pin).then(function (d) { htApply(d); beep(true); toast(cm ? 'ตั้งความสูง ' + part + ' = ' + cm + ' ซม.' : 'ลบความสูง ' + part, 3000); $('hfQ').value = part; run(); },
       function (err) { beep(false); toast(err.message, 3500); });
   };
@@ -3280,7 +3295,7 @@ function renderMap() {
     if (MAP.live && Date.now() - MAP.loadedAt > MAP_LIVE_MS) loadMap();
     toast(MAP.live ? 'เปิดอัปเดตอัตโนมัติ (ทุก 30 วินาที)' : 'ปิดอัปเดตอัตโนมัติ');
   };
-  if ($('mapHt')) $('mapHt').onclick = function () { HT.mode = !HT.mode; HT.sel = {}; htLoad(true); renderMap(); };
+  if ($('mapHt')) $('mapHt').onclick = function () { if (HT.mode) { htExit(); return; } htEnter(); };
   htBarRender(); htLoad();
   if ($('mapTrail')) $('mapTrail').onclick = function () { MAP.trail = !MAP.trail; store('pda_map_trail', MAP.trail ? '1' : '0'); renderMap(); };
   if (STV) { stkTvInit(); stkHelpInit(); renderKdSnap(); renderKdRound(); bindKdFind(); $('stkPick').onclick = function () { openLocationPicker({ title: 'เลือกช่องที่จะนับ', current: S.location, onPick: startCountCell }); }; kdCheck(); loadCount(); loadCountScans(); } else if (KDV) { bindKdTop(); kdCheck(); loadCount(); }
