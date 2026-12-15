@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261214-0959'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-0137'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6490,11 +6490,16 @@ function exportKdAges() {
     XLSX.writeFile(wb, 'อายุในช่อง_' + workDay() + '.xlsx');
   }, function () { toast('โหลดตัวสร้าง Excel ไม่ได้ (ต้องต่ออินเทอร์เน็ต)', 3000); });
 }
+// เรียงแถวตามวันที่เข้ามาอยู่ช่องนี้ (อยู่นานสุดก่อน) · แถวที่ไม่รู้วันที่ไว้ท้าย ตามลำดับเดิม
+function kdKeysByAge(b) {
+  return b.keys.map(function (y, i) { var g = kdAgeOf(b.loc, y); return { y: y, t: g ? g.t : Infinity, i: i }; })
+    .sort(function (a, c) { return a.t - c.t || a.i - c.i; }).map(function (x) { return x.y; });
+}
 // ตารางเทียบในช่อง
 function kdTableHtml(b, compact) {
   if (!b || !b.keys.length) return '<div class="muted small center pad">ทั้ง Kingdee และในแอปไม่มีของในช่องนี้</div>';
   return '<table class="kd-table"><thead><tr><th>รหัส' + (KD.mode === 'lot' ? ' · Lot' : '') + '</th><th class="num">Kingdee</th><th class="num">นับได้</th>' + (compact ? '' : '<th class="num">ต่าง</th>') + '</tr></thead><tbody>' +
-    b.keys.map(function (y) {
+    kdKeysByAge(b).map(function (y) {
       var info = bomInfo(y.part) || {}, name = (y.k && y.k.name) || info.name || '';
       var diff = y.k && y.a && !y.a.noQty && !y.unitBad ? y.a.q - y.k.q : null;
       var ico = y.eq ? '✅' : !y.a ? (b.st === 'todo' ? '○' : '❌') : !y.k ? '➕' : '⚠';
