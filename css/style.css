@@ -1147,3 +1147,5 @@ body:has(#htBar) main { padding-bottom: 130px; }
 .kd-wp-t td { vertical-align: top; }
 .kd-wp-t tfoot td { border-top: 1px solid var(--line, #ddd); font-weight: 600; }
 .kdf-wp { margin-top: 4px; }
+.kd-whpal { flex-basis: 100%; margin: 4px 0; font-size: 15px; }
+.kd-whpal b { font-size: 20px; color: var(--blue, #1e63c4); }

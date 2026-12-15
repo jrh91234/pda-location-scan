@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-1124'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-1129'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6192,7 +6192,19 @@ function kdWhBarHtml() {
   return '<div class="kd-whbar"><label class="small muted" for="kdWhSel">🏭 คลัง</label>' +
     '<select id="kdWhSel" class="field kd-whsel"><option value="">ทั้งหมด</option>' +
     w.list.map(function (x) { return '<option value="' + esc(x) + '"' + (w.wh === x ? ' selected' : '') + '>' + esc(kdPubWhShort(x)) + (kdPubWhShort(x) !== x ? ' — ' + esc(x) : '') + '</option>'; }).join('') + '</select>' +
+    kdWhBarPalHtml(w) +
     (w.wh ? '<span class="small muted">อายุเฉลี่ยและสีนับเฉพาะคลังนี้</span>' : '') + ' <button type="button" class="btn small" id="kdMvRow">🛠 รวมแถว</button></div>';
+}
+// จำนวนพาเลทของคลังที่เลือก (1 ช่องที่มีของ = 1 พาเลท) + แยกโซน · ไม่เลือก = ทุกคลังรวมกัน
+function kdWhBarPalHtml(w) {
+  var n = 0, zones = {};
+  Object.keys(w.locs).forEach(function (loc) {
+    if (w.wh && !w.locs[loc][w.wh]) return;
+    n++; var z = loc.split('-')[0]; zones[z] = (zones[z] || 0) + 1;
+  });
+  var np = w.wh ? (KD.pub || []).filter(function (r) { return r[7] === w.wh; }).length : (KD.pub || []).length;
+  return '<div class="kd-whpal">📦 <b>' + n.toLocaleString('en-US') + '</b> พาเลท <span class="small muted">(1 ช่องที่มีของ = 1 พาเลท' + (w.wh ? '' : ' · ทุกคลัง') + ')</span>' +
+    '<div class="small muted">' + Object.keys(zones).sort().map(function (z) { return esc(z) + ' ' + zones[z]; }).join(' · ') + (np ? ' · Public area ' + np + ' รายการ (ไม่นับเป็นพาเลท)' : '') + '</div></div>';
 }
 document.addEventListener('click', function (e) { var t = e.target; if (t && t.id === 'kdMvRow') kdMoveRows(); });
 // แอดมินรวมแถว: ย้ายรายการนับของแถวหนึ่งไปอีกแถวตามเลขช่องเดิม (เช่น CH-01-02A → CH-02-02A) · ช่องที่ชนกันจะข้าม
