@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-1217'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-1240'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3268,6 +3268,7 @@ function psetScan(raw) {
   if (loc) { PSET.loc = loc; PSET.q = ''; }
   else { var p = parseQr(raw); PSET.q = String(p.part_code || raw).toUpperCase(); PSET.loc = ''; }
   PSET.f = 'all'; PSET.lim = 60; beep(true); renderPartSet();
+  window.scrollTo(0, 0); // ผลสแกนสั้นกว่ารายการเดิม → ถ้าค้างตำแหน่งเลื่อนเดิมจะเห็นจอว่าง
 }
 function psetData() {
   var parts = {};
@@ -3310,6 +3311,11 @@ function renderPartSet() {
 }
 function renderPartSetList() {
   var el = $('psList'); if (!el) return;
+  try { renderPartSetList_(el); } catch (e) { el.innerHTML = '<div class="msg err small">แสดงรายการไม่ได้: ' + esc(e.message) + '</div>'; }
+  // รายการสั้นลง (ค้นหา/สแกน/กรอง) แต่จอยังเลื่อนอยู่ล่าง → เลื่อนกลับให้เห็นผล
+  var r = el.getBoundingClientRect(); if (r.bottom < 80) window.scrollTo(0, Math.max(0, window.scrollY + r.top - 80));
+}
+function renderPartSetList_(el) {
   var q = PSET.q.trim().toUpperCase().split(/\s+/).filter(String), adm = adminOn();
   var inLoc = null;
   if (PSET.loc) { inLoc = {}; mapAllItems().forEach(function (it) { if (it.loc === PSET.loc && !isTestUser(it.by)) inLoc[String(it.part).toUpperCase()] = 1; }); (KD.rows || []).forEach(function (r) { if (r[0] === PSET.loc) inLoc[String(r[1]).toUpperCase()] = 1; }); }
