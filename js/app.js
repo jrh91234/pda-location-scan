@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-1129'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-1136'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -153,7 +153,7 @@ function render() {
   if (window.lcStopInline) { window.lcStopInline(); window.lcStopInline = null; } // ออกจากหน้านับลาเบล/วาดใหม่ → ปิดกล้อง
   if (window.prStopPoll) window.prStopPoll();
   if (!isMapView()) closeRackZoom();
-  if (!isMapView() || isKdView()) { HT.mode = false; HT.sel = {}; if ($('htBar')) $('htBar').remove(); }
+  if (!htOk()) { HT.mode = false; HT.sel = {}; if ($('htBar')) $('htBar').remove(); }
   var pending = pendingCount(), cur = viewInfo(S.view);
   $('app').innerHTML =
     '<header class="top">' +
@@ -3136,9 +3136,10 @@ var HT = { cells: {}, parts: {}, sel: {}, mode: false, at: 0 };
 function htApply(d) { HT.cells = (d && d.cells) || {}; HT.parts = (d && d.parts) || {}; HT.at = Date.now(); store('pda_heights', JSON.stringify({ cells: HT.cells, parts: HT.parts })); }
 function htLoad(force) {
   if (!apiUrl() || (!force && Date.now() - HT.at < 300000)) return Promise.resolve();
-  return api('getHeights').then(function (d) { htApply(d); if (HT.mode && isMapView() && !isKdView()) renderMapGrid(); }, function () { /* เซิร์ฟเวอร์ยังไม่อัปเดต */ });
+  return api('getHeights').then(function (d) { htApply(d); if (HT.mode && htOk()) renderMapGrid(); }, function () { /* เซิร์ฟเวอร์ยังไม่อัปเดต */ });
 }
 setTimeout(function () { htLoad(); }, 4000); // โหลดไว้ใช้เตือนตอนเก็บของ
+function htOk() { return S.view === 'map' || S.view === 'kd'; } // ผัง + หน้า Kingdee (ไม่ใช่หน้านับสต๊อก)
 function htSelList() { return Object.keys(HT.sel).sort(); }
 function htToggle(codes) {
   var allOn = codes.every(function (c) { return HT.sel[c]; });
@@ -3148,7 +3149,7 @@ function htToggle(codes) {
 }
 function htBarRender() {
   var bar = $('htBar');
-  if (!HT.mode || !isMapView() || isKdView()) { if (bar) bar.remove(); return; }
+  if (!HT.mode || !htOk()) { if (bar) bar.remove(); return; }
   if (!bar) { bar = document.createElement('div'); bar.id = 'htBar'; bar.className = 'ht-bar'; document.body.appendChild(bar); }
   var sel = htSelList(), hs = sel.map(function (c) { return HT.cells[c]; }).filter(Boolean), same = hs.length === sel.length && hs.every(function (h) { return h === hs[0]; });
   var keep = { cm: $('htCm') ? $('htCm').value : '', pin: $('htPin') ? $('htPin').value : '' };
@@ -3190,14 +3191,15 @@ function htFitModal(q) {
     var v = $('hfQ').value.trim().toUpperCase(), need = /^\d+(\.\d+)?$/.test(v) ? Number(v) : HT.parts[v], el = $('hfOut');
     if (!v) { el.innerHTML = ''; return; }
     if (!need) { el.innerHTML = '<div class="msg warn small">ยังไม่มีความสูงของพาร์ท ' + esc(v) + ' — ใส่ด้านล่าง (แอดมิน) หรือพิมพ์ความสูงเป็น ซม.</div>'; if ($('hpP')) $('hpP').value = v; return; }
-    var map = (MAP.data && MAP.data.map) || {}, pend = mapPendingByLoc();
-    var noH = 0, list = (window.LOCATIONS || []).filter(function (c) { var m = map[c]; if ((m && m.n) || pend[c]) return false; if (!HT.cells[c]) { noH++; return false; } return HT.cells[c] >= need; })
+    var map = (MAP.data && MAP.data.map) || {}, pend = mapPendingByLoc(), kdUse = {};
+    (KD.rows || []).forEach(function (r) { kdUse[r[0]] = 1; }); // ว่าง = ไม่มีของทั้งในแอปและใน Kingdee
+    var noH = 0, list = (window.LOCATIONS || []).filter(function (c) { var m = map[c]; if ((m && m.n) || pend[c] || kdUse[c]) return false; if (!HT.cells[c]) { noH++; return false; } return HT.cells[c] >= need; })
       .sort(function (a, b) { return HT.cells[a] - HT.cells[b] || (a < b ? -1 : 1); });
-    el.innerHTML = '<div class="small">ต้องการสูงอย่างน้อย <b>' + need + ' ซม.</b>' + (/^\d/.test(v) ? '' : ' (' + esc(v) + ')') + ' · ช่องว่างที่สูงพอ <b>' + list.length + '</b> ช่อง' +
+    el.innerHTML = '<div class="small">ต้องการสูงอย่างน้อย <b>' + need + ' ซม.</b>' + (/^\d/.test(v) ? '' : ' (' + esc(v) + ')') + ' · ช่องว่าง (ไม่มีของทั้งในแอปและ Kingdee) ที่สูงพอ <b>' + list.length + '</b> ช่อง' +
       (noH ? ' <span class="muted">· ช่องว่างที่ยังไม่ใส่ความสูง ' + noH + ' ช่อง (ไม่นับ)</span>' : '') + '</div>' +
       (list.length ? '<div class="ht-fit">' + list.slice(0, 60).map(function (c) { return '<button type="button" class="loc-pill" data-hfc="' + esc(c) + '">' + esc(c) + ' <span class="small muted">' + HT.cells[c] + '</span></button>'; }).join(' ') + '</div>' +
         (list.length > 60 ? '<div class="small muted">… อีก ' + (list.length - 60) + ' ช่อง</div>' : '') : '<div class="msg warn small">ไม่มีช่องว่างที่สูงพอ</div>');
-    Array.prototype.forEach.call(el.querySelectorAll('[data-hfc]'), function (b) { b.onclick = function () { var c = b.getAttribute('data-hfc'); closeModal(); var z = c.split('-')[0]; if (isMapView() && !mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); } openMapCell(c); }; });
+    Array.prototype.forEach.call(el.querySelectorAll('[data-hfc]'), function (b) { b.onclick = function () { var c = b.getAttribute('data-hfc'); closeModal(); var z = c.split('-')[0]; if (isMapView() && !mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); } (isKdView() ? openKdCell : openMapCell)(c); }; });
   }
   $('hfGo').onclick = run;
   $('hfQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); run(); } });
@@ -3232,7 +3234,7 @@ function renderMap() {
         '<button class="btn small live-btn' + (MAP.live ? ' active' : '') + '" id="mapLive" title="โหลดผังใหม่เองทุก 30 วินาที (เฉพาะตอนเปิดหน้าผังอยู่)">' +
           '<i class="live-dot"></i>อัปเดตอัตโนมัติ</button><span id="mapAge" class="muted small map-age"></span>' +
         (KDV ? '' : '<button class="btn small' + (MAP.trail ? ' active' : '') + '" id="mapTrail" title="แสดงลูกศร 10 Action ล่าสุด (บันทึก / ย้าย / แก้ยอด / ลบ)">➜ ' + TRAIL_N + ' Action ล่าสุด</button>') +
-        (KDV ? '' : '<button class="btn small' + (HT.mode ? ' active' : '') + '" id="mapHt" title="ใส่ความสูงช่อง (เลือกทีละหลายช่อง) · หาช่องว่างที่สูงพอ">📏 ความสูงช่อง</button>') +
+        (STV ? '' : '<button class="btn small' + (HT.mode ? ' active' : '') + '" id="mapHt" title="ใส่ความสูงช่อง (เลือกทีละหลายช่อง) · หาช่องว่างที่สูงพอ">📏 ความสูงช่อง</button>') +
         '<button class="btn small" id="mapReload">🔄</button>' +
       '</div>' +
       (STV ? stockTopHtml() : KDV ? kdTopHtml() :
@@ -3681,10 +3683,11 @@ function renderMapGrid() {
     levels.sort();
     var rUsed = 0, rAll = 0;
     var rows = levels.map(function (lv) {
-      return '<tr><th class="lv"' + (HT.mode && !KDV ? ' data-htlv="1" title="เลือกทั้งแถว"' : '') + '>' + lv + '</th>' + bays.map(function (b) {
+      return '<tr><th class="lv"' + (HT.mode && htOk() ? ' data-htlv="1" title="เลือกทั้งแถว"' : '') + '>' + lv + '</th>' + bays.map(function (b) {
         if (racks[rk][b].indexOf(lv) < 0) return '<td></td>';
         var code = zone + '-' + rk + '-' + b + lv, i = info(code);
         rAll++; if (i.n) rUsed++;
+        if (HT.mode && htOk()) return '<td><button class="cell ht' + (HT.sel[code] ? ' ht-sel' : '') + (HT.cells[code] ? ' ht-has' : '') + '" data-cell="' + code + '" title="' + code + (HT.cells[code] ? ' · สูง ' + HT.cells[code] + ' ซม.' : ' · ยังไม่ใส่ความสูง') + '">' + (HT.cells[code] || '') + '</button></td>';
         if (KDV) return kdCellHtml(code, kdx);
         var show = rng ? i.today : i.n;
         var cls = !show ? 'empty' : (i.today ? 'today' : 'used');
@@ -3695,7 +3698,6 @@ function renderMapGrid() {
         var nl = noteLoc[code]; if (nl) cls += ' has-note';
         var fc = find && find.cells[code];
         if (find) cls += fc ? ' hit' : ' dim';
-        if (HT.mode) { cls += ' ht' + (HT.sel[code] ? ' ht-sel' : '') + (HT.cells[code] ? ' ht-has' : ''); return '<td><button class="cell ' + cls + '" data-cell="' + code + '" title="' + code + (HT.cells[code] ? ' · สูง ' + HT.cells[code] + ' ซม.' : ' · ยังไม่ใส่ความสูง') + '">' + (HT.cells[code] || '') + '</button></td>'; }
         return '<td><button class="cell ' + cls + '" data-cell="' + code + '" title="' + code + (fc ? ' · พบ ' + fc.n + ' กล่อง · FIFO ลำดับ ' + fc.rank : '') + (i.last ? ' · ล่าสุด ' + esc(i.last) : '') + (nl ? ' · 📝 ' + esc(nl.slice(0, 3).join(' | ')) : '') + '">' +
           (fc ? (fc.n > 1 ? fc.n : '') + (fc.rank <= 20 && !find.locMode ? '<i class="fifo-badge' + (fc.rank === 1 ? ' first' : '') + '">' + fc.rank + '</i>' : '') : (show > 1 ? show : '')) + '</button></td>';
       }).join('') + '</tr>';
@@ -3718,7 +3720,7 @@ function renderMapGrid() {
   Array.prototype.forEach.call(out.querySelectorAll('[data-cell]'), function (b) {
     b.onclick = function () {
       var code = b.getAttribute('data-cell');
-      if (HT.mode && !KDV) { htToggle([code]); return; }
+      if (HT.mode && htOk()) { htToggle([code]); return; }
       if (window.innerWidth < 1000 && !RP.open) {
         var rk = b.closest('.rack');
         if (rk) { openRackZoom(rk, code); return; }
@@ -3726,7 +3728,7 @@ function renderMapGrid() {
       (KDV ? openKdCell : openMapCell)(code);
     };
   });
-  if (HT.mode && !KDV) {
+  if (HT.mode && htOk()) {
     Array.prototype.forEach.call(out.querySelectorAll('[data-htlv]'), function (th) { th.onclick = function () { htToggle(Array.prototype.map.call(th.parentNode.querySelectorAll('[data-cell]'), function (x) { return x.getAttribute('data-cell'); })); }; });
     Array.prototype.forEach.call(out.querySelectorAll('.rack-head'), function (h) { h.classList.add('ht-rackhead'); h.title = 'เลือกทั้งแถวชั้นวาง'; h.onclick = function () { htToggle(Array.prototype.map.call(h.parentNode.querySelectorAll('[data-cell]'), function (x) { return x.getAttribute('data-cell'); })); }; });
   }
