@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-0829'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-1107'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -153,6 +153,7 @@ function render() {
   if (window.lcStopInline) { window.lcStopInline(); window.lcStopInline = null; } // ออกจากหน้านับลาเบล/วาดใหม่ → ปิดกล้อง
   if (window.prStopPoll) window.prStopPoll();
   if (!isMapView()) closeRackZoom();
+  if (!isMapView() || isKdView()) { HT.mode = false; HT.sel = {}; if ($('htBar')) $('htBar').remove(); }
   var pending = pendingCount(), cur = viewInfo(S.view);
   $('app').innerHTML =
     '<header class="top">' +
@@ -851,9 +852,11 @@ function saveDraft() {
     saveRecent();
   }
   setDraft(null);
-  beep(true);
-  setMsg('ok', '✔ ' + (stMode ? 'นับ ' : 'บันทึก ') + '<b>' + esc(item.part_code) + '</b>' + (item.qty !== '' ? ' × ' + esc(fmtQty(item.qty, item.unit)) : '') +
-    ' → <b>' + esc(item.location) + '</b>' + (stMode && isPubLoc(item.location) ? pubPairText(item.part_code, item.lot_no) : ''), stMode ? '' : item.scan_id);
+  var htw = stMode ? '' : htWarnText(item.location, item.part_code);
+  beep(!htw);
+  setMsg(htw ? 'warn' : 'ok', '✔ ' + (stMode ? 'นับ ' : 'บันทึก ') + '<b>' + esc(item.part_code) + '</b>' + (item.qty !== '' ? ' × ' + esc(fmtQty(item.qty, item.unit)) : '') +
+    ' → <b>' + esc(item.location) + '</b>' + (stMode && isPubLoc(item.location) ? pubPairText(item.part_code, item.lot_no) : '') + (htw ? '<br>' + htw : ''), stMode ? '' : item.scan_id);
+  if (htw) toast(htw.replace(/<[^>]+>/g, ''), 4000);
   refreshScanParts();
   if (stMode) flushCount(); else flush();
   focusScan();
@@ -3069,8 +3072,10 @@ function saveManual() {
   saveRecent();
   manualPhReset(false);
   clearManual(true);
-  beep(true);
-  setMsg('ok', '✔ บันทึก <b>' + esc(part) + '</b> × ' + esc(qty === '' ? 'ไม่รู้จำนวน' : fmtQty(qty, unit)) + ' → <b>' + esc(item.location) + '</b>', item.scan_id);
+  var htw = htWarnText(item.location, part);
+  beep(!htw);
+  setMsg(htw ? 'warn' : 'ok', '✔ บันทึก <b>' + esc(part) + '</b> × ' + esc(qty === '' ? 'ไม่รู้จำนวน' : fmtQty(qty, unit)) + ' → <b>' + esc(item.location) + '</b>' + (htw ? '<br>' + htw : ''), item.scan_id);
+  if (htw) toast(htw.replace(/<[^>]+>/g, ''), 4000);
   refreshScanParts();
   flush();
   $('mfPart').focus();
@@ -3125,6 +3130,85 @@ if (MAP_WIDE_MQ) {
   if (MAP_WIDE_MQ.addEventListener) MAP_WIDE_MQ.addEventListener('change', onWideChange); else if (MAP_WIDE_MQ.addListener) MAP_WIDE_MQ.addListener(onWideChange);
 }
 
+// ===== ความสูงช่อง / พาร์ท (ซม.) — แอดมินใส่ · เลือกทีละหลายช่องบนผัง · เตือนตอนเก็บของสูงเกินช่อง · หาช่องว่างที่สูงพอ =====
+var HT = { cells: {}, parts: {}, sel: {}, mode: false, at: 0 };
+(function () { try { var h = JSON.parse(store('pda_heights') || 'null'); if (h) { HT.cells = h.cells || {}; HT.parts = h.parts || {}; } } catch (e) { /* ไม่มีแคช */ } })();
+function htApply(d) { HT.cells = (d && d.cells) || {}; HT.parts = (d && d.parts) || {}; HT.at = Date.now(); store('pda_heights', JSON.stringify({ cells: HT.cells, parts: HT.parts })); }
+function htLoad(force) {
+  if (!apiUrl() || (!force && Date.now() - HT.at < 300000)) return Promise.resolve();
+  return api('getHeights').then(function (d) { htApply(d); if (HT.mode && isMapView() && !isKdView()) renderMapGrid(); }, function () { /* เซิร์ฟเวอร์ยังไม่อัปเดต */ });
+}
+setTimeout(function () { htLoad(); }, 4000); // โหลดไว้ใช้เตือนตอนเก็บของ
+function htSelList() { return Object.keys(HT.sel).sort(); }
+function htToggle(codes) {
+  var allOn = codes.every(function (c) { return HT.sel[c]; });
+  codes.forEach(function (c) { if (allOn) delete HT.sel[c]; else HT.sel[c] = 1; });
+  codes.forEach(function (c) { Array.prototype.forEach.call(document.querySelectorAll('[data-cell="' + c + '"]'), function (b) { b.classList.toggle('ht-sel', !!HT.sel[c]); }); });
+  htBarRender();
+}
+function htBarRender() {
+  var bar = $('htBar');
+  if (!HT.mode || !isMapView() || isKdView()) { if (bar) bar.remove(); return; }
+  if (!bar) { bar = document.createElement('div'); bar.id = 'htBar'; bar.className = 'ht-bar'; document.body.appendChild(bar); }
+  var sel = htSelList(), hs = sel.map(function (c) { return HT.cells[c]; }).filter(Boolean), same = hs.length === sel.length && hs.every(function (h) { return h === hs[0]; });
+  var keep = { cm: $('htCm') ? $('htCm').value : '', pin: $('htPin') ? $('htPin').value : '' };
+  bar.innerHTML = '<div class="ht-row"><b>📏 ความสูงช่อง</b> <span class="small">เลือกแล้ว <b>' + sel.length + '</b> ช่อง' + (sel.length ? ' <span class="muted">(' + esc(sel.slice(0, 4).join(', ') + (sel.length > 4 ? ' …' : '')) + ')</span>' : ' — แตะช่อง / แตะเลขชั้น (A, B) = ทั้งแถว / แตะชื่อชั้นวาง = ทั้งชั้นวาง') + '</span></div>' +
+    '<div class="ht-row"><input id="htCm" class="field" type="number" inputmode="decimal" min="1" max="2000" placeholder="สูง (ซม.)" value="' + esc(keep.cm || (same && hs.length ? hs[0] : '')) + '">' +
+    '<input id="htPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="รหัสแอดมิน" value="' + esc(keep.pin) + '">' +
+    '<button class="btn small primary" id="htSave"' + (sel.length ? '' : ' disabled') + '>💾 บันทึก</button><button class="btn small" id="htClr"' + (sel.length ? '' : ' disabled') + '>🗑 ลบค่า</button>' +
+    '<button class="btn small" id="htNone"' + (sel.length ? '' : ' disabled') + '>ยกเลิกเลือก</button><button class="btn small" id="htFit">🔍 หาช่องว่างที่สูงพอ</button><button class="btn small" id="htOff">✕ ปิด</button></div>';
+  function save(cm) {
+    var pin = $('htPin').value.trim(); if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); $('htPin').focus(); return; }
+    if (cm !== '' && !(Number(cm) > 0)) { toast('ใส่ความสูงเป็น ซม.'); $('htCm').focus(); return; }
+    var n = sel.length; $('htSave').disabled = true;
+    api('setHeights', 'cell', sel, cm, S.user || '', pin).then(function (d) {
+      htApply(d); HT.sel = {}; beep(true); toast((cm === '' ? 'ลบความสูง ' : 'ตั้งความสูง ' + cm + ' ซม. ให้ ') + n + ' ช่องแล้ว', 3000); renderMapGrid(); htBarRender();
+    }, function (err) { beep(false); toast(err.message, 3500); if ($('htSave')) $('htSave').disabled = false; });
+  }
+  $('htSave').onclick = function () { save($('htCm').value.trim()); };
+  $('htClr').onclick = function () { save(''); };
+  $('htNone').onclick = function () { HT.sel = {}; renderMapGrid(); htBarRender(); };
+  $('htOff').onclick = function () { HT.mode = false; HT.sel = {}; renderMap(); };
+  $('htFit').onclick = function () { htFitModal(''); };
+}
+// เตือนตอนเก็บของ: ความสูงพาร์ทเกินความสูงช่อง
+function htWarnText(loc, part) {
+  var c = HT.cells[String(loc || '').toUpperCase()], h = HT.parts[String(part || '').toUpperCase()];
+  return c && h && h > c ? '⚠ ' + esc(part) + ' สูง ' + h + ' ซม. เกินช่อง ' + esc(loc) + ' (สูง ' + c + ' ซม.)' : '';
+}
+// ช่องว่างที่สูงพอ: ไม่มีของ · ความสูงช่อง ≥ ที่ต้องการ · เรียงจากพอดีที่สุด
+function htFitModal(q) {
+  openModal('<h3>🔍 หาช่องว่างที่สูงพอ</h3>' +
+    '<div class="form-grid"><label>รหัสพาร์ท หรือ ความสูง (ซม.) <input id="hfQ" class="field" autocomplete="off" autocapitalize="characters" placeholder="เช่น 5001ZZ00291 หรือ 80" value="' + esc(q) + '"></label></div>' +
+    '<div class="actions"><button class="btn primary" id="hfGo">ค้นหา</button></div><div id="hfOut"></div>' +
+    '<details class="small"><summary>📐 ตั้งความสูงพาร์ท (แอดมิน)</summary><div class="form-grid"><label>รหัสพาร์ท <input id="hpP" class="field" autocapitalize="characters" value="' + esc(/^\d+(\.\d+)?$/.test(q) ? '' : q) + '"></label>' +
+    '<label>สูง (ซม.) <input id="hpCm" class="field" type="number" inputmode="decimal"></label><label>รหัสแอดมิน <input id="hpPin" class="field" type="password" inputmode="numeric" autocomplete="off"></label></div>' +
+    '<button class="btn small primary" id="hpSave">💾 บันทึกความสูงพาร์ท</button></details>' +
+    '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
+  $('mCancel').onclick = closeModal;
+  function run() {
+    var v = $('hfQ').value.trim().toUpperCase(), need = /^\d+(\.\d+)?$/.test(v) ? Number(v) : HT.parts[v], el = $('hfOut');
+    if (!v) { el.innerHTML = ''; return; }
+    if (!need) { el.innerHTML = '<div class="msg warn small">ยังไม่มีความสูงของพาร์ท ' + esc(v) + ' — ใส่ด้านล่าง (แอดมิน) หรือพิมพ์ความสูงเป็น ซม.</div>'; if ($('hpP')) $('hpP').value = v; return; }
+    var map = (MAP.data && MAP.data.map) || {}, pend = mapPendingByLoc();
+    var noH = 0, list = (window.LOCATIONS || []).filter(function (c) { var m = map[c]; if ((m && m.n) || pend[c]) return false; if (!HT.cells[c]) { noH++; return false; } return HT.cells[c] >= need; })
+      .sort(function (a, b) { return HT.cells[a] - HT.cells[b] || (a < b ? -1 : 1); });
+    el.innerHTML = '<div class="small">ต้องการสูงอย่างน้อย <b>' + need + ' ซม.</b>' + (/^\d/.test(v) ? '' : ' (' + esc(v) + ')') + ' · ช่องว่างที่สูงพอ <b>' + list.length + '</b> ช่อง' +
+      (noH ? ' <span class="muted">· ช่องว่างที่ยังไม่ใส่ความสูง ' + noH + ' ช่อง (ไม่นับ)</span>' : '') + '</div>' +
+      (list.length ? '<div class="ht-fit">' + list.slice(0, 60).map(function (c) { return '<button type="button" class="loc-pill" data-hfc="' + esc(c) + '">' + esc(c) + ' <span class="small muted">' + HT.cells[c] + '</span></button>'; }).join(' ') + '</div>' +
+        (list.length > 60 ? '<div class="small muted">… อีก ' + (list.length - 60) + ' ช่อง</div>' : '') : '<div class="msg warn small">ไม่มีช่องว่างที่สูงพอ</div>');
+    Array.prototype.forEach.call(el.querySelectorAll('[data-hfc]'), function (b) { b.onclick = function () { var c = b.getAttribute('data-hfc'); closeModal(); var z = c.split('-')[0]; if (isMapView() && !mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); } openMapCell(c); }; });
+  }
+  $('hfGo').onclick = run;
+  $('hfQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); run(); } });
+  $('hpSave').onclick = function () {
+    var part = $('hpP').value.trim().toUpperCase(), cm = $('hpCm').value.trim(), pin = $('hpPin').value.trim();
+    if (!part) { toast('ใส่รหัสพาร์ท'); return; } if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); return; }
+    api('setHeights', 'part', [part], cm, S.user || '', pin).then(function (d) { htApply(d); beep(true); toast(cm ? 'ตั้งความสูง ' + part + ' = ' + cm + ' ซม.' : 'ลบความสูง ' + part, 3000); $('hfQ').value = part; run(); },
+      function (err) { beep(false); toast(err.message, 3500); });
+  };
+  if (q) run(); else setTimeout(function () { $('hfQ').focus(); }, 50);
+}
 function renderMap() {
   var zones = Object.keys(mapLayout()).sort(); // เรียงโซนตามตัวอักษร (CA … CJ, CO, CP, CQ)
   if (!MAP.zone || zones.indexOf(MAP.zone) < 0) MAP.zone = (S.location && zones.indexOf(S.location.split('-')[0]) >= 0) ? S.location.split('-')[0] : zones[0];
@@ -3148,6 +3232,7 @@ function renderMap() {
         '<button class="btn small live-btn' + (MAP.live ? ' active' : '') + '" id="mapLive" title="โหลดผังใหม่เองทุก 30 วินาที (เฉพาะตอนเปิดหน้าผังอยู่)">' +
           '<i class="live-dot"></i>อัปเดตอัตโนมัติ</button><span id="mapAge" class="muted small map-age"></span>' +
         (KDV ? '' : '<button class="btn small' + (MAP.trail ? ' active' : '') + '" id="mapTrail" title="แสดงลูกศร 10 Action ล่าสุด (บันทึก / ย้าย / แก้ยอด / ลบ)">➜ ' + TRAIL_N + ' Action ล่าสุด</button>') +
+        (KDV ? '' : '<button class="btn small' + (HT.mode ? ' active' : '') + '" id="mapHt" title="ใส่ความสูงช่อง (เลือกทีละหลายช่อง) · หาช่องว่างที่สูงพอ">📏 ความสูงช่อง</button>') +
         '<button class="btn small" id="mapReload">🔄</button>' +
       '</div>' +
       (STV ? stockTopHtml() : KDV ? kdTopHtml() :
@@ -3193,6 +3278,8 @@ function renderMap() {
     if (MAP.live && Date.now() - MAP.loadedAt > MAP_LIVE_MS) loadMap();
     toast(MAP.live ? 'เปิดอัปเดตอัตโนมัติ (ทุก 30 วินาที)' : 'ปิดอัปเดตอัตโนมัติ');
   };
+  if ($('mapHt')) $('mapHt').onclick = function () { HT.mode = !HT.mode; HT.sel = {}; htLoad(true); renderMap(); };
+  htBarRender(); htLoad();
   if ($('mapTrail')) $('mapTrail').onclick = function () { MAP.trail = !MAP.trail; store('pda_map_trail', MAP.trail ? '1' : '0'); renderMap(); };
   if (STV) { stkTvInit(); stkHelpInit(); renderKdSnap(); renderKdRound(); bindKdFind(); $('stkPick').onclick = function () { openLocationPicker({ title: 'เลือกช่องที่จะนับ', current: S.location, onPick: startCountCell }); }; kdCheck(); loadCount(); loadCountScans(); } else if (KDV) { bindKdTop(); kdCheck(); loadCount(); }
   bindMapSearch();
@@ -3594,7 +3681,7 @@ function renderMapGrid() {
     levels.sort();
     var rUsed = 0, rAll = 0;
     var rows = levels.map(function (lv) {
-      return '<tr><th class="lv">' + lv + '</th>' + bays.map(function (b) {
+      return '<tr><th class="lv"' + (HT.mode && !KDV ? ' data-htlv="1" title="เลือกทั้งแถว"' : '') + '>' + lv + '</th>' + bays.map(function (b) {
         if (racks[rk][b].indexOf(lv) < 0) return '<td></td>';
         var code = zone + '-' + rk + '-' + b + lv, i = info(code);
         rAll++; if (i.n) rUsed++;
@@ -3608,6 +3695,7 @@ function renderMapGrid() {
         var nl = noteLoc[code]; if (nl) cls += ' has-note';
         var fc = find && find.cells[code];
         if (find) cls += fc ? ' hit' : ' dim';
+        if (HT.mode) { cls += ' ht' + (HT.sel[code] ? ' ht-sel' : '') + (HT.cells[code] ? ' ht-has' : ''); return '<td><button class="cell ' + cls + '" data-cell="' + code + '" title="' + code + (HT.cells[code] ? ' · สูง ' + HT.cells[code] + ' ซม.' : ' · ยังไม่ใส่ความสูง') + '">' + (HT.cells[code] || '') + '</button></td>'; }
         return '<td><button class="cell ' + cls + '" data-cell="' + code + '" title="' + code + (fc ? ' · พบ ' + fc.n + ' กล่อง · FIFO ลำดับ ' + fc.rank : '') + (i.last ? ' · ล่าสุด ' + esc(i.last) : '') + (nl ? ' · 📝 ' + esc(nl.slice(0, 3).join(' | ')) : '') + '">' +
           (fc ? (fc.n > 1 ? fc.n : '') + (fc.rank <= 20 && !find.locMode ? '<i class="fifo-badge' + (fc.rank === 1 ? ' first' : '') + '">' + fc.rank + '</i>' : '') : (show > 1 ? show : '')) + '</button></td>';
       }).join('') + '</tr>';
@@ -3630,6 +3718,7 @@ function renderMapGrid() {
   Array.prototype.forEach.call(out.querySelectorAll('[data-cell]'), function (b) {
     b.onclick = function () {
       var code = b.getAttribute('data-cell');
+      if (HT.mode && !KDV) { htToggle([code]); return; }
       if (window.innerWidth < 1000 && !RP.open) {
         var rk = b.closest('.rack');
         if (rk) { openRackZoom(rk, code); return; }
@@ -3637,6 +3726,10 @@ function renderMapGrid() {
       (KDV ? openKdCell : openMapCell)(code);
     };
   });
+  if (HT.mode && !KDV) {
+    Array.prototype.forEach.call(out.querySelectorAll('[data-htlv]'), function (th) { th.onclick = function () { htToggle(Array.prototype.map.call(th.parentNode.querySelectorAll('[data-cell]'), function (x) { return x.getAttribute('data-cell'); })); }; });
+    Array.prototype.forEach.call(out.querySelectorAll('.rack-head'), function (h) { h.classList.add('ht-rackhead'); h.title = 'เลือกทั้งแถวชั้นวาง'; h.onclick = function () { htToggle(Array.prototype.map.call(h.parentNode.querySelectorAll('[data-cell]'), function (x) { return x.getAttribute('data-cell'); })); }; });
+  }
   refreshRackZoom();
   rpPaint();
 }
@@ -4081,6 +4174,7 @@ function openMapCell(code, scrollTop, dropId) {
   openModal('<h3>Location <span class="loc-pill">' + esc(code) + '</span></h3>' +
     (mi && mi.last ? '<p class="small" id="cellLast">เคลื่อนไหวล่าสุด: <b>' + esc(agoText(mi.last)) + '</b> · ' + (MAP_EV[mi.ev] || esc(mi.ev || '')) +
       (mi.part ? ' · ' + esc(mi.part) : '') + (mi.by ? ' · 👤 ' + esc(mi.by) : '') + '</p>' : '') +
+    (HT.cells[code] ? '<p class="small">📏 ความสูงช่อง <b>' + HT.cells[code] + ' ซม.</b></p>' : '') +
     '<div id="cellOut" class="center muted pad">กำลังโหลด…</div>' +
     '<details class="cell-histd"><summary class="small">📥📤 ประวัติรับเข้า / จ่ายออกของช่องนี้</summary><div id="kdHist" class="kd-hist"><div class="small muted">กำลังโหลด…</div></div></details>' +
     '<div class="actions"><button class="btn" id="cellUse">📍 ตั้งเป็น Location ปัจจุบัน</button><button class="btn" id="mCancel">ปิด</button></div>');
