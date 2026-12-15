@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-0748'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-0753'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3161,7 +3161,7 @@ function renderMap() {
     '</section>' +
     // คำอธิบายสีช่อง (legend) อยู่ใต้การ์ดความเคลื่อนไหวล่าสุด ติดกับผัง
     (STV ? '<div id="tvPanel"></div>' : '') +
-    (KDV ? '<div id="mapOut"></div>' : '<div id="mapRecent"></div>' +
+    (KDV ? (STV ? '<div id="stkTagCard" class="stk-tag-side"></div>' : '') + '<div id="mapOut"></div>' : '<div id="mapRecent"></div>' +
       '<div id="mapLegend" class="map-legend small"><span><i class="lg empty"></i>ว่าง</span><span><i class="lg used"></i>มีของ</span>' +
         '<span><i class="lg today"></i>สแกน/แก้ ' + esc(mapRangeLabel()) + '</span><span><i class="lg cur"></i>Location ปัจจุบัน</span>' +
         '<span><i class="lg hot"></i>เคลื่อนไหวใน 1 ชม.</span><span><i class="lg latest"></i>ล่าสุด</span>' +
@@ -5554,7 +5554,7 @@ function stockTopHtml() {
     '<div class="map-legend small"><b>ตัวเลข = นับไปแล้วกี่ครั้ง:</b><span><i class="lg kd-rd-ok"></i>ตรง (จบ)</span><span><i class="lg kd-rd1"></i>ครั้งที่ 1 ไม่ตรง</span>' +
       '<span><i class="lg kd-rd2"></i>ครั้งที่ 2 ไม่ตรง</span><span><i class="lg kd-rd3"></i>ครั้งที่ 3 ไม่ตรง</span><span><i class="lg kd-rd4"></i>ครั้งที่ 4+</span></div>' +
     '<div class="small muted stk-help">กติกา: นับครั้งที่ 1 → กดนับเสร็จ → ถ้าไม่ตรง Kingdee ให้<b>อีกคน</b>นับซ้ำ (ครั้งที่ 2, 3, 4…) จนกว่าจะตรง</div>' +
-    '<div id="stkPubCard"></div><div id="stkTagCard"></div><div id="kdList"></div>';
+    '<div id="stkPubCard"></div><div id="kdList"></div>';
 }
 function kdOptsSummary() {
   return '<b>' + (KD.mode === 'lot' ? 'รหัส + Lot' : 'รหัสอย่างเดียว') + '</b> · <b>' + (KD.color === 'age' ? '🕒 อายุในช่อง' : 'เทียบยอด') + '</b>' + (KDM.trail ? ' · <b>➜ ความเคลื่อนไหว</b>' : '');

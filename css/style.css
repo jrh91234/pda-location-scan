@@ -1116,3 +1116,15 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .kd-bgrp:first-child { border-top: 0; padding-top: 0; }
 .kd-bgl { flex: 0 0 56px; font-size: 12px; color: var(--muted, #6b7280); padding-top: 6px; }
 .kd-bgb { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* นับสต๊อก: ผังกอง/พาเลท (Public area) อยู่ฝั่งขวาเหนือผังช่อง เหมือน Location ทั่วไป */
+.stk-tag-side:empty { display: none; }
+.stk-tag-side { padding: 0 8px; }
+@media (min-width: 1000px) {
+  main.view-stock > .map-top { grid-row: 1 / span 2; }
+  main.view-stock > #tvPanel { grid-column: 2; }
+  main.view-stock > .stk-tag-side { grid-column: 2; grid-row: 1; padding: 0; margin-bottom: 10px; }
+  main.view-stock > .stk-tag-side ~ #mapOut { grid-row: 2 / span 4; }
+  main.view-stock .stk-tag-side .tag-grid { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); max-height: 300px; overflow-y: auto; } /* ป้ายเยอะ (500+) ไม่ดันผังช่องลงไปไกล */
+}
+body.tv-mode .stk-tag-side { display: none !important; }
