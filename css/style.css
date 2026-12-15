@@ -1143,3 +1143,7 @@ th.lv[data-htlv], .ht-rackhead { cursor: pointer; text-decoration: underline dot
 body:has(#htBar) main { padding-bottom: 130px; }
 .ht-fit { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; max-height: 50vh; overflow: auto; }
 #mapHt.active { background: #fff3e0; border-color: #ff9800; color: #e65100; }
+.kd-wpq { margin: 6px 0; }
+.kd-wp-t td { vertical-align: top; }
+.kd-wp-t tfoot td { border-top: 1px solid var(--line, #ddd); font-weight: 600; }
+.kdf-wp { margin-top: 4px; }
