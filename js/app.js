@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-0702'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-0746'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5544,7 +5544,6 @@ function stkHelpInit() {
 function stockTopHtml() {
   return '<div id="kdSnap" class="small muted kd-snap"></div><div id="kdStale"></div>' +
     '<div id="kdRound" class="kd-round"></div>' +
-    '<button type="button" class="btn small stk-helpbtn" id="stkHelpBtn"></button> <button type="button" class="btn small" id="stkTvBtn">📺 โหมด TV</button> <button type="button" class="btn small" id="stkAccBtn">📊 สรุปคนนับผิด</button>' +
     '<div class="small muted stock-how stk-help">ขั้นตอน: <b>1</b> แตะช่อง (หรือสแกน QR ช่อง / สแกน-พิมพ์ชื่อพาร์ทในช่องค้นหา) แล้วสแกนของได้เลย (บันทึกลงชีท <code>CountScans</code> แยกต่างหาก ไม่กระทบยอดเก่า) → <b>2</b> กด "✔ สแกนครบ นับช่องนี้เสร็จ" → <b>3</b> ช่องที่ไม่ตรงไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' +
     '<button type="button" class="btn primary stk-pick" id="stkPick">📍 เลือก Location ที่จะนับ' + (S.location ? ' <span class="muted small">(ล่าสุด ' + esc(S.location) + ')</span>' : '') + '</button>' +
     '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="kdfQ" class="field" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="สแกน / พิมพ์ รหัส · Lot · ชื่อพาร์ท · Spec · ช่อง" value="' + esc(KDF.q) + '">' +
@@ -5690,13 +5689,22 @@ function renderKdRound() {
     ? '<span>📋 รอบนับ' + (r.name ? ' <b>' + esc(r.name) + '</b>' : '') + ' เริ่ม <b>' + esc(fmtWhen(r.start)) + '</b>' + (r.by ? ' · ตั้งโดย ' + esc(r.by) : '') + '</span>' +
       (r.end ? '<div class="msg ok small kd-ended">🏁 <b>จบรอบนับแล้ว</b> ' + esc(fmtWhen(r.end)) + (r.endBy ? ' · โดย ' + esc(r.endBy) : '') + ' — สแกนนับ / กดนับเสร็จเพิ่มไม่ได้ (ยังทำใบปรับยอด / โอนยอดเข้าผังได้)</div>' : '')
     : '<span class="muted">ยังไม่ได้ตั้งรอบนับ — เทียบกับของทั้งหมดในแอปตอนนี้</span>') +
-    '<button class="btn small" id="kdRoundBtn">' + (r ? 'เริ่มรอบใหม่' : '▶ เริ่มรอบนับ') + '</button>' +
-    (S.view === 'stock' && r ? '<button class="btn small' + (r.end ? '' : ' kd-endbtn') + '" id="kdRoundEnd">' + (r.end ? '↩ เปิดรอบอีกครั้ง' : '🏁 จบรอบนับ') + '</button>' : '') +
-    '<button class="btn small" id="kdBaseBtn">⚖ เทียบกับ: <b>' + (kdBase() === 'first' ? 'รอบแรก' : 'Kingdee') + '</b></button>' +
-    '<button class="btn small" id="kdRoundsHist">🗂 รอบที่ผ่านมา</button>' +
-    (S.view === 'stock' && r ? '<button class="btn small" id="kdAdjust">📑 ใบปรับยอด</button><button class="btn small" id="kdXferAll">📥 โอนยอดเข้าผัง</button><button class="btn small" id="kdXferUndo">↩ กู้คืนที่ถูกเอาออก</button>' : '') +
-    (S.view === 'stock' ? '<button class="btn small" id="kdStkReport">📊 รายงานการนับ</button><button class="btn small" id="kdTagBtn">🏷️ กอง / พาเลท</button><button class="btn small" id="kdTagPrint">🖨️ พิมพ์ป้ายกอง</button>' : '') +
-    '<button class="btn small primary" id="kdExportStock">⬇ Excel นับสต๊อก</button>';
+    (function () { // ปุ่มจัดเป็นกลุ่ม (ไม่รก): รอบนับ · หลังจบรอบ · รายงาน · กอง/พาเลท · การแสดงผล
+      var STK = S.view === 'stock';
+      function g(label, btns) { btns = btns.filter(Boolean); return btns.length ? '<div class="kd-bgrp"><span class="kd-bgl">' + label + '</span><div class="kd-bgb">' + btns.join('') + '</div></div>' : ''; }
+      return '<div class="kd-bgrps">' +
+        g('รอบนับ', ['<button class="btn small" id="kdRoundBtn">' + (r ? 'เริ่มรอบใหม่' : '▶ เริ่มรอบนับ') + '</button>',
+          STK && r ? '<button class="btn small' + (r.end ? '' : ' kd-endbtn') + '" id="kdRoundEnd">' + (r.end ? '↩ เปิดรอบอีกครั้ง' : '🏁 จบรอบนับ') + '</button>' : '',
+          '<button class="btn small" id="kdRoundsHist">🗂 รอบที่ผ่านมา</button>',
+          '<button class="btn small" id="kdBaseBtn">⚖ เทียบกับ: <b>' + (kdBase() === 'first' ? 'รอบแรก' : 'Kingdee') + '</b></button>']) +
+        g('รายงาน', ['<button class="btn small primary" id="kdExportStock">⬇ Excel นับสต๊อก</button>',
+          STK ? '<button class="btn small" id="kdStkReport">📊 รายงานการนับ</button>' : '',
+          STK ? '<button class="btn small" id="stkAccBtn">👤 สรุปคนนับผิด</button>' : '']) +
+        (STK && r ? g('หลังนับ', ['<button class="btn small" id="kdAdjust">📑 ใบปรับยอด</button>', '<button class="btn small" id="kdXferAll">📥 โอนยอดเข้าผัง</button>', '<button class="btn small" id="kdXferUndo">↩ กู้คืนที่ถูกเอาออก</button>']) : '') +
+        (STK ? g('กอง', ['<button class="btn small" id="kdTagBtn">🏷️ กอง / พาเลท</button>', '<button class="btn small" id="kdTagPrint">🖨️ พิมพ์ป้ายกอง</button>']) : '') +
+        (STK ? g('แสดงผล', ['<button type="button" class="btn small stk-helpbtn" id="stkHelpBtn"></button>', '<button type="button" class="btn small" id="stkTvBtn">📺 โหมด TV</button>']) : '') +
+        '</div>';
+    })();
   $('kdRoundBtn').onclick = openKdRound;
   $('kdRoundsHist').onclick = openCountRounds;
   if ($('kdRoundEnd')) $('kdRoundEnd').onclick = function () { openKdRoundEnd(!!r.end); };
@@ -5711,6 +5719,9 @@ function renderKdRound() {
   };
   $('kdBaseBtn').onclick = openKdBase;
   $('kdExportStock').onclick = openExportStockPick;
+  if ($('stkHelpBtn')) stkHelpInit();
+  if ($('stkAccBtn')) $('stkAccBtn').onclick = kdAccuracyModal;
+  if ($('stkTvBtn')) $('stkTvBtn').onclick = function () { store('pda_stk_tv', '1'); stkTvApply(); kdRefreshViews(); };
 }
 // ===== รอบนับที่ผ่านมา: ดูรายการ / ส่งออก Excel / ลบทั้งรอบ (ต้องใส่รหัสแอดมิน) =====
 function openCountRounds() {
