@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-1107'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-1124'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5720,11 +5720,44 @@ function renderKdCap() {
         var o = zones[z], p = pct(o.used, o.n);
         return '<tr><td><b>' + esc(z) + '</b></td><td>' + o.n + '</td><td>' + o.used + '</td><td class="kd-cap-free">' + (o.n - o.used) + '</td><td>' + o.k + '</td><td>' + o.a + '</td>' +
           '<td class="kd-cap-pc"><span class="kd-cap-mini"><i style="width:' + p + '%"></i></span>' + p + '%</td></tr>';
-      }).join('') + '</tbody></table></details></div>';
+      }).join('') + '</tbody></table></details>' + kdWhPalHtml(set) + '</div>';
+  kdWhPalBind();
   $('kdCapZ').addEventListener('toggle', function () { KDCAP.open = this.open; store('pda_kdcap_open', this.open ? '1' : '0'); });
   Array.prototype.forEach.call(el.querySelectorAll('[data-kdcpq]'), function (b) {
     b.onclick = function () { KDCAP.cpq = b.getAttribute('data-kdcpq') === '1'; store('pda_kdcap_cpq', KDCAP.cpq ? '1' : '0'); renderKdCap(); };
   });
+}
+// จำนวนพาเลทต่อคลัง (Kingdee): 1 ช่องที่มีของ = 1 พาเลท · ช่องเดียวมีของ 2 คลัง = นับให้ทั้ง 2 คลัง · Public area ไม่มีช่อง → แสดงเป็นจำนวนรายการแยก
+var KDWP = { open: store('pda_kdwp_open') === '1', q: '' };
+function kdWhPallets(set, rowOk) {
+  var wh = {};
+  KD.rows.forEach(function (r) {
+    if (!set[r[0]] || (rowOk && !rowOk(r))) return;
+    var w = r[7] || '(ไม่ระบุคลัง)', o = wh[w] || (wh[w] = { locs: {}, zones: {} });
+    if (!o.locs[r[0]]) { o.locs[r[0]] = 1; var z = String(r[0]).split('-')[0]; o.zones[z] = (o.zones[z] || 0) + 1; }
+  });
+  return Object.keys(wh).map(function (w) { return { wh: w, n: Object.keys(wh[w].locs).length, zones: wh[w].zones }; }).sort(function (a, b) { return b.n - a.n; });
+}
+function kdWhPalHtml(set) {
+  var list = kdWhPallets(set), q = KDWP.q.trim().toUpperCase(), pub = {};
+  (KD.pub || []).forEach(function (r) { var w = r[7] || '(ไม่ระบุคลัง)'; pub[w] = (pub[w] || 0) + 1; });
+  var shown = list.filter(function (x) { return !q || (x.wh + ' ' + kdPubWhShort(x.wh)).toUpperCase().indexOf(q) >= 0 || Object.keys(x.zones).some(function (z) { return z === q; }); });
+  var tot = shown.reduce(function (a, x) { return a + x.n; }, 0);
+  return '<details id="kdWhPal"' + (KDWP.open ? ' open' : '') + '><summary class="small">🏭 จำนวนพาเลทต่อคลัง <span class="muted">(1 ช่องที่มีของ = 1 พาเลท)</span></summary>' +
+    '<input id="kdWpQ" class="field kd-wpq" autocomplete="off" placeholder="ค้นหาคลัง เช่น FG, Semi, Raw · หรือโซน เช่น CA" value="' + esc(KDWP.q) + '">' +
+    '<div id="kdWpOut">' + (shown.length ? '<table class="kd-cap-t kd-wp-t"><thead><tr><th>คลัง</th><th>พาเลท</th><th>แยกโซน</th><th>Public area</th></tr></thead><tbody>' +
+      shown.map(function (x) {
+        var zs = Object.keys(x.zones).sort().map(function (z) { return esc(z) + ' ' + x.zones[z]; }).join(' · ');
+        return '<tr><td><b>' + esc(kdPubWhShort(x.wh)) + '</b>' + (kdPubWhShort(x.wh) !== x.wh ? '<div class="small muted">' + esc(x.wh) + '</div>' : '') + '</td><td><b>' + x.n.toLocaleString('en-US') + '</b></td>' +
+          '<td class="small">' + zs + '</td><td class="small muted">' + (pub[x.wh] ? pub[x.wh] + ' รายการ' : '-') + '</td></tr>';
+      }).join('') + '</tbody><tfoot><tr><td>รวม' + (q ? 'ที่ค้นเจอ' : '') + '</td><td><b>' + tot.toLocaleString('en-US') + '</b></td><td colspan="2" class="small muted">ช่องที่มีของหลายคลังนับให้ทุกคลัง</td></tr></tfoot></table>'
+      : '<div class="small muted">' + (KD.rows.length ? 'ไม่พบคลังที่ค้นหา' : 'รอยอด Kingdee…') + '</div>') + '</div>' +
+    '<div class="small muted">นับจากยอด Kingdee ล่าสุด' + (KDCAP.cpq ? '' : ' · ไม่รวมโซน CO CP CQ') + ' · Public area ไม่มีช่อง จึงแสดงเป็นจำนวนรายการ ไม่นับเป็นพาเลท</div></details>';
+}
+function kdWhPalBind() {
+  var d = $('kdWhPal'), q = $('kdWpQ'); if (!d) return;
+  d.addEventListener('toggle', function () { KDWP.open = this.open; store('pda_kdwp_open', this.open ? '1' : '0'); });
+  q.oninput = function () { KDWP.q = q.value; var pos = q.selectionStart; renderKdCap(); var n = $('kdWpQ'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } };
 }
 function renderKdSnap() {
   var el = $('kdSnap'); if (!el) return;
@@ -8276,10 +8309,13 @@ function kdfTotalHtml(lots, others) {
   (KDF.pub || []).forEach(function (r) { add(pub, r[4], r[3]); add(all, r[4], r[3]); });
   others.forEach(function (e) { add(oth, e.unit, e.q); });
   if (!Object.keys(all).length && !Object.keys(oth).length) return '';
-  var np = (KDF.pub || []).length;
+  var np = (KDF.pub || []).length, ls = {};
+  lots.forEach(function (e) { ls[e.loc] = 1; });
+  var wp = lots.length ? kdWhPallets(ls, function (r) { var c = String(r[1]).toUpperCase(); return (KDF.parts ? !!KDF.parts[c] : (!KDF.part || c === String(KDF.part).toUpperCase())) && (!KDF.lot || String(r[2]).toUpperCase() === String(KDF.lot).toUpperCase()); }) : [];
+  var wpHtml = wp.length ? '<div class="small kdf-wp">🏭 พาเลท (1 ช่อง = 1 พาเลท): ' + wp.map(function (x) { return '<b>' + esc(kdPubWhShort(x.wh)) + '</b> ' + x.n; }).join(' · ') + '</div>' : '';
   return '<div class="kdf-total">Σ ยอดรวม Kingdee ' + (Object.keys(all).length ? txt(all) : '<b>0</b>') +
     '<div class="small muted">' + [lots.length ? 'ในช่อง ' + txt(cell) + ' (' + lots.length + ' ช่อง)' : '', np ? 'Public area ' + txt(pub) + ' (' + np + ' รายการ)' : ''].filter(String).join(' · ') +
-    (others.length ? (lots.length || np ? ' · ' : '') + 'รหัสเดียวกันคนละ Lot ' + txt(oth) + ' (' + others.length + ' ช่อง · ไม่รวมในยอดนี้)' : '') + '</div></div>';
+    (others.length ? (lots.length || np ? ' · ' : '') + 'รหัสเดียวกันคนละ Lot ' + txt(oth) + ' (' + others.length + ' ช่อง · ไม่รวมในยอดนี้)' : '') + '</div>' + wpHtml + '</div>';
 }
 function renderKdFind() {
   var el = $('kdFind'); if (!el) return;
