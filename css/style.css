@@ -1128,3 +1128,6 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
   main.view-stock .stk-tag-side .tag-grid { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); max-height: 300px; overflow-y: auto; } /* ป้ายเยอะ (500+) ไม่ดันผังช่องลงไปไกล */
 }
 body.tv-mode .stk-tag-side { display: none !important; }
+
+.kdf-total { margin: 6px 0 8px; padding: 8px 10px; border-radius: 10px; background: #eef4ff; border: 1px solid #c9dafb; font-size: 15px; }
+.kdf-total b { font-size: 17px; }
