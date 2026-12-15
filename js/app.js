@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-0753'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-0829'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -8173,6 +8173,20 @@ function kdfClear() {
   if ($('kdfQ')) $('kdfQ').value = '';
   renderKdFind(); if (MAP.data) renderMapGrid();
 }
+// ยอดรวม Kingdee ของที่ค้นหา: ในช่อง (ตรง Lot/รหัสที่ค้น) + Public area · แยกตามหน่วย · รหัสเดียวกันคนละ Lot แสดงแยก
+function kdfTotalHtml(lots, others) {
+  function add(m, u, q) { q = Number(q); if (isNaN(q)) return; u = String(u || '').trim() || '-'; m[u] = (m[u] || 0) + q; }
+  function txt(m) { return Object.keys(m).map(function (u) { return '<b>' + kdFmt(Math.round(m[u] * 1000) / 1000) + '</b> ' + esc(u === '-' ? '' : u); }).join(' + '); }
+  var cell = {}, pub = {}, all = {}, oth = {};
+  lots.forEach(function (e) { add(cell, e.unit, e.q); add(all, e.unit, e.q); });
+  (KDF.pub || []).forEach(function (r) { add(pub, r[4], r[3]); add(all, r[4], r[3]); });
+  others.forEach(function (e) { add(oth, e.unit, e.q); });
+  if (!Object.keys(all).length && !Object.keys(oth).length) return '';
+  var np = (KDF.pub || []).length;
+  return '<div class="kdf-total">Σ ยอดรวม Kingdee ' + (Object.keys(all).length ? txt(all) : '<b>0</b>') +
+    '<div class="small muted">' + [lots.length ? 'ในช่อง ' + txt(cell) + ' (' + lots.length + ' ช่อง)' : '', np ? 'Public area ' + txt(pub) + ' (' + np + ' รายการ)' : ''].filter(String).join(' · ') +
+    (others.length ? (lots.length || np ? ' · ' : '') + 'รหัสเดียวกันคนละ Lot ' + txt(oth) + ' (' + others.length + ' ช่อง · ไม่รวมในยอดนี้)' : '') + '</div></div>';
+}
 function renderKdFind() {
   var el = $('kdFind'); if (!el) return;
   if (!KDF.q) { el.innerHTML = ''; return; }
@@ -8194,7 +8208,7 @@ function renderKdFind() {
   el.innerHTML = '<div class="find-box kdf-box">' +
     '<div class="kdm-head"><span>' + [KDF.part ? '<b>' + esc(KDF.part) + '</b>' : '', KDF.lot ? 'Lot <b>' + esc(KDF.lot) + '</b>' : '',
         KDF.parts ? '🔎 "<b>' + esc(KDF.q) + '</b>" เจอ <b>' + Object.keys(KDF.parts).length + '</b> รหัส' : ''].filter(String).join(' · ') + (name ? ' <span class="small muted">' + esc(name) + '</span>' : '') + (KDF.part && kdSpecOf(KDF.part) ? ' ' + kdSpecHtml(KDF.part) : '') + '</span>' +
-      '<button type="button" class="btn small" id="kdfX">✕ ล้าง</button></div>' + kdfPkgHtml() + kdfCountHtml() +
+      '<button type="button" class="btn small" id="kdfX">✕ ล้าง</button></div>' + kdfTotalHtml(lots, others) + kdfPkgHtml() + kdfCountHtml() +
     (lots.length && KDF.pkgRec ? '<details class="kdm-apponly"><summary>📍 Lot นี้ทั้งหมดใน Kingdee อยู่ ' + lots.length + ' ช่อง (กระพริบแดงบนผัง)</summary><div class="find-list">' + lots.map(row).join('') + '</div></details>'
       : lots.length ? '<div class="small">📍 Kingdee บอกว่า Lot นี้อยู่ <b>' + lots.length + '</b> ช่อง (กระพริบแดงบนผัง)</div><div class="find-list">' + lots.slice(0, lim).map(row).join('') + '</div>' +
         (lots.length > lim ? '<button type="button" class="btn small" id="kdfMore">ดูทั้งหมด ' + lots.length + ' ช่อง</button>' : '')
