@@ -23,7 +23,7 @@ const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outSca
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
   getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
-  issueTagLabels: issueTagLabels, getTagLabels: getTagLabels,
+  issueTagLabels: issueTagLabels, getTagLabels: getTagLabels, getHeights: getHeights, setHeights: setHeights,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
   scrapCreate: scrapCreate, scrapList: scrapList, scrapGet: scrapGet, scrapUpdate: scrapUpdate, scrapSetStatus: scrapSetStatus,
   scrapDelete: scrapDelete, scrapTimeline: scrapTimeline, scrapShipMany: scrapShipMany, scrapDepartments: scrapDepartments, scrapAddDepartment: scrapAddDepartment };
@@ -1057,6 +1057,48 @@ function tagRows_(roundKey) {
   return sh.getRange(2, 1, n, TAG_HEADERS.length).getValues()
     .filter(function (r) { return String(r[1]) === roundKey; })
     .map(function (r) { return { at: String(r[0]), from: Number(r[2]), to: Number(r[3]), digits: Number(r[4]) || 4, by: String(r[5]) }; });
+}
+// ===== ความสูง (ซม.): ช่อง (cell) และพาร์ท (part) — แอดมินตั้งค่า · ใช้เตือนตอนเก็บของ + หาช่องว่างที่สูงพอ =====
+const HEIGHT_SHEET = 'Heights';
+const HEIGHT_HEADERS = ['kind', 'key', 'cm', 'by', 'at'];
+function heightSheet_() {
+  const ss = book_();
+  let sh = ss.getSheetByName(HEIGHT_SHEET);
+  if (!sh) sh = ss.insertSheet(HEIGHT_SHEET);
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, sh.getMaxRows(), 2).setNumberFormat('@');
+    sh.getRange(1, 1, 1, HEIGHT_HEADERS.length).setValues([HEIGHT_HEADERS]);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+/** { cells: {loc: cm}, parts: {part: cm} } · แถวล่าสุดชนะ · cm ว่าง = ลบค่า */
+function getHeights() {
+  const out = { cells: {}, parts: {} }, sh = book_().getSheetByName(HEIGHT_SHEET);
+  if (!sh || sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(function (r) {
+    const m = String(r[0]) === 'part' ? out.parts : String(r[0]) === 'cell' ? out.cells : null; if (!m) return;
+    const k = String(r[1] || '').toUpperCase(), v = r[2] === '' || r[2] == null ? '' : Number(r[2]);
+    if (!k) return;
+    if (v === '' || !(v > 0)) delete m[k]; else m[k] = v;
+  });
+  return out;
+}
+/** ตั้ง/ลบ ความสูงหลายช่อง (หรือหลายพาร์ท) ครั้งเดียว · cm = '' → ลบค่า · ต้องใช้รหัสแอดมิน */
+function setHeights(kind, keys, cm, by, pin) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  kind = kind === 'part' ? 'part' : 'cell';
+  const list = (Array.isArray(keys) ? keys : [keys]).map(function (k) { return clean_(k, 60).toUpperCase(); }).filter(String).slice(0, 3000);
+  if (!list.length) throw new Error('ยังไม่ได้เลือก' + (kind === 'part' ? 'พาร์ท' : 'ช่อง'));
+  let v = '';
+  if (cm !== '' && cm != null) { v = Math.round(Number(cm) * 10) / 10; if (!(v > 0 && v <= 2000)) throw new Error('ความสูงต้องเป็น 1–2000 ซม.'); }
+  const now = fmt_(new Date()), who = clean_(by, 60);
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const sh = heightSheet_();
+    sh.getRange(sh.getLastRow() + 1, 1, list.length, HEIGHT_HEADERS.length).setValues(list.map(function (k) { return [kind, k, v, who, now]; }));
+  } finally { lock.releaseLock(); }
+  return getHeights();
 }
 /** ดูว่ารอบนี้สร้างป้ายเลขไหนไปแล้วบ้าง */
 function getTagLabels(roundKey) {
