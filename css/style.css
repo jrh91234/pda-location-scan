@@ -1156,3 +1156,11 @@ body:has(#htBar) main { padding-bottom: 130px; }
 .cell.ht { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 body.ht-dragging { -webkit-user-select: none; user-select: none; }
 body.ht-dragging .cell.ht { touch-action: none; }
+/* ===== ตั้งค่าพาร์ท ===== */
+.ps-seg { margin: 8px 0; flex-wrap: wrap; }
+.ps-sum { margin: 6px 0; }
+.ps-row { border: 1px solid var(--line, #ddd); border-radius: 10px; padding: 8px 10px; margin: 6px 0; background: var(--card, #fff); }
+.ps-h { margin-bottom: 4px; }
+.ps-g { display: grid; grid-template-columns: 1fr; gap: 6px; align-items: end; }
+.ps-g .field { width: 100%; }
+@media (min-width: 700px) { .ps-g { grid-template-columns: 2fr 1fr 1fr auto; } }

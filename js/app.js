@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-1151'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-1202'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -141,7 +141,7 @@ function setMsg(type, text, camFor) { S.msg = { type: type, text: text, at: Date
 
 // ======================= Layout =======================
 var VIEWS = [['scan', '📷', 'สแกน'], ['manual', '⌨️', 'กรอกเอง'], ['map', '🗺', 'ผัง'], ['kd', '📊', 'Kingdee'], ['stock', '📋', 'นับสต๊อก'],
-  ['history', '🕘', 'ประวัติ / ลบ'], ['count', '🔢', 'นับรูป'], ['scrap', '♻️', 'Scrap'], ['label', '🎞', 'นับลาเบล'], ['blankqr', '🏷️', 'QR เปล่า / งานเศษ'], ['prodreport', '🏭', 'Report ผลผลิต']];
+  ['history', '🕘', 'ประวัติ / ลบ'], ['count', '🔢', 'นับรูป'], ['scrap', '♻️', 'Scrap'], ['label', '🎞', 'นับลาเบล'], ['blankqr', '🏷️', 'QR เปล่า / งานเศษ'], ['prodreport', '🏭', 'Report ผลผลิต'], ['parts', '📐', 'ตั้งค่าพาร์ท']];
 function viewInfo(v) { return VIEWS.filter(function (x) { return x[0] === v; })[0] || VIEWS[0]; }
 function pendingCount() {
   return S.recent.filter(function (r) { return r.status === 'pending'; }).length +
@@ -190,7 +190,7 @@ function render() {
       S.view = v; render(); if (S.view !== 'history' && S.view !== 'count' && S.view !== 'scrap' && S.view !== 'label' && S.view !== 'blankqr' && S.view !== 'prodreport' && !isMapView()) syncRecent();
     };
   });
-  if (S.view === 'scan') renderScan(); else if (S.view === 'manual') renderManual(); else if (S.view === 'count') renderCount(); else if (isMapView()) renderMap(); else if (S.view === 'scrap') renderScrap(); else if (S.view === 'label') renderLabel(); else if (S.view === 'blankqr') renderBlankQr(); else if (S.view === 'prodreport') renderProdReport(); else renderHistory();
+  if (S.view === 'scan') renderScan(); else if (S.view === 'manual') renderManual(); else if (S.view === 'count') renderCount(); else if (isMapView()) renderMap(); else if (S.view === 'scrap') renderScrap(); else if (S.view === 'label') renderLabel(); else if (S.view === 'blankqr') renderBlankQr(); else if (S.view === 'prodreport') renderProdReport(); else if (S.view === 'parts') renderPartSet(); else renderHistory();
 }
 
 function toggleDrawer(open) {
@@ -3177,9 +3177,9 @@ if (MAP_WIDE_MQ) {
 }
 
 // ===== ความสูงช่อง / พาร์ท (ซม.) — แอดมินใส่ · เลือกทีละหลายช่องบนผัง · เตือนตอนเก็บของสูงเกินช่อง · หาช่องว่างที่สูงพอ =====
-var HT = { cells: {}, parts: {}, sel: {}, mode: false, at: 0 };
-(function () { try { var h = JSON.parse(store('pda_heights') || 'null'); if (h) { HT.cells = h.cells || {}; HT.parts = h.parts || {}; } } catch (e) { /* ไม่มีแคช */ } })();
-function htApply(d) { HT.cells = (d && d.cells) || {}; HT.parts = (d && d.parts) || {}; HT.at = Date.now(); store('pda_heights', JSON.stringify({ cells: HT.cells, parts: HT.parts })); }
+var HT = { cells: {}, parts: {}, packs: {}, sel: {}, mode: false, at: 0 };
+(function () { try { var h = JSON.parse(store('pda_heights') || 'null'); if (h) { HT.cells = h.cells || {}; HT.parts = h.parts || {}; HT.packs = h.packs || {}; } } catch (e) { /* ไม่มีแคช */ } })();
+function htApply(d) { HT.cells = (d && d.cells) || {}; HT.parts = (d && d.parts) || {}; HT.packs = (d && d.packs) || {}; HT.at = Date.now(); store('pda_heights', JSON.stringify({ cells: HT.cells, parts: HT.parts, packs: HT.packs })); if (S.view === 'parts') renderPartSetList(); }
 function htLoad(force) {
   if (!apiUrl() || (!force && Date.now() - HT.at < 300000)) return Promise.resolve();
   return api('getHeights').then(function (d) { htApply(d); if (HT.mode && htOk()) renderMapGrid(); }, function () { /* เซิร์ฟเวอร์ยังไม่อัปเดต */ });
@@ -3245,6 +3245,90 @@ function htDragInit(out) {
   }, { passive: false });
   ['pointerup', 'pointercancel', 'touchend', 'touchcancel'].forEach(function (ev) { document.addEventListener(ev, function () { if (HTD.timer === -1) HTD.timer = 0; htDragEnd(); }); });
   out.addEventListener('contextmenu', function (e) { if (HT.mode && e.target.closest && e.target.closest('.cell.ht')) e.preventDefault(); });
+}
+// ===== หน้า "ตั้งค่าพาร์ท": Packing std (ชิ้น/กล่อง) จากป้าย QR ที่สแกน + ความสูงพาเลทเต็ม 1 พาเลท (ซม.) =====
+// Packing std จากป้าย = จำนวนต่อกล่องที่พบบ่อยที่สุดของกล่องที่อยู่ในคลังตอนนี้ · แอดมินแก้ทับได้ (เก็บในชีต Heights ชนิด pack)
+var PSET = { q: '', f: 'all', lim: 60 };
+function psetData() {
+  var parts = {};
+  function P(code) { code = String(code || '').trim().toUpperCase(); if (!code) return null; return parts[code] || (parts[code] = { code: code, qty: {}, boxes: 0, unit: '', name: '', kd: 0 }); }
+  mapAllItems().forEach(function (it) {
+    if (isTestUser(it.by)) return;
+    var q = Number(it.qty); var o = P(it.part); if (!o) return;
+    if (q > 0) { o.qty[q] = (o.qty[q] || 0) + 1; o.boxes++; }
+    if (!o.unit && it.unit) o.unit = it.unit;
+  });
+  (KD.rows || []).forEach(function (r) { var o = P(r[1]); if (!o) return; o.kd++; if (!o.name) o.name = r[5] || ''; if (!o.unit) o.unit = r[4] || ''; });
+  Object.keys(HT.parts).concat(Object.keys(HT.packs || {})).forEach(function (c) { P(c); });
+  return Object.keys(parts).map(function (k) {
+    var o = parts[k], vals = Object.keys(o.qty).map(Number).sort(function (a, b) { return o.qty[b] - o.qty[a] || b - a; });
+    o.vals = vals; o.lbl = vals.length ? vals[0] : 0; o.pack = (HT.packs || {})[k] || o.lbl; o.h = HT.parts[k] || '';
+    var b = bomInfo(k) || {}; o.name = b.name || o.name; o.spec = b.spec || kdSpecOf(k) || '';
+    return o;
+  });
+}
+function renderPartSet() {
+  if (!MAP.items.length && !MAP.loading) loadMap();
+  if (!KD.rows.length && !KD.loading) loadKd(true);
+  htLoad(true);
+  $('main').innerHTML = '<section class="card"><h2>📐 ตั้งค่าพาร์ท</h2>' +
+    '<p class="small muted">Packing std (ชิ้น/กล่อง) คำนวณจากป้าย QR ที่สแกนเข้าคลัง (ค่าที่พบบ่อยที่สุด) · ความสูงพาเลท = ความสูงเมื่อวางเต็ม 1 พาเลท ใช้เตือนตอนเก็บของสูงเกินช่อง และหาช่องว่างที่สูงพอ</p>' +
+    (adminOn() ? '<div class="adm-note small">🔓 โหมดแอดมิน — แก้ค่าได้</div>' : '<div class="msg warn small">🔒 ดูได้อย่างเดียว — กด 🔒 ที่หัวแอปเพื่อเข้าโหมดแอดมินก่อนแก้ค่า</div>') +
+    '<input id="psQ" class="field" autocomplete="off" autocapitalize="characters" placeholder="🔍 ค้นหา รหัส / ชื่อ / Spec" value="' + esc(PSET.q) + '">' +
+    '<div class="seg ps-seg">' + [['all', 'ทั้งหมด'], ['scan', 'มีป้ายที่สแกน'], ['noh', 'ยังไม่มีความสูง'], ['mix', 'Packing ไม่เท่ากัน']].map(function (x) {
+      return '<button type="button" data-psf="' + x[0] + '" class="' + (PSET.f === x[0] ? 'active' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+    '<div id="psList"></div></section>';
+  var t = 0;
+  $('psQ').oninput = function () { clearTimeout(t); t = setTimeout(function () { PSET.q = $('psQ').value; PSET.lim = 60; renderPartSetList(); }, 200); };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-psf]'), function (b) { b.onclick = function () { PSET.f = b.getAttribute('data-psf'); PSET.lim = 60; renderPartSet(); }; });
+  renderPartSetList();
+}
+function renderPartSetList() {
+  var el = $('psList'); if (!el) return;
+  var q = PSET.q.trim().toUpperCase().split(/\s+/).filter(String), adm = adminOn();
+  var all = psetData(), list = all.filter(function (o) {
+    if (PSET.f === 'scan' && !o.boxes) return false;
+    if (PSET.f === 'noh' && o.h) return false;
+    if (PSET.f === 'mix' && o.vals.length < 2) return false;
+    if (!q.length) return true;
+    var hay = (o.code + ' ' + o.name + ' ' + o.spec).toUpperCase();
+    return q.every(function (w) { return hay.indexOf(w) >= 0; });
+  }).sort(function (a, b) { return b.boxes - a.boxes || b.kd - a.kd || (a.code < b.code ? -1 : 1); });
+  var nH = all.filter(function (o) { return o.h; }).length;
+  var loading = (MAP.loading && !MAP.items.length) || (KD.loading && !KD.rows.length);
+  el.innerHTML = '<div class="small muted ps-sum">' + (loading ? '⏳ กำลังโหลดข้อมูล… · ' : '') + 'พาร์ท ' + all.length.toLocaleString('en-US') + ' รหัส · ใส่ความสูงแล้ว ' + nH + ' · แสดง ' + Math.min(list.length, PSET.lim) + ' / ' + list.length + '</div>' +
+    list.slice(0, PSET.lim).map(function (o) {
+      var lblTxt = o.lbl ? '<b>' + kdFmt(o.lbl) + '</b> ' + esc(o.unit || '') + '/กล่อง <span class="muted">(จาก ' + o.qty[o.lbl] + ' / ' + o.boxes + ' กล่อง)</span>' +
+          (o.vals.length > 1 ? '<div class="small muted">พบหลายค่า: ' + o.vals.slice(0, 5).map(function (v) { return kdFmt(v) + ' × ' + o.qty[v]; }).join(' · ') + '</div>' : '')
+        : '<span class="muted">ยังไม่มีป้ายที่สแกนในคลัง</span>';
+      var ov = (HT.packs || {})[o.code];
+      return '<div class="ps-row" data-psc="' + esc(o.code) + '">' +
+        '<div class="ps-h"><b>' + esc(o.code) + '</b> <span class="small">' + esc(o.name) + '</span>' + (o.spec ? ' <span class="small muted">' + esc(o.spec) + '</span>' : '') + '</div>' +
+        '<div class="ps-g"><div><div class="small muted">📦 Packing std จากป้าย</div><div class="small">' + lblTxt + '</div></div>' +
+        (adm ? '<label class="small">แก้ Packing std<input class="field ps-pk" type="number" inputmode="decimal" min="0" placeholder="' + (o.lbl ? kdFmt(o.lbl) : 'ชิ้น/กล่อง') + '" value="' + (ov || '') + '"></label>' +
+              '<label class="small">ความสูงพาเลท (ซม.)<input class="field ps-h1" type="number" inputmode="decimal" min="1" max="2000" value="' + (o.h || '') + '"></label>' +
+              '<button type="button" class="btn small primary ps-save">💾 บันทึก</button>'
+          : '<div class="small">Packing std ที่ใช้: <b>' + (o.pack ? kdFmt(o.pack) : '-') + '</b>' + (ov ? ' <span class="muted">(แอดมินแก้)</span>' : '') + '<br>ความสูงพาเลท: <b>' + (o.h ? o.h + ' ซม.' : '-') + '</b></div>') +
+        '</div></div>';
+    }).join('') +
+    (list.length > PSET.lim ? '<button type="button" class="btn small" id="psMore">ดูเพิ่ม (' + (list.length - PSET.lim) + ')</button>' : '');
+  if ($('psMore')) $('psMore').onclick = function () { PSET.lim += 100; renderPartSetList(); };
+  Array.prototype.forEach.call(el.querySelectorAll('.ps-save'), function (b) {
+    b.onclick = function () {
+      var row = b.closest('.ps-row'), code = row.getAttribute('data-psc');
+      if (!adminOn()) { toast('ต้องเข้าโหมดแอดมินก่อน (🔒 ที่หัวแอป)'); renderPartSet(); return; }
+      adminTouch();
+      var pk = row.querySelector('.ps-pk').value.trim(), h = row.querySelector('.ps-h1').value.trim();
+      var oldPk = String((HT.packs || {})[code] || ''), oldH = String(HT.parts[code] || '');
+      var jobs = [];
+      if (pk !== oldPk) jobs.push(['pack', pk]);
+      if (h !== oldH) jobs.push(['part', h]);
+      if (!jobs.length) { toast('ไม่มีอะไรเปลี่ยน'); return; }
+      b.disabled = true;
+      jobs.reduce(function (p, j) { return p.then(function () { return api('setHeights', j[0], [code], j[1], S.user || '', ADMIN_PIN); }); }, Promise.resolve())
+        .then(function (d) { beep(true); toast('บันทึก ' + code + ' แล้ว', 2500); htApply(d); }, function (err) { b.disabled = false; beep(false); toast(err.message, 3500); });
+    };
+  });
 }
 function htOk() { return S.view === 'map' || S.view === 'kd'; } // ผัง + หน้า Kingdee (ไม่ใช่หน้านับสต๊อก)
 function htSelList() { return Object.keys(HT.sel).sort(); }
@@ -3414,6 +3498,7 @@ function loadMap(manual) {
     MAP.fresh = fresh;
     MAP.loading = false; MAP.data = d; MAP.err = ''; S.online = true; MAP.loadedAt = Date.now();
     try { var dc = {}; Object.keys(d).forEach(function (k) { if (k !== 'items') dc[k] = d[k]; }); storeJson('pda_map_data', dc); } catch (e) { /* พื้นที่เครื่องเต็ม → ไม่เก็บ */ }
+    if (S.view === 'parts') renderPartSetList();
     if (isMapView()) {
       renderMapGrid(); MAP.fresh = {};
       var nf = Object.keys(fresh).length;
@@ -4953,7 +5038,7 @@ function loadKd(force) {
     KD.rows = rows; KD.snapshotAt = d.snapshotAt || ''; KD.loadedAt = Date.now(); KD.loading = false; kdCompute.key = null;
     if (KDF.q) kdfRun(KDF.q, false);
     storeJson('pda_kd_rows', rows); store('pda_kd_snap', KD.snapshotAt);
-    kdRefreshViews();
+    kdRefreshViews(); if (S.view === 'parts') renderPartSetList();
   }).catch(function (err) {
     KD.loading = false; KD.err = 'ดึงยอด Kingdee ไม่ได้: ' + err.message;
     kdRefreshViews();
