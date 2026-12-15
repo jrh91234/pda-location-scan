@@ -1074,10 +1074,10 @@ function heightSheet_() {
 }
 /** { cells: {loc: cm}, parts: {part: cm} } · แถวล่าสุดชนะ · cm ว่าง = ลบค่า */
 function getHeights() {
-  const out = { cells: {}, parts: {}, packs: {} }, sh = book_().getSheetByName(HEIGHT_SHEET);
+  const out = { cells: {}, parts: {}, packs: {}, hide: {} }, sh = book_().getSheetByName(HEIGHT_SHEET);
   if (!sh || sh.getLastRow() < 2) return out;
   sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(function (r) {
-    const m = String(r[0]) === 'part' ? out.parts : String(r[0]) === 'cell' ? out.cells : String(r[0]) === 'pack' ? out.packs : null; if (!m) return;
+    const m = String(r[0]) === 'part' ? out.parts : String(r[0]) === 'cell' ? out.cells : String(r[0]) === 'pack' ? out.packs : String(r[0]) === 'hide' ? out.hide : null; if (!m) return;
     const k = String(r[1] || '').toUpperCase(), v = r[2] === '' || r[2] == null ? '' : Number(r[2]);
     if (!k) return;
     if (v === '' || !(v > 0)) delete m[k]; else m[k] = v;
@@ -1087,13 +1087,14 @@ function getHeights() {
 /** ตั้ง/ลบ ความสูงหลายช่อง (หรือหลายพาร์ท) ครั้งเดียว · cm = '' → ลบค่า · ต้องใช้รหัสแอดมิน */
 function setHeights(kind, keys, cm, by, pin) {
   if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
-  kind = kind === 'part' || kind === 'pack' ? kind : 'cell';   // pack = Packing std (ชิ้น/กล่อง) ที่แอดมินแก้เอง
+  kind = kind === 'part' || kind === 'pack' || kind === 'hide' ? kind : 'cell';   // hide = Location ที่แอดมินลบ (1 = ลบ, '' = กู้คืน)   // pack = Packing std (ชิ้น/กล่อง) ที่แอดมินแก้เอง
   const list = (Array.isArray(keys) ? keys : [keys]).map(function (k) { return clean_(k, 60).toUpperCase(); }).filter(String).slice(0, 3000);
-  if (!list.length) throw new Error('ยังไม่ได้เลือก' + (kind === 'cell' ? 'ช่อง' : 'พาร์ท'));
+  if (!list.length) throw new Error('ยังไม่ได้เลือก' + (kind === 'cell' || kind === 'hide' ? 'ช่อง' : 'พาร์ท'));
   let v = '';
   if (cm !== '' && cm != null) {
     v = Math.round(Number(cm) * 1000) / 1000;
-    if (kind === 'pack') { if (!(v > 0 && v <= 10000000)) throw new Error('Packing std ต้องมากกว่า 0'); }
+    if (kind === 'hide') v = 1;
+    else if (kind === 'pack') { if (!(v > 0 && v <= 10000000)) throw new Error('Packing std ต้องมากกว่า 0'); }
     else { v = Math.round(v * 10) / 10; if (!(v > 0 && v <= 2000)) throw new Error('ความสูงต้องเป็น 1–2000 ซม.'); }
   }
   const now = fmt_(new Date()), who = clean_(by, 60);
