@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-1240'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-1529'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4066,7 +4066,7 @@ function openRackZoom(rackEl, focusCode) {
 }
 
 // ลูกศร 10 Action ล่าสุด (บันทึก / ย้าย / แก้ยอด / ลบ · นับย้อนหลังไม่จำกัดวัน · แสดงตลอดเมื่อไม่ได้เล่นย้อนหลัง)
-// ลูกศรส้มเชื่อมช่องตามลำดับเวลา (เก่า → ใหม่) · เลขกลม 1 = ล่าสุด · การย้าย = ลูกศรประแดงจากช่องต้นทาง
+// เลขกลม 1 = ล่าสุด · การย้าย = ลูกศรประแดงจากช่องต้นทาง → ปลายทาง (ไม่มีเส้นเชื่อมตามลำดับเวลา)
 function mapActions() {
   var d = MAP.data || {};
   if (d.actions) return d.actions.slice(0, TRAIL_N);
@@ -4101,16 +4101,11 @@ function mapTrailPaint() {
     return '<title>' + esc('#' + rank + ' ' + (MAP_EV[e.ev] || e.ev) + ' ' + (e.ev === 'move' ? e.from + ' → ' + e.to : e.loc) +
       (e.n > 1 ? ' · ' + e.n + ' รายการ' : ' · ' + e.part) + (e.by ? ' · ' + e.by : '') + ' · ' + agoText(e.at)) + '</title>';
   }
-  var lines = '', moves = '', badges = '', seen = {};
+  var moves = '', badges = '', seen = {};
   for (var i = n - 1; i >= 0; i--) { // เก่า → ใหม่ (ใหม่วาดทับด้านบน)
-    var e = list[i], rank = i + 1, o = op(rank), here = pt(e.loc), prevE = list[i + 1];
-    var prev = prevE ? pt(prevE.loc) : null;
+    var e = list[i], rank = i + 1, o = op(rank), here = pt(e.loc);
     var start = e.ev === 'move' ? pt(e.from) : null;
-    // เส้นลำดับเวลา: จากจุดก่อนหน้า → จุดนี้ (ถ้าเป็นการย้าย ต่อไปที่ช่องต้นทางแทน)
-    var tgt = start || here;
-    if (prev && tgt && (prev.x !== tgt.x || prev.y !== tgt.y)) {
-      lines += '<path class="trail-line' + (rank === 1 && !start ? ' trail-new' : '') + '" d="' + curve(prev, tgt, 0.12) + '" opacity="' + o + '" marker-end="url(#trailArrow)">' + tip(e, rank) + '</path>';
-    }
+    // ไม่วาดเส้นเชื่อมตามลำดับเวลาแล้ว (ดูเหมือนการย้ายของ ทำให้สับสน) · เหลือเลขกลม + ลูกศรประแดงของการย้ายจริงเท่านั้น
     if (start && here) {
       moves += '<circle class="trail-from" cx="' + start.x.toFixed(1) + '" cy="' + start.y.toFixed(1) + '" r="' + (Math.min(start.w, start.h) / 2 - 1).toFixed(1) + '" opacity="' + o + '"/>' +
         '<path class="trail-move' + (rank === 1 ? ' trail-new' : '') + '" d="' + curve(start, here, -0.18) + '" opacity="' + o + '" marker-end="url(#trailMoveArrow)">' + tip(e, rank) + '</path>';
@@ -4123,13 +4118,13 @@ function mapTrailPaint() {
     badges += '<g class="trail-badge-g' + (i === 0 ? ' new' : '') + '" opacity="' + op(i + 1) + '">' + tip(e, i + 1) +
       '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="8"/><text x="' + x.toFixed(1) + '" y="' + (y + 3.5).toFixed(1) + '">' + (i + 1) + '</text></g>';
   });
-  if (!lines && !moves && !badges) return;
+  if (!moves && !badges) return;
   var NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
   svg.id = 'trailSvg'; svg.setAttribute('class', 'trail-svg');
   svg.setAttribute('width', out.scrollWidth); svg.setAttribute('height', out.scrollHeight);
   svg.innerHTML = '<defs><marker id="trailArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#d9480f"/></marker>' +
     '<marker id="trailMoveArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c62f2f"/></marker></defs>' +
-    lines + moves + badges;
+    moves + badges;
   out.appendChild(svg);
 }
 
