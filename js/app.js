@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-0646'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-0702'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5710,7 +5710,7 @@ function renderKdRound() {
     var c = $('stkTagCard'); if (c) { c.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(function () { if ($('tagNo')) $('tagNo').focus(); }, 400); }
   };
   $('kdBaseBtn').onclick = openKdBase;
-  $('kdExportStock').onclick = exportStockCount;
+  $('kdExportStock').onclick = openExportStockPick;
 }
 // ===== รอบนับที่ผ่านมา: ดูรายการ / ส่งออก Excel / ลบทั้งรอบ (ต้องใส่รหัสแอดมิน) =====
 function openCountRounds() {
@@ -5730,6 +5730,30 @@ function openCountRounds() {
     Array.prototype.forEach.call(el.querySelectorAll('[data-crx]'), function (b) { b.onclick = function () { exportCountRound(d.rounds[Number(b.getAttribute('data-crx'))], b); }; });
     Array.prototype.forEach.call(el.querySelectorAll('[data-crd]'), function (b) { b.onclick = function () { deleteCountRoundUi(d.rounds[Number(b.getAttribute('data-crd'))]); }; });
   }, function (err) { var el = $('crBody'); if (el) el.innerHTML = '<div class="err-text">' + esc(err.message) + '</div>'; });
+}
+// ⬇ Excel นับสต๊อก: เลือกรอบนับก่อนส่งออก · รอบปัจจุบัน = รายงานเต็ม (เทียบ Kingdee) หรือรายการนับ · รอบเก่า = รายการนับของรอบนั้น
+function openExportStockPick() {
+  openModal('<h3>⬇ Excel นับสต๊อก — เลือกรอบนับ</h3><div id="xpBody" class="center muted pad">กำลังโหลดรอบนับ…</div>' +
+    '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
+  $('mCancel').onclick = closeModal;
+  api('listCountRounds').then(function (d) {
+    var el = $('xpBody'); if (!el) return;
+    var cur = (KD.count && KD.count.round && KD.count.round.start) || '';
+    var rounds = (d.rounds || []).slice();
+    if (cur && !rounds.some(function (r) { return r.start === cur; })) rounds.unshift({ start: cur, name: (KD.count.round.name || ''), items: 0, locs: 0, by: [], current: true });
+    if (!rounds.length) { el.innerHTML = '<div class="muted">ยังไม่มีรอบนับ</div>'; return; }
+    el.className = '';
+    el.innerHTML = '<p class="small muted">รายงานเต็ม (เทียบ Kingdee) ทำได้เฉพาะรอบปัจจุบัน เพราะใช้ยอด Kingdee ล่าสุด · รอบเก่าส่งออกเป็นรายการที่นับได้ของรอบนั้น</p>' +
+      '<div class="find-list cr-list">' + rounds.map(function (r, i) {
+        var isCur = r.current || r.start === cur;
+        return '<div class="cr-item' + (isCur ? ' cur' : '') + '"><div><b>' + esc(r.name || '(ไม่ได้ตั้งชื่อรอบ)') + '</b>' + (isCur ? ' <span class="tag">รอบปัจจุบัน</span>' : '') +
+          '<br><span class="small muted">เริ่ม ' + esc(fmtWhen(r.start)) + (r.items ? ' · ' + r.items.toLocaleString() + ' รายการ · ' + r.locs.toLocaleString() + ' ช่อง' : '') + '</span></div>' +
+          '<div class="cr-act">' + (isCur ? '<button class="btn small primary" data-xpfull="1">⬇ รายงานเต็ม</button>' : '') +
+          '<button class="btn small" data-xpi="' + i + '">⬇ รายการนับ</button></div></div>';
+      }).join('') + '</div>';
+    Array.prototype.forEach.call(el.querySelectorAll('[data-xpfull]'), function (b) { b.onclick = function () { closeModal(); exportStockCount(); }; });
+    Array.prototype.forEach.call(el.querySelectorAll('[data-xpi]'), function (b) { b.onclick = function () { exportCountRound(rounds[Number(b.getAttribute('data-xpi'))], b); }; });
+  }, function (err) { var el = $('xpBody'); if (el) el.innerHTML = '<div class="err-text">' + esc(err.message) + '</div>'; });
 }
 function exportCountRound(r, btn) {
   btn.disabled = true;
