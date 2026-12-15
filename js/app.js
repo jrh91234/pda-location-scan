@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-1138'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-1142'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -161,6 +161,7 @@ function render() {
       '<div class="brand"><span class="view-title">' + esc(isStockScan() ? viewInfo('stock')[2] : cur[2]) + '</span> <span class="ver">v' + esc(APP_VERSION) + '</span></div>' +
       '<button class="chip" id="btnUser">' + (S.user ? '👤 ' + esc(S.user) : '👤 ใส่ชื่อ') + '</button>' +
       '<span id="net" class="dot ' + (S.online ? 'on' : 'off') + '" title="สถานะเครือข่าย"></span>' +
+      '<button class="icon adm-btn' + (adminOn() ? ' on' : '') + '" id="btnAdmin" aria-label="โหมดแอดมิน" title="' + (adminOn() ? 'อยู่ในโหมดแอดมิน — แตะเพื่อออก' : 'เข้าโหมดแอดมิน') + '">' + (adminOn() ? '🔓' : '🔒') + '</button>' +
       '<button class="icon" id="btnSettings" aria-label="ตั้งค่า">⚙</button>' +
     '</header>' +
     '<div id="drawer" class="drawer hidden" aria-hidden="true"><nav class="drawer-panel" aria-label="เมนู">' +
@@ -177,6 +178,7 @@ function render() {
   render.lastKey = vkey;
   $('btnUser').onclick = openUserModal;
   $('btnSettings').onclick = openSettings;
+  $('btnAdmin').onclick = adminToggle;
   $('btnMenu').onclick = function () { toggleDrawer(); };
   $('drawer').onclick = function (e) { if (e.target === $('drawer')) toggleDrawer(false); };
   Array.prototype.forEach.call(document.querySelectorAll('#drawer [data-view]'), function (b) {
@@ -2139,6 +2141,50 @@ function openModal(html, locked) {
     m.addEventListener('click', function (e) { if (Date.now() - (m._openedAt || 0) < 600) { e.stopPropagation(); e.preventDefault(); } }, true);
   }
   m.onclick = function (e) { if (e.target === m && !locked) closeModal(); };
+  adminFillPins(m);
+}
+// ===== โหมดแอดมินแบบรวม (ปุ่ม 🔒 ที่หัวแอป): ใส่รหัสครั้งเดียว → ทุกหน้าต่างที่ถามรหัสแอดมินจะใส่ให้เองและซ่อนช่องรหัส =====
+// จำไว้ในแท็บนี้ (sessionStorage) · ออกเองเมื่อไม่ได้ใช้ ADMIN_IDLE_MS · เซิร์ฟเวอร์ยังตรวจรหัสทุกครั้งเหมือนเดิม
+var ADMIN_IDLE_MS = 2 * 3600000;
+function adminOn() {
+  var t = 0; try { t = Number(sessionStorage.getItem('pda_admin_until')) || 0; } catch (e) {}
+  return t > Date.now();
+}
+function adminTouch() { try { sessionStorage.setItem('pda_admin_until', String(Date.now() + ADMIN_IDLE_MS)); } catch (e) {} }
+function adminSet(on) {
+  try { if (on) adminTouch(); else sessionStorage.removeItem('pda_admin_until'); } catch (e) {}
+  if (!on) { HT.mode = false; HT.sel = {}; HT.pin = ''; if ($('htBar')) $('htBar').remove(); }
+  render();
+}
+function adminToggle() {
+  if (adminOn()) { confirmModal('🔓 ออกจากโหมดแอดมิน?', 'เครื่องมือแอดมินจะกลับมาถามรหัสทุกครั้ง', 'ออกจากโหมดแอดมิน', function () { adminSet(false); toast('ออกจากโหมดแอดมินแล้ว'); }); return; }
+  adminAsk(function () { toast('🔓 เข้าโหมดแอดมินแล้ว', 2500); });
+}
+function adminAsk(then) {
+  openModal('<h3>🔒 เข้าโหมดแอดมิน</h3><p class="small muted">ใส่รหัสครั้งเดียว ใช้เครื่องมือแอดมินได้ทุกอย่างโดยไม่ต้องใส่รหัสซ้ำ (ความสูงช่อง · รอบนับ · ย้าย/แก้รายการนับ ฯลฯ) · ออกเองเมื่อไม่ได้ใช้ 2 ชั่วโมง</p>' +
+    '<label>🔒 รหัสแอดมิน</label><input id="admInPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
+    '<div class="actions"><button class="btn primary" id="admInOk">เข้าโหมดแอดมิน</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
+  $('mCancel').onclick = closeModal;
+  function go() {
+    if ($('admInPin').value.trim() !== ADMIN_PIN) { beep(false); toast('รหัสแอดมินไม่ถูกต้อง', 2500); $('admInPin').value = ''; $('admInPin').focus(); return; }
+    closeModal(); adminSet(true); if (then) then();
+  }
+  $('admInOk').onclick = go;
+  $('admInPin').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  setTimeout(function () { if ($('admInPin')) $('admInPin').focus(); }, 50);
+}
+function adminFillPins(root) {
+  if (!adminOn()) return;
+  var pins = root.querySelectorAll('input[type="password"][id$="Pin"]:not(#admInPin)');
+  if (!pins.length) return;
+  adminTouch();
+  Array.prototype.forEach.call(pins, function (inp) {
+    inp.value = ADMIN_PIN; inp.style.display = 'none';
+    var lb = inp.parentNode && inp.parentNode.tagName === 'LABEL' ? inp.parentNode : (inp.previousElementSibling && inp.previousElementSibling.tagName === 'LABEL' ? inp.previousElementSibling : null);
+    if (lb) lb.style.display = 'none';
+    var note = document.createElement('div'); note.className = 'adm-note small'; note.textContent = '🔓 โหมดแอดมิน — ใส่รหัสให้แล้ว';
+    inp.parentNode.insertBefore(note, lb && lb !== inp.parentNode ? lb : inp);
+  });
 }
 function closeModal() {
   var m = $('modal'); m.classList.add('hidden'); m.innerHTML = '';
@@ -3141,18 +3187,8 @@ function htLoad(force) {
 setTimeout(function () { htLoad(); }, 4000); // โหลดไว้ใช้เตือนตอนเก็บของ
 // เข้าโหมดใส่ความสูงได้เฉพาะแอดมิน: ใส่รหัสครั้งเดียวตอนเข้าโหมด (จำไว้จนกดปิด / ออกจากหน้า)
 function htEnter() {
-  openModal('<h3>📏 ความสูงช่อง — โหมดแอดมิน</h3><p class="small muted">ใส่ / แก้ความสูงช่องได้เฉพาะแอดมิน</p>' +
-    '<label>🔒 รหัสแอดมิน</label><input id="htInPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
-    '<div class="actions"><button class="btn primary" id="htInOk">เข้าโหมดแอดมิน</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
-  $('mCancel').onclick = closeModal;
-  function go() {
-    var pin = $('htInPin').value.trim();
-    if (pin !== ADMIN_PIN) { beep(false); toast('รหัสแอดมินไม่ถูกต้อง', 2500); $('htInPin').value = ''; $('htInPin').focus(); return; }
-    closeModal(); HT.pin = pin; HT.mode = true; HT.sel = {}; htLoad(true); renderMap(); toast('🔓 เข้าโหมดแอดมิน: ใส่ความสูงช่อง', 2500);
-  }
-  $('htInOk').onclick = go;
-  $('htInPin').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
-  setTimeout(function () { if ($('htInPin')) $('htInPin').focus(); }, 50);
+  if (adminOn()) { HT.pin = ADMIN_PIN; HT.mode = true; HT.sel = {}; htLoad(true); renderMap(); return; }
+  adminAsk(function () { htEnter(); }); return;
 }
 function htExit() { HT.mode = false; HT.sel = {}; HT.pin = ''; renderMap(); }
 function htOk() { return S.view === 'map' || S.view === 'kd'; } // ผัง + หน้า Kingdee (ไม่ใช่หน้านับสต๊อก)
@@ -3174,7 +3210,7 @@ function htBarRender() {
     '<button class="btn small primary" id="htSave"' + (sel.length ? '' : ' disabled') + '>💾 บันทึก</button><button class="btn small" id="htClr"' + (sel.length ? '' : ' disabled') + '>🗑 ลบค่า</button>' +
     '<button class="btn small" id="htNone"' + (sel.length ? '' : ' disabled') + '>ยกเลิกเลือก</button><button class="btn small" id="htFit">🔍 หาช่องว่างที่สูงพอ</button><button class="btn small" id="htOff">✕ ปิด</button></div>';
   function save(cm) {
-    var pin = HT.pin; if (!pin) { htExit(); toast('ต้องเข้าโหมดแอดมินก่อน'); return; }
+    var pin = adminOn() ? ADMIN_PIN : ''; if (!pin) { htExit(); toast('ต้องเข้าโหมดแอดมินก่อน (🔒 ที่หัวแอป)'); return; } adminTouch();
     if (cm !== '' && !(Number(cm) > 0)) { toast('ใส่ความสูงเป็น ซม.'); $('htCm').focus(); return; }
     var n = sel.length; $('htSave').disabled = true;
     api('setHeights', 'cell', sel, cm, S.user || '', pin).then(function (d) {
@@ -3197,7 +3233,7 @@ function htFitModal(q) {
   openModal('<h3>🔍 หาช่องว่างที่สูงพอ</h3>' +
     '<div class="form-grid"><label>รหัสพาร์ท หรือ ความสูง (ซม.) <input id="hfQ" class="field" autocomplete="off" autocapitalize="characters" placeholder="เช่น 5001ZZ00291 หรือ 80" value="' + esc(q) + '"></label></div>' +
     '<div class="actions"><button class="btn primary" id="hfGo">ค้นหา</button></div><div id="hfOut"></div>' +
-    (HT.pin ? '<details class="small"><summary>📐 ตั้งความสูงพาร์ท (แอดมิน)</summary><div class="form-grid"><label>รหัสพาร์ท <input id="hpP" class="field" autocapitalize="characters" value="' + esc(/^\d+(\.\d+)?$/.test(q) ? '' : q) + '"></label>' +
+    (adminOn() ? '<details class="small"><summary>📐 ตั้งความสูงพาร์ท (แอดมิน)</summary><div class="form-grid"><label>รหัสพาร์ท <input id="hpP" class="field" autocapitalize="characters" value="' + esc(/^\d+(\.\d+)?$/.test(q) ? '' : q) + '"></label>' +
     '<label>สูง (ซม.) <input id="hpCm" class="field" type="number" inputmode="decimal"></label></div>' +
     '<button class="btn small primary" id="hpSave">💾 บันทึกความสูงพาร์ท</button></details>' : '') +
     '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
@@ -3219,7 +3255,7 @@ function htFitModal(q) {
   $('hfGo').onclick = run;
   $('hfQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); run(); } });
   if ($('hpSave')) $('hpSave').onclick = function () {
-    var part = $('hpP').value.trim().toUpperCase(), cm = $('hpCm').value.trim(), pin = HT.pin;
+    var part = $('hpP').value.trim().toUpperCase(), cm = $('hpCm').value.trim(), pin = adminOn() ? ADMIN_PIN : '';
     if (!part) { toast('ใส่รหัสพาร์ท'); return; } if (!pin) { toast('ต้องเข้าโหมดแอดมินก่อน'); return; }
     api('setHeights', 'part', [part], cm, S.user || '', pin).then(function (d) { htApply(d); beep(true); toast(cm ? 'ตั้งความสูง ' + part + ' = ' + cm + ' ซม.' : 'ลบความสูง ' + part, 3000); $('hfQ').value = part; run(); },
       function (err) { beep(false); toast(err.message, 3500); });
