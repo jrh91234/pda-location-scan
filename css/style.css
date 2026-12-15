@@ -1137,7 +1137,7 @@ body.tv-mode .stk-tag-side { display: none !important; }
 .cell.ht.ht-has { color: #1565c0; font-weight: 700; background: #e3f2fd; }
 .cell.ht.ht-sel { outline: 3px solid #ff9800; outline-offset: -3px; background: #fff3e0; color: #e65100; }
 th.lv[data-htlv], .ht-rackhead { cursor: pointer; text-decoration: underline dotted; }
-.ht-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: var(--card, #fff); border-top: 2px solid #ff9800; box-shadow: 0 -4px 14px rgba(0,0,0,.15); padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; }
+.ht-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; background: var(--card, #fff); border-top: 2px solid #ff9800; box-shadow: 0 -4px 14px rgba(0,0,0,.15); padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; }
 .ht-bar .ht-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .ht-bar .field { width: 110px; min-width: 0; }
 body:has(#htBar) main { padding-bottom: 130px; }
