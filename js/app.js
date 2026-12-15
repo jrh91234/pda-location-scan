@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-0137'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261215-0646'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5229,7 +5229,7 @@ function openTagPrint() {
   if (!rk) { toast('ยังไม่ได้ตั้งรอบนับ — กด "เริ่มรอบนับ" ก่อน แล้วค่อยสร้างป้าย', 4000); return; }
   openModal('<h3>🖨️ ป้ายเลขกอง + QR · รอบ ' + esc(tagRoundText(rk)) + '</h3>' +
     '<div id="tpHist" class="small muted">กำลังโหลดเลขที่สร้างไปแล้ว…</div>' +
-    '<div class="form-grid"><label>สร้างป้ายใหม่ (ใบ) <input id="tpN" class="field" type="number" min="1" max="500" value="24"></label>' +
+    '<div class="form-grid"><label>สร้างป้ายใหม่ (ใบ) <input id="tpN" class="field" type="number" min="1" max="2000" value="24"></label>' +
     '<label>จำนวนหลัก <input id="tpDig" class="field" type="number" min="1" max="8" value="4"></label>' +
     '<label>ขนาดป้าย <select id="tpCols" class="field"><option value="2">ใหญ่ (2 ใบต่อแถว)</option><option value="3" selected>กลาง (3 ใบต่อแถว)</option><option value="4">เล็ก (4 ใบต่อแถว)</option></select></label></div>' +
     '<p class="small muted">ระบบออกเลขต่อจากเลขล่าสุดของรอบนี้ให้เอง และจดไว้ที่เซิร์ฟเวอร์ ทุกเครื่องเห็นตรงกัน · QR = TAG-' + esc(rk) + '-เลข · ป้ายใช้ได้เฉพาะรอบนี้ (สแกนป้ายรอบเก่าในรอบใหม่ ระบบจะเตือน)</p>' +
@@ -5272,7 +5272,7 @@ function openTagPrint() {
   }
   $('tpGo').onclick = function () {
     var n = Math.floor(Number($('tpN').value)), dg = Math.max(1, Math.min(8, Number($('tpDig').value) || 4));
-    if (!(n >= 1 && n <= 500)) { toast('จำนวนป้าย 1–500 ใบ'); return; }
+    if (!(n >= 1 && n <= 2000)) { toast('จำนวนป้าย 1–2000 ใบต่อครั้ง (สร้างเพิ่มได้อีกเรื่อยๆ เลขต่อกันไป)', 3500); return; }
     var btn = this; btn.disabled = true; btn.textContent = 'กำลังออกเลข…';
     api('issueTagLabels', rk, n, dg, S.user || '').then(function (d) {
       store('pda_tag_dig_' + rk, String(d.digits)); showHist(d.ranges || []);
