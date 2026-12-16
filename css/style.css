@@ -1191,3 +1191,10 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .kd-cap-t .wh-tag { max-width: 104px; margin-left: 0; }
 #kdCapW .kd-cap-mini { width: 24px; }
 #kdCapW .kd-cap-t th, #kdCapW .kd-cap-t td { padding: 3px 3px; }
+
+/* ช่องแนะนำตอนสแกนกล่อง */
+.draft-sug { margin: 8px 0; padding: 8px 10px; background: #f4f8ff; border: 1px solid #d6e4ff; border-radius: 10px; }
+.draft-sug .sug-row { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.draft-sug .sug-pill { cursor: pointer; border: 1px solid #b9cdf5; }
+.draft-sug .sug-pill.on { background: var(--blue, #1f5fbf); color: #fff; }
+.draft-sug .sug-pill.on .muted { color: #e6eeff; }
