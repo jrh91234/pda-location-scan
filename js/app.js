@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-0833'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-0845'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4717,6 +4717,11 @@ function bindPhotoButtons(el, rowOf) {
 }
 
 function pickPhoto(scanId, useCamera, row) {
+  pickPhotoFiles(useCamera, function (list) { addPhotos(scanId, list, row); });
+}
+
+// เปิดกล้อง / แกลเลอรี แล้วคืนไฟล์ที่ได้ให้ onFiles (ใช้ทั้งแนบรูปรายการที่มีอยู่ และฟอร์มที่ยังไม่บันทึก)
+function pickPhotoFiles(useCamera, onFiles) {
   var inp = document.createElement('input');
   inp.type = 'file'; inp.accept = 'image/*';
   if (useCamera) inp.setAttribute('capture', 'environment'); else inp.multiple = true;
@@ -4731,7 +4736,7 @@ function pickPhoto(scanId, useCamera, row) {
     if (done || !list.length) return;
     done = true;
     setTimeout(function () { if (inp.parentNode) inp.parentNode.removeChild(inp); if (pickPhoto.inp === inp) pickPhoto.inp = null; }, 1000);
-    addPhotos(scanId, list, row);
+    onFiles(list);
   }
   inp.addEventListener('change', got);
   inp.addEventListener('input', got);
