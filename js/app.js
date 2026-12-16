@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-0845'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-0854'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4850,6 +4850,8 @@ function loadPhoto(id) {
 }
 
 function openPhotos(scanId, row) {
+  // วาดหน้ารูปเดิมใหม่ (เช่น รูปส่งขึ้นเสร็จ) → ไม่ต้องกันแตะ 0.6 วิ ไม่งั้นกด "เสร็จ" ตอนนั้นแล้วไม่ติด
+  var redraw = openPhotos.current && openPhotos.current.scanId === scanId && !$('modal').classList.contains('hidden'), keepAt = $('modal')._openedAt;
   openPhotos.current = { scanId: scanId, row: row };
   var r = findRecent(scanId) || row || {};
   var ids = photosFor(scanId, row);
@@ -4863,6 +4865,7 @@ function openPhotos(scanId, row) {
     '<div class="actions wrap"><button class="btn primary" id="pCam">📷 ' + (ids.length ? 'ถ่ายเพิ่ม' : 'ถ่ายรูป') + '</button><button class="btn" id="pGal">🖼 เลือกจากเครื่อง (ได้หลายรูป)</button></div>' +
     '<div class="actions"><button class="btn" id="mCancel">' + (ids.length ? 'เสร็จ' : 'ปิด') + '</button></div>');
   var m = $('modal');
+  if (redraw) m._openedAt = keepAt;
   m.onclick = function (e) { if (e.target === m) closePhotos(); };
   $('mCancel').onclick = closePhotos;
   $('pCam').onclick = function () { pickPhoto(scanId, true, row); };
