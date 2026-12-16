@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1531'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1536'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -819,12 +819,26 @@ function draftSuggest(part) {
   empty.sort(function (a, b) { return dist(a) - dist(b) || (need && HT.cells[a] && HT.cells[b] ? HT.cells[a] - HT.cells[b] : 0) || (a < b ? -1 : 1); });
   return { same: same, have: have, empty: empty, w: wOn ? w : '', need: need, noFit: noFit };
 }
+// พาร์ทที่บันทึกความสูงพาเลทไว้: แนะนำช่องว่างที่สูงพอและเหลือที่ว่างน้อยสุด (ใกล้ช่องที่มีพาร์ทนี้ก่อน) + บอกว่าช่องที่เลือกอยู่สูงพอไหม
+function draftFitHtml(g) {
+  if (!g.need) return '';
+  var out = '', best = !g.noFit && g.empty.length ? g.empty[0] : '';
+  if (best) {
+    var hb = HT.cells[best], left = Math.round((hb - g.need) * 10) / 10;
+    out += '<div class="sug-best">⭐ แนะนำวางที่ <button type="button" class="loc-pill sug-pill sug-best-pill' + (best === S.location ? ' on' : '') + '" data-sugloc="' + esc(best) + '">' + esc(best) + '</button>' +
+      '<span class="small"> ช่องสูง <b>' + hb + '</b> ซม. · พาเลทสูง <b>' + g.need + '</b> ซม. · เหลือ ' + left + ' ซม.</span></div>';
+  } else out += '<div class="small warn-text">📏 พาร์ทนี้สูง ' + g.need + ' ซม. — ' + (g.noFit ? 'ไม่มีช่องว่างที่บันทึกความสูงไว้และสูงพอ' : 'ไม่พบช่องว่างที่สูงพอ') + '</div>';
+  var loc = S.location, hl = loc && HT.cells[loc];
+  if (loc && loc !== best) out += '<div class="small">' + (hl ? (hl >= g.need ? '✅ ช่องที่เลือก ' + esc(loc) + ' สูง ' + hl + ' ซม. — วางได้' : '❌ ช่องที่เลือก ' + esc(loc) + ' สูง ' + hl + ' ซม. <b>ต่ำกว่าพาเลท (' + g.need + ' ซม.)</b>') : '<span class="muted">ช่องที่เลือก ' + esc(loc) + ' ยังไม่ได้บันทึกความสูง</span>') + '</div>';
+  return out;
+}
 function draftSuggestHtml(d) {
   var g = draftSuggest(d.part_code); if (!g || (!g.same.length && !g.empty.length && !g.w)) return '';
   function more(k, open, n) { return '<button type="button" class="btn small sug-more" data-sugmore="' + k + '">' + (open ? '▲ ย่อ' : '▼ ดูทั้งหมด (+' + n + ')') + '</button>'; }
   function pill(c, extra) { return '<button type="button" class="loc-pill sug-pill' + (c === S.location ? ' on' : '') + '" data-sugloc="' + esc(c) + '">' + esc(c) + (extra ? ' <span class="small muted">' + extra + '</span>' : '') + '</button>'; }
   return '<div class="draft-sug"><div class="small"><b>📍 ช่องแนะนำ</b>' + (g.w ? ' · คลัง <span class="wh-tag" style="background:' + whColor(g.w) + '">' + esc(whShort(g.w)) + '</span>' : '') +
       (g.need ? ' · สูง ' + g.need + ' ซม.' : '') + ' <span class="muted">(แตะเพื่อเลือก)</span></div>' +
+    draftFitHtml(g) +
     (g.same.length ? '<div class="sug-row' + (d.sugSame ? ' sug-all' : '') + '"><span class="small muted">มีพาร์ทนี้อยู่แล้ว (' + g.same.length + '):</span> ' + g.same.slice(0, d.sugSame ? g.same.length : 4).map(function (c) {
       var h = g.have[c]; return pill(c, h.app ? h.app + ' กล่อง' : 'Kingdee');
     }).join(' ') + (g.same.length > 4 ? ' ' + more('same', d.sugSame, g.same.length - 4) : '') + '</div>' : '') +
