@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1758'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1804'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -254,9 +254,15 @@ function renderScan() {
   });
   // ไม่ต้องรอ Enter: DataWedge พิมพ์ทั้ง QR เสร็จในเสี้ยววินาที ถ้าเงียบไป SCAN_IDLE_MS ถือว่าสแกนจบ
   // การสแกนครั้งถัดไปจึงเริ่มในช่องว่างเสมอ ไม่ไปต่อท้ายครั้งก่อน
+  var lastInputAt = 0;
   inp.addEventListener('input', function () {
     clearTimeout(scanIdleTimer);
+    var now = Date.now(), gap = now - lastInputAt; lastInputAt = now;
+    // แตะช่องแล้วพิมพ์เอง (iPhone แป้นพิมพ์ขึ้นแม้ไม่ได้กด ⌨): ตัวอักษรมาทีละตัวห่างกัน ต่างจากเครื่องสแกนที่ส่งทั้งชุดในเสี้ยววินาที
+    //  → เปลี่ยนเป็นโหมดพิมพ์ + แสดงรายการค้นหาเหมือนหน้า Kingdee (ไม่ส่งเป็นการสแกนทีละตัว)
+    if (inp.getAttribute('inputmode') !== 'text' && inp.value.length >= 2 && inp.value.length <= 4 && gap > 60 && !looksLikeScan(inp.value)) inp.setAttribute('inputmode', 'text');
     if (inp.getAttribute('inputmode') === 'text') { scanSuggestShow(inp.value); return; } // พิมพ์เอง → แสดงรายการพาร์ท แล้วรอเลือก / Enter
+    if (inp.value.trim().length < 4) return; // สั้นเกินกว่าจะเป็น QR / ช่อง → รอตัวถัดไป หรือ Enter
     scanIdleTimer = setTimeout(commitScanInput, SCAN_IDLE_MS);
   });
   $('btnCam').onclick = function () { openCameraScanner(handleScan, S.outMode || S.moveMode ? {} : { onEach: camContinuous }); };
