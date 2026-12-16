@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-0855'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1205'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -854,7 +854,7 @@ function saveDraft() {
     saveRecent();
   }
   setDraft(null);
-  var htw = stMode ? '' : htWarnText(item.location, item.part_code);
+  var htw = stMode ? '' : [htWarnText(item.location, item.part_code), whWarnText(item.location, item.part_code)].filter(String).join('<br>');
   beep(!htw);
   setMsg(htw ? 'warn' : 'ok', '✔ ' + (stMode ? 'นับ ' : 'บันทึก ') + '<b>' + esc(item.part_code) + '</b>' + (item.qty !== '' ? ' × ' + esc(fmtQty(item.qty, item.unit)) : '') +
     ' → <b>' + esc(item.location) + '</b>' + (stMode && isPubLoc(item.location) ? pubPairText(item.part_code, item.lot_no) : '') + (htw ? '<br>' + htw : ''), stMode ? '' : item.scan_id);
@@ -3118,7 +3118,7 @@ function saveManual() {
   saveRecent();
   manualPhReset(false);
   clearManual(true);
-  var htw = htWarnText(item.location, part);
+  var htw = [htWarnText(item.location, part), whWarnText(item.location, part)].filter(String).join('<br>');
   beep(!htw);
   setMsg(htw ? 'warn' : 'ok', '✔ บันทึก <b>' + esc(part) + '</b> × ' + esc(qty === '' ? 'ไม่รู้จำนวน' : fmtQty(qty, unit)) + ' → <b>' + esc(item.location) + '</b>' + (htw ? '<br>' + htw : ''), item.scan_id);
   if (htw) toast(htw.replace(/<[^>]+>/g, ''), 4000);
@@ -3177,9 +3177,9 @@ if (MAP_WIDE_MQ) {
 }
 
 // ===== ความสูงช่อง / พาร์ท (ซม.) — แอดมินใส่ · เลือกทีละหลายช่องบนผัง · เตือนตอนเก็บของสูงเกินช่อง · หาช่องว่างที่สูงพอ =====
-var HT = { cells: {}, parts: {}, packs: {}, sel: {}, mode: false, at: 0 };
-(function () { try { var h = JSON.parse(store('pda_heights') || 'null'); if (h) { HT.cells = h.cells || {}; HT.parts = h.parts || {}; HT.packs = h.packs || {}; window.LOC_HIDDEN = h.hide || {}; locHideApply.sig = Object.keys(window.LOC_HIDDEN).sort().join(','); window.LOCATIONS = (window.LOCATIONS_ALL || window.LOCATIONS || []).filter(function (c) { return !locLocked(c); }); Object.keys(LOCATION_SET).forEach(function (k) { delete LOCATION_SET[k]; }); window.LOCATIONS.forEach(function (c) { LOCATION_SET[c] = true; }); } } catch (e) { /* ไม่มีแคช */ } })();
-function htApply(d) { HT.cells = (d && d.cells) || {}; HT.parts = (d && d.parts) || {}; HT.packs = (d && d.packs) || {}; HT.at = Date.now(); store('pda_heights', JSON.stringify({ cells: HT.cells, parts: HT.parts, packs: HT.packs, hide: (d && d.hide) || {} })); locHideApply((d && d.hide) || {}); if (S.view === 'parts') renderPartSetList(); }
+var HT = { cells: {}, parts: {}, packs: {}, whs: {}, sel: {}, mode: false, at: 0 };
+(function () { try { var h = JSON.parse(store('pda_heights') || 'null'); if (h) { HT.cells = h.cells || {}; HT.parts = h.parts || {}; HT.packs = h.packs || {}; HT.whs = h.whs || {}; window.LOC_HIDDEN = h.hide || {}; locHideApply.sig = Object.keys(window.LOC_HIDDEN).sort().join(','); window.LOCATIONS = (window.LOCATIONS_ALL || window.LOCATIONS || []).filter(function (c) { return !locLocked(c); }); Object.keys(LOCATION_SET).forEach(function (k) { delete LOCATION_SET[k]; }); window.LOCATIONS.forEach(function (c) { LOCATION_SET[c] = true; }); } } catch (e) { /* ไม่มีแคช */ } })();
+function htApply(d) { HT.cells = (d && d.cells) || {}; HT.parts = (d && d.parts) || {}; HT.packs = (d && d.packs) || {}; HT.whs = (d && d.whs) || {}; whMis.key = null; HT.at = Date.now(); store('pda_heights', JSON.stringify({ cells: HT.cells, parts: HT.parts, packs: HT.packs, whs: HT.whs, hide: (d && d.hide) || {} })); locHideApply((d && d.hide) || {}); if (S.view === 'parts') renderPartSetList(); }
 // Location ที่แอดมินลบ → ใช้กลไก "ช่องไม่มีจริงแล้ว" (locLocked): หายจากผัง / ตัวเลือกช่อง / ตัวหาร · สแกนป้ายช่องนั้นจะแจ้งว่าเลือกไม่ได้
 function locHideApply(h) {
   var sig = Object.keys(h).sort().join(',');
@@ -3403,6 +3403,12 @@ function locHiddenModal() {
 }
 function htOk() { return S.view === 'map' || S.view === 'kd'; } // ผัง + หน้า Kingdee (ไม่ใช่หน้านับสต๊อก)
 function htSelList() { return Object.keys(HT.sel).sort(); }
+// คลังปัจจุบันของช่องที่เลือก (สรุปสั้น)
+function whSelText(sel) {
+  var n = {}, none = 0; sel.forEach(function (c) { var w = whOf(c); if (w) n[w] = (n[w] || 0) + 1; else none++; });
+  var t = Object.keys(n).map(function (w) { return whShort(w) + ' ' + n[w]; }); if (none) t.push('ยังไม่กำหนด ' + none);
+  return 'คลังตอนนี้: ' + esc(t.join(' · '));
+}
 function htToggle(codes) {
   var allOn = codes.every(function (c) { return HT.sel[c]; });
   codes.forEach(function (c) { if (allOn) delete HT.sel[c]; else HT.sel[c] = 1; });
@@ -3414,14 +3420,35 @@ function htBarRender() {
   if (!HT.mode || !htOk()) { if (bar) bar.remove(); return; }
   if (!bar) { bar = document.createElement('div'); bar.id = 'htBar'; bar.className = 'ht-bar'; document.body.appendChild(bar); }
   var sel = htSelList(), hs = sel.map(function (c) { return HT.cells[c]; }).filter(Boolean), same = hs.length === sel.length && hs.every(function (h) { return h === hs[0]; });
-  var keep = { cm: $('htCm') ? $('htCm').value : '' };
-  bar.innerHTML = '<div class="ht-row"><b>📏 ความสูงช่อง</b> <span class="ht-adm">🔓 แอดมิน</span> <span class="small">เลือกแล้ว <b>' + sel.length + '</b> ช่อง' + (sel.length ? ' <span class="muted">(' + esc(sel.slice(0, 4).join(', ') + (sel.length > 4 ? ' …' : '')) + ')</span>' : ' — แตะช่อง / <b>กดค้างแล้วลาก</b> = เลือกเป็นกรอบ / แตะเลขชั้น (A, B) = ทั้งแถว / แตะชื่อชั้นวาง = ทั้งชั้นวาง') + '</span></div>' +
+  var keep = { cm: $('htCm') ? $('htCm').value : '', wh: htBarRender.wh || '' };
+  bar.innerHTML = '<div class="ht-row"><b>📏 ความสูง / 🏭 คลังช่อง</b> <span class="ht-adm">🔓 แอดมิน</span> <span class="small">เลือกแล้ว <b>' + sel.length + '</b> ช่อง' + (sel.length ? ' <span class="muted">(' + esc(sel.slice(0, 4).join(', ') + (sel.length > 4 ? ' …' : '')) + ')</span>' : ' — แตะช่อง / <b>กดค้างแล้วลาก</b> = เลือกเป็นกรอบ / แตะเลขชั้น (A, B) = ทั้งแถว / แตะชื่อชั้นวาง = ทั้งชั้นวาง') + '</span></div>' +
     '<div class="ht-row"><input id="htCm" class="field" type="number" inputmode="decimal" min="1" max="2000" placeholder="สูง (ซม.)" value="' + esc(keep.cm || (same && hs.length ? hs[0] : '')) + '">' +
     '<button class="btn small primary" id="htSave"' + (sel.length ? '' : ' disabled') + '>💾 บันทึก</button><button class="btn small" id="htClr"' + (sel.length ? '' : ' disabled') + '>🗑 ลบค่า</button>' +
     '<button class="btn small" id="htNone"' + (sel.length ? '' : ' disabled') + '>ยกเลิกเลือก</button><button class="btn small" id="htFit">🔍 หาช่องว่างที่สูงพอ</button>' +
     '<button class="btn small danger" id="htDel"' + (sel.length ? '' : ' disabled') + ' title="ลบ Location ที่เลือกออกจากผัง (แตะชื่อชั้นวาง = เลือกทั้งแถว)">🚫 ลบ Location</button>' +
     '<button class="btn small" id="htHid">🗂 ที่ลบแล้ว (' + Object.keys(window.LOC_HIDDEN || {}).length + ')</button>' +
-    '<button class="btn small" id="htOff">✕ ปิด</button></div>';
+    '<button class="btn small" id="htOff">✕ ปิด</button></div>' +
+    '<div class="ht-row"><b>🏭 คลัง</b><select id="htWh" class="field ht-whsel"><option value="">— เลือกคลัง —</option>' +
+      whNames().map(function (w) { return '<option value="' + esc(w) + '"' + (keep.wh === w ? ' selected' : '') + '>' + esc(whShort(w)) + (whShort(w) !== w ? ' — ' + esc(w) : '') + '</option>'; }).join('') +
+      '<option value="__new">＋ พิมพ์ชื่อคลังใหม่…</option></select>' +
+      '<button class="btn small primary" id="htWhSave"' + (sel.length ? '' : ' disabled') + '>🏭 ตั้งคลังให้ช่องที่เลือก</button>' +
+      '<button class="btn small" id="htWhClr"' + (sel.length ? '' : ' disabled') + '>ล้างคลัง</button>' +
+      (sel.length ? '<span class="small muted">' + whSelText(sel) + '</span>' : '') + '</div>';
+  function saveWh(w) {
+    var pin = adminOn() ? ADMIN_PIN : ''; if (!pin) { htExit(); toast('ต้องเข้าโหมดแอดมินก่อน (🔒 ที่หัวแอป)'); return; } adminTouch();
+    var n = sel.length; $('htWhSave').disabled = true;
+    api('setHeights', 'wh', sel, w, S.user || '', pin).then(function (d) {
+      htApply(d); HT.sel = {}; beep(true); toast((w ? 'ตั้งคลัง ' + whShort(w) + ' ให้ ' : 'ล้างคลัง ') + n + ' ช่องแล้ว', 3000); renderMapGrid(); htBarRender();
+    }, function (err) { beep(false); toast(err.message, 3500); if ($('htWhSave')) $('htWhSave').disabled = false; });
+  }
+  $('htWh').onchange = function () {
+    if (this.value !== '__new') { htBarRender.wh = this.value; return; }
+    var nm = (window.prompt('ชื่อคลัง (เช่น ชื่อคลังใน Kingdee)') || '').trim();
+    if (!nm) { this.value = htBarRender.wh || ''; return; }
+    htBarRender.wh = nm; var o = document.createElement('option'); o.value = nm; o.textContent = nm; this.insertBefore(o, this.lastChild); this.value = nm;
+  };
+  $('htWhSave').onclick = function () { var w = $('htWh').value; if (!w || w === '__new') { toast('เลือกคลังก่อน'); return; } saveWh(w); };
+  $('htWhClr').onclick = function () { saveWh(''); };
   function save(cm) {
     var pin = adminOn() ? ADMIN_PIN : ''; if (!pin) { htExit(); toast('ต้องเข้าโหมดแอดมินก่อน (🔒 ที่หัวแอป)'); return; } adminTouch();
     if (cm !== '' && !(Number(cm) > 0)) { toast('ใส่ความสูงเป็น ซม.'); $('htCm').focus(); return; }
@@ -3443,6 +3470,77 @@ function htWarnText(loc, part) {
   var c = HT.cells[String(loc || '').toUpperCase()], h = HT.parts[String(part || '').toUpperCase()];
   return c && h && h > c ? '⚠ ' + esc(part) + ' สูง ' + h + ' ซม. เกินช่อง ' + esc(loc) + ' (สูง ' + c + ' ซม.)' : '';
 }
+// ===== คลังของช่อง (แอดมินกำหนดบนผัง: โหมด 📏 → ลากเลือกช่อง → เลือกคลัง) =====
+// ใช้: ไฮไลต์ช่องของคลังที่เลือก · แถบสีคลังใต้ช่อง + ป้ายชื่อคลังที่หัวแถว · เตือนของผิดคลัง (Kingdee) · แนะนำช่องว่างในคลังเดียวกันตอนเก็บของ
+function whOf(c) { return (HT.whs || {})[c] || ''; }
+function whAny() { for (var k in (HT.whs || {})) return true; return false; }
+function whShort(w) { return typeof kdPubWhShort === 'function' ? kdPubWhShort(w) : w; }
+function whColor(w) { var h = 0; String(w).split('').forEach(function (ch) { h = (h * 31 + ch.charCodeAt(0)) % 360; }); return 'hsl(' + h + ',70%,45%)'; }
+// รายชื่อคลัง: จาก Kingdee + ที่กำหนดไว้แล้ว
+function whNames() {
+  var o = {};
+  (KD.rows || []).forEach(function (r) { if (r[7]) o[r[7]] = 1; });
+  Object.keys(HT.whs || {}).forEach(function (c) { o[HT.whs[c]] = 1; });
+  return Object.keys(o).sort(function (a, b) { return whShort(a) < whShort(b) ? -1 : 1; });
+}
+function whCellBar(c) { var w = whOf(c); return w ? '<i class="whb" style="background:' + whColor(w) + '"></i>' : ''; }
+// ป้ายชื่อคลังที่หัวแถวชั้นวาง (จำนวนช่องต่อคลัง)
+function whRackTags(rackCodes) {
+  var n = {}; rackCodes.forEach(function (c) { var w = whOf(c); if (w) n[w] = (n[w] || 0) + 1; });
+  return Object.keys(n).map(function (w) { return '<span class="wh-tag" style="background:' + whColor(w) + '" title="' + esc(w) + ' · ' + n[w] + ' ช่อง">' + esc(whShort(w)) + (Object.keys(n).length > 1 ? ' ' + n[w] : '') + '</span>'; }).join('');
+}
+// คลังของพาร์ท: คลังที่พาร์ทนี้มีของมากที่สุดใน Kingdee
+function whOfPart(part) {
+  part = String(part || '').toUpperCase(); if (!part) return '';
+  var n = {}; (KD.rows || []).concat(KD.pub || []).forEach(function (r) { if (String(r[1]).toUpperCase() === part && r[7]) n[r[7]] = (n[r[7]] || 0) + 1; });
+  return Object.keys(n).sort(function (a, b) { return n[b] - n[a]; })[0] || '';
+}
+// ช่องว่างของคลัง: ไม่มีของทั้งในแอป (ผัง + รอส่ง) และใน Kingdee · need = ความสูงขั้นต่ำ (ซม., ถ้ามี)
+function whEmptyCells(w, need) {
+  var map = (MAP.data && MAP.data.map) || {}, pend = mapPendingByLoc(), kdUse = {};
+  (KD.rows || []).forEach(function (r) { kdUse[r[0]] = 1; });
+  return (window.LOCATIONS || []).filter(function (c) {
+    if (whOf(c) !== w) return false;
+    var m = map[c]; if ((m && m.n) || pend[c] || kdUse[c]) return false;
+    return !need || (HT.cells[c] && HT.cells[c] >= need);
+  });
+}
+// ของผิดคลัง: ช่องที่กำหนดเป็นคลัง A แต่ Kingdee มีของของคลังอื่นอยู่ → { ช่อง: { want, got: {คลัง: [พาร์ท…]} } }
+function whMis() {
+  var key = (KD.rows || []).length + '|' + KD.snapshotAt + '|' + JSON.stringify(HT.whs || {});
+  if (whMis.key === key) return whMis.v;
+  var out = {};
+  (KD.rows || []).forEach(function (r) {
+    var want = whOf(r[0]); if (!want || !r[7] || r[7] === want) return;
+    var o = out[r[0]] || (out[r[0]] = { want: want, got: {} });
+    (o.got[r[7]] = o.got[r[7]] || []).push(r[1]);
+  });
+  whMis.key = key; whMis.v = out; return out;
+}
+// เตือนตอนเก็บของ: ช่องนี้กำหนดเป็นคลังอื่น → บอกช่องว่างในคลังของพาร์ทนี้
+function whWarnText(loc, part) {
+  if (!whAny()) return '';
+  var lw = whOf(String(loc || '').toUpperCase()), pw = whOfPart(part);
+  if (!lw || !pw || lw === pw) return '';
+  var free = whEmptyCells(pw, HT.parts[String(part || '').toUpperCase()]);
+  return '⚠ ช่อง ' + esc(loc) + ' เป็นคลัง <b>' + esc(whShort(lw)) + '</b> แต่ ' + esc(part) + ' อยู่คลัง <b>' + esc(whShort(pw)) + '</b>' +
+    (free.length ? '<br>ช่องว่างในคลัง ' + esc(whShort(pw)) + ': ' + free.slice(0, 6).map(esc).join(', ') + (free.length > 6 ? ' … (' + free.length + ' ช่อง)' : '') : '');
+}
+// รายการของผิดคลัง (แตะเพื่อเปิดช่อง)
+function whMisModal() {
+  var mis = whMis(), cells = Object.keys(mis).sort();
+  openModal('<h3>⚠ ของผิดคลัง (' + cells.length + ' ช่อง)</h3><p class="small muted">ช่องที่กำหนดเป็นคลังหนึ่ง แต่ยอด Kingdee มีของของคลังอื่นอยู่</p>' +
+    (cells.length ? '<div class="find-list">' + cells.map(function (c) {
+      var o = mis[c];
+      return '<button type="button" class="find-item" data-whmc="' + esc(c) + '"><span class="find-main"><span class="find-top"><span class="loc-pill">' + esc(c) + '</span> กำหนดเป็น <b>' + esc(whShort(o.want)) + '</b></span>' +
+        Object.keys(o.got).map(function (w) { return '<span class="find-sub">มีของคลัง <b>' + esc(whShort(w)) + '</b>: ' + esc(o.got[w].slice(0, 4).join(', ')) + (o.got[w].length > 4 ? ' …' : '') + '</span>'; }).join('') + '</span></button>';
+    }).join('') + '</div>' : '<div class="muted small center pad">ไม่มี</div>') +
+    '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
+  $('mCancel').onclick = closeModal;
+  Array.prototype.forEach.call($('modal').querySelectorAll('[data-whmc]'), function (b) {
+    b.onclick = function () { var c = b.getAttribute('data-whmc'); closeModal(); var z = c.split('-')[0]; if (isMapView() && !mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); } (isKdView() ? openKdCell : openMapCell)(c); };
+  });
+}
 // ช่องว่างที่สูงพอ: ไม่มีของ · ความสูงช่อง ≥ ที่ต้องการ · เรียงจากพอดีที่สุด
 function htFitModal(q) {
   openModal('<h3>🔍 หาช่องว่างที่สูงพอ</h3>' +
@@ -3456,16 +3554,28 @@ function htFitModal(q) {
   function run() {
     var v = $('hfQ').value.trim().toUpperCase(), need = /^\d+(\.\d+)?$/.test(v) ? Number(v) : HT.parts[v], el = $('hfOut');
     if (!v) { el.innerHTML = ''; return; }
+    // พาร์ทที่รู้คลัง และคลังนั้นกำหนดช่องไว้แล้ว → แนะนำเฉพาะช่องว่างในคลังนั้น
+    var pw = /^\d/.test(v) ? '' : whOfPart(v), pwOn = pw && (window.LOCATIONS || []).some(function (c) { return whOf(c) === pw; });
+    var whHead = pwOn ? '<div class="small"><span class="wh-tag" style="background:' + whColor(pw) + '">' + esc(whShort(pw)) + '</span> ' + esc(v) + ' อยู่คลัง ' + esc(pw) + ' → แสดงเฉพาะช่องของคลังนี้</div>' : '';
+    if (!need && pwOn) {
+      var fl = whEmptyCells(pw);
+      el.innerHTML = whHead + '<div class="small">ยังไม่มีความสูงของพาร์ทนี้ (ไม่ดูความสูง) · ช่องว่างในคลังนี้ <b>' + fl.length + '</b> ช่อง</div>' +
+        (fl.length ? '<div class="ht-fit">' + fl.slice(0, 60).map(function (c) { return '<button type="button" class="loc-pill" data-hfc="' + esc(c) + '">' + esc(c) + '</button>'; }).join(' ') + '</div>' : '<div class="msg warn small">ไม่มีช่องว่างในคลังนี้</div>');
+      bindHf(); return;
+    }
     if (!need) { el.innerHTML = '<div class="msg warn small">ยังไม่มีความสูงของพาร์ท ' + esc(v) + ' — ใส่ด้านล่าง (แอดมิน) หรือพิมพ์ความสูงเป็น ซม.</div>'; if ($('hpP')) $('hpP').value = v; return; }
     var map = (MAP.data && MAP.data.map) || {}, pend = mapPendingByLoc(), kdUse = {};
     (KD.rows || []).forEach(function (r) { kdUse[r[0]] = 1; }); // ว่าง = ไม่มีของทั้งในแอปและใน Kingdee
-    var noH = 0, list = (window.LOCATIONS || []).filter(function (c) { var m = map[c]; if ((m && m.n) || pend[c] || kdUse[c]) return false; if (!HT.cells[c]) { noH++; return false; } return HT.cells[c] >= need; })
+    var noH = 0, list = (window.LOCATIONS || []).filter(function (c) { var m = map[c]; if ((m && m.n) || pend[c] || kdUse[c]) return false; if (pwOn && whOf(c) !== pw) return false; if (!HT.cells[c]) { noH++; return false; } return HT.cells[c] >= need; })
       .sort(function (a, b) { return HT.cells[a] - HT.cells[b] || (a < b ? -1 : 1); });
-    el.innerHTML = '<div class="small">ต้องการสูงอย่างน้อย <b>' + need + ' ซม.</b>' + (/^\d/.test(v) ? '' : ' (' + esc(v) + ')') + ' · ช่องว่าง (ไม่มีของทั้งในแอปและ Kingdee) ที่สูงพอ <b>' + list.length + '</b> ช่อง' +
+    el.innerHTML = whHead + '<div class="small">ต้องการสูงอย่างน้อย <b>' + need + ' ซม.</b>' + (/^\d/.test(v) ? '' : ' (' + esc(v) + ')') + ' · ช่องว่าง (ไม่มีของทั้งในแอปและ Kingdee) ที่สูงพอ <b>' + list.length + '</b> ช่อง' +
       (noH ? ' <span class="muted">· ช่องว่างที่ยังไม่ใส่ความสูง ' + noH + ' ช่อง (ไม่นับ)</span>' : '') + '</div>' +
       (list.length ? '<div class="ht-fit">' + list.slice(0, 60).map(function (c) { return '<button type="button" class="loc-pill" data-hfc="' + esc(c) + '">' + esc(c) + ' <span class="small muted">' + HT.cells[c] + '</span></button>'; }).join(' ') + '</div>' +
         (list.length > 60 ? '<div class="small muted">… อีก ' + (list.length - 60) + ' ช่อง</div>' : '') : '<div class="msg warn small">ไม่มีช่องว่างที่สูงพอ</div>');
-    Array.prototype.forEach.call(el.querySelectorAll('[data-hfc]'), function (b) { b.onclick = function () { var c = b.getAttribute('data-hfc'); closeModal(); var z = c.split('-')[0]; if (isMapView() && !mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); } (isKdView() ? openKdCell : openMapCell)(c); }; });
+    bindHf();
+  }
+  function bindHf() {
+    Array.prototype.forEach.call($('hfOut').querySelectorAll('[data-hfc]'), function (b) { b.onclick = function () { var c = b.getAttribute('data-hfc'); closeModal(); var z = c.split('-')[0]; if (isMapView() && !mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); } (isKdView() ? openKdCell : openMapCell)(c); }; });
   }
   $('hfGo').onclick = run;
   $('hfQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); run(); } });
@@ -3500,7 +3610,7 @@ function renderMap() {
         '<button class="btn small live-btn' + (MAP.live ? ' active' : '') + '" id="mapLive" title="โหลดผังใหม่เองทุก 30 วินาที (เฉพาะตอนเปิดหน้าผังอยู่)">' +
           '<i class="live-dot"></i>อัปเดตอัตโนมัติ</button><span id="mapAge" class="muted small map-age"></span>' +
         (KDV ? '' : '<button class="btn small' + (MAP.trail ? ' active' : '') + '" id="mapTrail" title="แสดงลูกศร 10 Action ล่าสุด (บันทึก / ย้าย / แก้ยอด / ลบ)">➜ ' + TRAIL_N + ' Action ล่าสุด</button>') +
-        (STV ? '' : '<button class="btn small' + (HT.mode ? ' active' : '') + '" id="mapHt" title="ใส่ความสูงช่อง (เลือกทีละหลายช่อง) · หาช่องว่างที่สูงพอ">📏 ความสูงช่อง</button>') +
+        (STV ? '' : '<button class="btn small' + (HT.mode ? ' active' : '') + '" id="mapHt" title="ใส่ความสูงช่อง / กำหนดคลังของช่อง (เลือกทีละหลายช่อง) · หาช่องว่างที่สูงพอ">📏 ความสูง / 🏭 คลังช่อง</button>') +
         '<button class="btn small" id="mapReload">🔄</button>' +
       '</div>' +
       (STV ? stockTopHtml() : KDV ? kdTopHtml() :
@@ -3954,7 +4064,7 @@ function renderMapGrid() {
         if (racks[rk][b].indexOf(lv) < 0) return '<td></td>';
         var code = zone + '-' + rk + '-' + b + lv, i = info(code);
         rAll++; if (i.n) rUsed++;
-        if (HT.mode && htOk()) return '<td><button class="cell ht' + (HT.sel[code] ? ' ht-sel' : '') + (HT.cells[code] ? ' ht-has' : '') + '" data-cell="' + code + '" title="' + code + (HT.cells[code] ? ' · สูง ' + HT.cells[code] + ' ซม.' : ' · ยังไม่ใส่ความสูง') + '">' + (HT.cells[code] ? '<span class="ht-v' + (String(HT.cells[code]).length > 3 ? ' ht-sm' : '') + '">' + HT.cells[code] + '</span>' : '') + '</button></td>';
+        if (HT.mode && htOk()) return '<td><button class="cell ht' + (HT.sel[code] ? ' ht-sel' : '') + (HT.cells[code] ? ' ht-has' : '') + '" data-cell="' + code + '" title="' + code + (HT.cells[code] ? ' · สูง ' + HT.cells[code] + ' ซม.' : ' · ยังไม่ใส่ความสูง') + (whOf(code) ? ' · คลัง ' + esc(whOf(code)) : '') + '">' + (HT.cells[code] ? '<span class="ht-v' + (String(HT.cells[code]).length > 3 ? ' ht-sm' : '') + '">' + HT.cells[code] + '</span>' : '') + whCellBar(code) + '</button></td>';
         if (KDV) return kdCellHtml(code, kdx);
         var show = rng ? i.today : i.n;
         var cls = !show ? 'empty' : (i.today ? 'today' : 'used');
@@ -3965,11 +4075,12 @@ function renderMapGrid() {
         var nl = noteLoc[code]; if (nl) cls += ' has-note';
         var fc = find && find.cells[code];
         if (find) cls += fc ? ' hit' : ' dim';
-        return '<td><button class="cell ' + cls + '" data-cell="' + code + '" title="' + code + (fc ? ' · พบ ' + fc.n + ' กล่อง · FIFO ลำดับ ' + fc.rank : '') + (i.last ? ' · ล่าสุด ' + esc(i.last) : '') + (nl ? ' · 📝 ' + esc(nl.slice(0, 3).join(' | ')) : '') + '">' +
-          (fc ? (fc.n > 1 ? fc.n : '') + (fc.rank <= 20 && !find.locMode ? '<i class="fifo-badge' + (fc.rank === 1 ? ' first' : '') + '">' + fc.rank + '</i>' : '') : (show > 1 ? show : '')) + '</button></td>';
+        return '<td><button class="cell ' + cls + '" data-cell="' + code + '" title="' + code + (fc ? ' · พบ ' + fc.n + ' กล่อง · FIFO ลำดับ ' + fc.rank : '') + (i.last ? ' · ล่าสุด ' + esc(i.last) : '') + (nl ? ' · 📝 ' + esc(nl.slice(0, 3).join(' | ')) : '') + (whOf(code) ? ' · คลัง ' + esc(whOf(code)) : '') + '">' +
+          (fc ? (fc.n > 1 ? fc.n : '') + (fc.rank <= 20 && !find.locMode ? '<i class="fifo-badge' + (fc.rank === 1 ? ' first' : '') + '">' + fc.rank + '</i>' : '') : (show > 1 ? show : '')) + whCellBar(code) + '</button></td>';
       }).join('') + '</tr>';
     }).join('');
-    return '<div class="rack" data-rack="' + esc(zone + '-' + rk) + '"><div class="rack-head"><b>' + esc(zone + '-' + rk) + '</b><span class="muted small">' + rUsed + ' / ' + rAll + '</span></div>' +
+    var rCodes = []; bays.forEach(function (b) { racks[rk][b].forEach(function (lv) { rCodes.push(zone + '-' + rk + '-' + b + lv); }); });
+    return '<div class="rack" data-rack="' + esc(zone + '-' + rk) + '"><div class="rack-head"><b>' + esc(zone + '-' + rk) + whRackTags(rCodes) + '</b><span class="muted small">' + rUsed + ' / ' + rAll + '</span></div>' +
       '<div class="rack-scroll"><table class="rack-grid"><thead><tr><th></th>' +
       bays.map(function (b) { return '<th>' + Number(b) + '</th>'; }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
   }).join('');
@@ -4440,6 +4551,7 @@ function openMapCell(code, scrollTop, dropId) {
     (mi && mi.last ? '<p class="small" id="cellLast">เคลื่อนไหวล่าสุด: <b>' + esc(agoText(mi.last)) + '</b> · ' + (MAP_EV[mi.ev] || esc(mi.ev || '')) +
       (mi.part ? ' · ' + esc(mi.part) : '') + (mi.by ? ' · 👤 ' + esc(mi.by) : '') + '</p>' : '') +
     (HT.cells[code] ? '<p class="small">📏 ความสูงช่อง <b>' + HT.cells[code] + ' ซม.</b></p>' : '') +
+    (whOf(code) ? '<p class="small">🏭 คลังของช่อง <span class="wh-tag" style="background:' + whColor(whOf(code)) + '">' + esc(whShort(whOf(code))) + '</span> ' + esc(whOf(code)) + '</p>' : '') +
     '<div id="cellOut" class="center muted pad">กำลังโหลด…</div>' +
     '<details class="cell-histd"><summary class="small">📥📤 ประวัติรับเข้า / จ่ายออกของช่องนี้</summary><div id="kdHist" class="kd-hist"><div class="small muted">กำลังโหลด…</div></div></details>' +
     '<div class="actions"><button class="btn" id="cellUse">📍 ตั้งเป็น Location ปัจจุบัน</button><button class="btn" id="mCancel">ปิด</button></div>');
@@ -6475,17 +6587,32 @@ function kdWhIndex() {
     (locs[r[0]] = locs[r[0]] || {})[r[7]] = 1; cnt[r[7]] = (cnt[r[7]] || 0) + 1;
   });
   KDW.sig = sig; KDW.locs = locs; KDW.list = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; });
-  if (KDW.wh && KDW.list.indexOf(KDW.wh) < 0) KDW.wh = '';
+  if (KDW.wh && KDW.list.indexOf(KDW.wh) < 0 && !Object.keys(HT.whs || {}).some(function (c) { return HT.whs[c] === KDW.wh; })) KDW.wh = '';
   return KDW;
 }
 function kdWhBarHtml() {
-  var w = kdWhIndex();
-  if (w.list.length < 2) return '';
+  var w = kdWhIndex(), opts = w.list.slice();
+  Object.keys(HT.whs || {}).forEach(function (c) { if (opts.indexOf(HT.whs[c]) < 0) opts.push(HT.whs[c]); }); // คลังที่กำหนดไว้แต่ Kingdee ยังไม่มีของ
+  if (opts.length < 2 && !whAny()) return '';
+  var nMis = whAny() ? Object.keys(whMis()).length : 0;
   return '<div class="kd-whbar"><label class="small muted" for="kdWhSel">🏭 คลัง</label>' +
     '<select id="kdWhSel" class="field kd-whsel"><option value="">ทั้งหมด</option>' +
-    w.list.map(function (x) { return '<option value="' + esc(x) + '"' + (w.wh === x ? ' selected' : '') + '>' + esc(kdPubWhShort(x)) + (kdPubWhShort(x) !== x ? ' — ' + esc(x) : '') + '</option>'; }).join('') + '</select>' +
-    kdWhBarPalHtml(w) +
+    opts.map(function (x) { return '<option value="' + esc(x) + '"' + (w.wh === x ? ' selected' : '') + '>' + esc(kdPubWhShort(x)) + (kdPubWhShort(x) !== x ? ' — ' + esc(x) : '') + '</option>'; }).join('') + '</select>' +
+    kdWhBarPalHtml(w) + whBarAssignHtml(w.wh) +
+    (nMis ? '<button type="button" class="btn small warn" id="whMisBtn">⚠ ของผิดคลัง ' + nMis + ' ช่อง</button>' : '') +
     (w.wh ? '<span class="small muted">อายุเฉลี่ยและสีนับเฉพาะคลังนี้</span>' : '') + ' <button type="button" class="btn small" id="kdMvRow">🛠 รวมแถว</button></div>';
+}
+// ช่องที่กำหนดเป็นคลังที่เลือก: ทั้งหมด / ว่าง (ไม่มีของทั้งในแอปและ Kingdee) · ไม่เลือกคลัง = สรุปทุกคลังที่กำหนดไว้
+function whBarAssignHtml(wh) {
+  if (!whAny()) return '<div class="small muted wh-note">ยังไม่ได้กำหนดคลังให้ช่อง — แอดมิน: 📏 โหมดความสูง → ลากเลือกช่อง → 🏭 ตั้งคลัง</div>';
+  var tot = {}; (window.LOCATIONS || []).forEach(function (c) { var x = whOf(c); if (x) tot[x] = (tot[x] || 0) + 1; });
+  if (wh) {
+    if (!tot[wh]) return '<div class="small muted wh-note">คลังนี้ยังไม่ได้กำหนดช่อง</div>';
+    var free = whEmptyCells(wh);
+    return '<div class="small wh-note"><span class="wh-tag" style="background:' + whColor(wh) + '">' + esc(whShort(wh)) + '</span> กำหนดไว้ <b>' + tot[wh] + '</b> ช่อง · ว่าง <b>' + free.length + '</b> ช่อง' +
+      (free.length ? ' <span class="muted">(' + esc(free.slice(0, 8).join(', ')) + (free.length > 8 ? ' …' : '') + ')</span>' : '') + '</div>';
+  }
+  return '<div class="small wh-note">ช่องที่กำหนดคลัง: ' + Object.keys(tot).sort().map(function (x) { return '<span class="wh-tag" style="background:' + whColor(x) + '">' + esc(whShort(x)) + ' ' + tot[x] + '</span>'; }).join(' ') + '</div>';
 }
 // จำนวนพาเลทของคลังที่เลือก (1 ช่องที่มีของ = 1 พาเลท) + แยกโซน · ไม่เลือก = ทุกคลังรวมกัน
 function kdWhBarPalHtml(w) {
@@ -6498,7 +6625,7 @@ function kdWhBarPalHtml(w) {
   return '<div class="kd-whpal">📦 <b>' + n.toLocaleString('en-US') + '</b> พาเลท <span class="small muted">(1 ช่องที่มีของ = 1 พาเลท' + (w.wh ? '' : ' · ทุกคลัง') + ')</span>' +
     '<div class="small muted">' + Object.keys(zones).sort().map(function (z) { return esc(z) + ' ' + zones[z]; }).join(' · ') + (np ? ' · Public area ' + np + ' รายการ (ไม่นับเป็นพาเลท)' : '') + '</div></div>';
 }
-document.addEventListener('click', function (e) { var t = e.target; if (t && t.id === 'kdMvRow') kdMoveRows(); });
+document.addEventListener('click', function (e) { var t = e.target; if (t && t.id === 'kdMvRow') kdMoveRows(); if (t && t.id === 'whMisBtn') whMisModal(); });
 // แอดมินรวมแถว: ย้ายรายการนับของแถวหนึ่งไปอีกแถวตามเลขช่องเดิม (เช่น CH-01-02A → CH-02-02A) · ช่องที่ชนกันจะข้าม
 function kdMoveRows() {
   if (!S.user) { openUserModal(); return; }
@@ -6550,7 +6677,10 @@ function kdCellHtml(code, x) {
     if (!rd) cls = 'cell ' + (b.na ? 'kd-prog' : 'kd-stk-todo');
     else cls = 'cell kd-rd ' + (b.st === 'match' ? 'kd-rd-ok' : 'kd-rd' + Math.min(rd, 4));
   }
-  if (KDW.wh && b && !((kdWhIndex().locs[code] || {})[KDW.wh])) cls += ' wh-dim';
+  var cw = whOf(code);
+  if (KDW.wh && cw === KDW.wh) cls += ' wh-own';   // ช่องที่กำหนดเป็นคลังที่เลือก
+  else if (KDW.wh && (cw ? cw !== KDW.wh : b && !((kdWhIndex().locs[code] || {})[KDW.wh]))) cls += ' wh-dim';
+  var wm = cw && whMis()[code]; if (wm) cls += ' wh-bad';
   if (x.moved && x.moved[code]) cls += ' kd-moved';
   if (KDF.hits && KDF.hits[code]) cls += KDF.hits[code] === 'lot' ? ' kdf-hit' : ' kdf-hit2';
   if (KDF.pkgState === 'found' && KDF.pkgRecs.some(function (x) { return x.location === code; })) cls += ' kdf-pkg-cell';
@@ -6558,7 +6688,7 @@ function kdCellHtml(code, x) {
   var txt = !b ? '' : b.st === 'todo' ? (b.nk > 1 ? b.nk : '') : b.st === 'diff' ? b.nd : b.st === 'extra' ? (b.na > 1 ? b.na : '') : '';
   if (stk && b) txt = rd ? rd : b.na ? '…' : '';
   if (kdColor() === 'age') txt = ag ? ag.days : '';
-  return '<td><button class="' + cls + '" data-cell="' + code + '" title="' + code + (ag ? ' · อยู่ช่องนี้ ' + kdAgeText(ag) : '') + (b ? ' · ' + kdLabel(b) + ' · Kingdee ' + b.nk + ' รายการ · นับได้ ' + b.na + ' รายการ' : '') + '">' + txt + '</button></td>';
+  return '<td><button class="' + cls + '" data-cell="' + code + '" title="' + code + (ag ? ' · อยู่ช่องนี้ ' + kdAgeText(ag) : '') + (b ? ' · ' + kdLabel(b) + ' · Kingdee ' + b.nk + ' รายการ · นับได้ ' + b.na + ' รายการ' : '') + (cw ? ' · คลัง ' + esc(cw) : '') + (wm ? ' · ⚠ มีของคลัง ' + esc(Object.keys(wm.got).join(', ')) : '') + '">' + txt + whCellBar(code) + '</button></td>';
 }
 // รายการช่องที่ต้องดู (กรองตามสถานะ)
 function renderKdList(x) {
@@ -7004,6 +7134,8 @@ function openKdCellModal(code) {
       (b && b.marked ? '<br>✔ นับรอบแรกโดย <b>' + esc(b.marked[1]) + '</b> · ' + esc(fmtWhen(b.marked[0])) : '') +
       (b && b.marked2 ? b.marked2.map(function (m, i) { return '<br>✔ นับซ้ำครั้งที่ ' + (i + 1) + ' โดย <b>' + esc(m[1]) + '</b> · ' + esc(fmtWhen(m[0])); }).join('') : '') +
       (b && b.last ? '<br><span class="muted">เคลื่อนไหวล่าสุดในแอป ' + esc(agoText(b.last)) + '</span>' : '') + '</p>' +
+    (whOf(code) ? '<p class="small">🏭 คลังของช่อง <span class="wh-tag" style="background:' + whColor(whOf(code)) + '">' + esc(whShort(whOf(code))) + '</span> ' + esc(whOf(code)) +
+      (whMis()[code] ? '<br><span class="err-text">⚠ Kingdee มีของคลังอื่นอยู่ในช่องนี้: ' + esc(Object.keys(whMis()[code].got).map(whShort).join(', ')) + '</span>' : '') + '</p>' : '') +
     '<div class="kd-scroll">' + kdTableHtml(b) +
       (function () {
         if (STV) return ''; // หน้านับสต๊อก: ไม่แสดงความเคลื่อนไหว Kingdee / ประวัติรับเข้า-จ่ายออก
