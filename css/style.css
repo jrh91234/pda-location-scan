@@ -1198,3 +1198,9 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .draft-sug .sug-pill { cursor: pointer; border: 1px solid #b9cdf5; }
 .draft-sug .sug-pill.on { background: var(--blue, #1f5fbf); color: #fff; }
 .draft-sug .sug-pill.on .muted { color: #e6eeff; }
+
+/* เทียบ Kingdee: แยกรายการถูกคลัง / ผิดคลัง ในช่อง */
+.kd-table tr.kd-grp td { font-weight: 700; font-size: 13px; padding: 6px 8px; }
+.kd-table tr.kd-grp-bad td { background: #fde8e8; color: #b42318; }
+.kd-table tr.kd-grp-ok td { background: #e7f6ec; color: #18794e; }
+.kd-table tr.wh-wrong td:first-child { box-shadow: inset 3px 0 0 #d32f2f; }

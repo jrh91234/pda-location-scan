@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1313'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1323'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7191,12 +7191,27 @@ function kdKeysByAge(b) {
 // ตารางเทียบในช่อง
 function kdTableHtml(b, compact) {
   if (!b || !b.keys.length) return '<div class="muted small center pad">ทั้ง Kingdee และในแอปไม่มีของในช่องนี้</div>';
+  // คลังของแต่ละรายการ (Kingdee ของช่องนี้ · ของที่มีแต่ในแอป = คลังหลักของพาร์ท) → แยก "ถูกคลัง / ผิดคลัง" เมื่อช่องกำหนดคลังไว้
+  var cw = whOf(b.loc), whk = {};
+  (KD.rows || []).forEach(function (r) { if (r[0] !== b.loc || !r[7]) return; [r[1] + '|' + r[2], r[1] + '|'].forEach(function (k) { (whk[k] = whk[k] || {})[r[7]] = 1; }); });
+  function whsOf(y) { var o = whk[y.part + '|' + (KD.mode === 'lot' ? (y.lot || '') : '')]; if (o) return Object.keys(o); var w = !y.k && whOfPart(y.part); return w ? [w] : []; }
+  function wrong(y) { return !!cw && whsOf(y).some(function (w) { return w !== cw; }); }
+  var keys = kdKeysByAge(b), nBad = cw ? keys.filter(wrong).length : 0, cols = compact ? 3 : 4;
+  if (nBad) keys = keys.filter(wrong).concat(keys.filter(function (y) { return !wrong(y); }));
   return '<table class="kd-table"><thead><tr><th>รหัส' + (KD.mode === 'lot' ? ' · Lot' : '') + '</th><th class="num">Kingdee</th><th class="num">นับได้</th>' + (compact ? '' : '<th class="num">ต่าง</th>') + '</tr></thead><tbody>' +
-    kdKeysByAge(b).map(function (y) {
+    keys.map(function (y, i) {
+      var bad = nBad && wrong(y), ws = cw ? whsOf(y) : [];
+      var grp = !nBad ? '' : i === 0 ? '<tr class="kd-grp kd-grp-bad"><td colspan="' + cols + '">⚠ ผิดคลัง ' + nBad + ' รายการ — ไม่ใช่คลัง ' + esc(whShort(cw)) + '</td></tr>'
+        : i === nBad && nBad < keys.length ? '<tr class="kd-grp kd-grp-ok"><td colspan="' + cols + '">✅ ถูกคลัง ' + (keys.length - nBad) + ' รายการ</td></tr>' : '';
+      var whTags = ws.length ? '<br>' + ws.map(function (w) { return '<span class="wh-tag" style="background:' + whColor(w) + ';margin-left:0" title="' + esc(w) + '">' + esc(whShort(w)) + '</span>'; }).join(' ') + (y.k ? '' : ' <span class="small muted">(คลังหลักของพาร์ท)</span>') : '';
+      return grp + kdRowHtml(y, bad, whTags);
+    }).join('') + '</tbody></table>';
+  function kdRowHtml(y, bad, whTags) {
       var info = bomInfo(y.part) || {}, name = (y.k && y.k.name) || info.name || '';
       var diff = y.k && y.a && !y.a.noQty && !y.unitBad ? y.a.q - y.k.q : null;
       var ico = y.eq ? '✅' : !y.a ? (b.st === 'todo' ? '○' : '❌') : !y.k ? '➕' : '⚠';
-      return '<tr class="' + (y.eq ? 'ok' : 'bad') + '"><td>' + partThumbHtml(y.part) + '<span class="kd-ico">' + ico + '</span><b>' + esc(y.part) + '</b>' + pkwBtnHtml(y.part) + (y.lot ? '<br><span class="small">Lot ' + esc(y.lot) + (y.a && y.a.lotKd ? ' ' + LOT_KD_HTML : '') + '</span>' : '') +
+      return '<tr class="' + (y.eq ? 'ok' : 'bad') + (bad ? ' wh-wrong' : '') + '"><td>' + partThumbHtml(y.part) + '<span class="kd-ico">' + ico + '</span><b>' + esc(y.part) + '</b>' + pkwBtnHtml(y.part) + (y.lot ? '<br><span class="small">Lot ' + esc(y.lot) + (y.a && y.a.lotKd ? ' ' + LOT_KD_HTML : '') + '</span>' : '') +
+          whTags +
           (name ? '<br><span class="small muted">' + esc(name) + '</span>' : '') +
           (kdSpecOf(y.part) ? '<br>' + kdSpecHtml(y.part) : '') +
           (function () { var g = kdAgeOf(b.loc, y); return g ? '<br>' + kdAgeHtml(g) : ''; })() + '</td>' +
@@ -7207,7 +7222,7 @@ function kdTableHtml(b, compact) {
             (y.a.by ? '<br><span class="small muted">👤 ' + esc((y.a.bys && y.a.bys.length > 1 ? y.a.bys : [y.a.by]).join(', ')) + '</span>' : '') : '') : '—') + '</td>' +
         (compact ? '' : '<td class="num">' + (y.unitBad ? '<span class="small">หน่วยต่างกัน</span>' : diff == null ? (y.k && !y.a ? '−' + kdFmt(y.k.q) : y.a && !y.k ? '+' + kdFmt(y.a.q) : '') : diff ? (diff > 0 ? '+' : '') + kdFmt(diff) : '0') + '</td>') +
       '</tr>';
-    }).join('') + '</tbody></table>';
+  }
 }
 // หน้านับสต๊อก: แตะช่อง / สแกน QR ช่อง / เลือกจากผลค้นหา → เข้าโหมดสแกนนับช่องนั้นทันที (ไม่ผ่านหน้าต่างกลางทาง)
 function startCountCell(code) {
