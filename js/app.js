@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1500'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1506'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7408,7 +7408,7 @@ function kdTableHtml(b, compact) {
   function wrong(y) { return !!cw && whsOf(y).some(function (w) { return w !== cw; }); }
   var keys = kdKeysByAge(b), nBad = cw ? keys.filter(wrong).length : 0, cols = compact ? 3 : 4;
   if (nBad) keys = keys.filter(wrong).concat(keys.filter(function (y) { return !wrong(y); }));
-  return '<table class="kd-table"><thead><tr><th>รหัส' + (KD.mode === 'lot' ? ' · Lot' : '') + '</th><th class="num">Kingdee</th><th class="num">นับได้</th>' + (compact ? '' : '<th class="num">ต่าง</th>') + '</tr></thead><tbody>' +
+  return '<table class="kd-table kd-cell-t"><thead><tr><th>รหัส' + (KD.mode === 'lot' ? ' · Lot' : '') + '</th><th class="num">Kingdee</th><th class="num">นับได้</th>' + (compact ? '' : '<th class="num">ต่าง</th>') + '</tr></thead><tbody>' +
     keys.map(function (y, i) {
       var bad = nBad && wrong(y), ws = cw ? whsOf(y) : [];
       var grp = !nBad ? '' : i === 0 ? '<tr class="kd-grp kd-grp-bad"><td colspan="' + cols + '">⚠ ผิดคลัง ' + nBad + ' รายการ — ไม่ใช่คลัง ' + esc(whShort(cw)) + '</td></tr>'
