@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1507'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1512'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3584,9 +3584,21 @@ function renderPartSetList_(el) {
     var hay = (o.code + ' ' + o.name + ' ' + o.spec).toUpperCase();
     return q.every(function (w) { return hay.indexOf(w) >= 0; });
   }).sort(function (a, b) { return b.boxes - a.boxes || b.kd - a.kd || (a.code < b.code ? -1 : 1); });
+  // ค้นไม่เจอในคลัง (ยังไม่เคยมีของในแอป / Kingdee) → หาใน BOM / Material Planner แล้วแสดงให้ตั้งค่าล่วงหน้าได้ · ถ้าไม่มีเลยแต่พิมพ์รหัสเต็ม ให้ตั้งค่ารหัสนั้นได้
+  var extra = 0;
+  if (!list.length && q.length && !inLoc && PSET.f === 'all') {
+    var have = {}; all.forEach(function (o) { have[o.code] = 1; });
+    var codes = suggestParts(PSET.q.trim(), 20).map(function (c) { return String(c).toUpperCase(); }).filter(function (c) { return !have[c]; });
+    var raw = PSET.q.trim().toUpperCase();
+    if (!codes.length && /^[A-Z0-9][A-Z0-9._\/-]{3,}$/.test(raw)) codes = [raw];
+    list = codes.map(function (c) { var b = bomInfo(c) || {}; return { code: c, qty: {}, boxes: 0, unit: '', name: b.name || '', spec: b.spec || kdSpecOf(c) || '', kd: 0, vals: [], lbl: 0, pack: 0, h: '', extra: 1 }; });
+    extra = list.length;
+  }
   var nH = all.filter(function (o) { return o.h; }).length;
   var loading = (MAP.loading && !MAP.items.length) || (KD.loading && !KD.rows.length);
   el.innerHTML = '<div class="small muted ps-sum">' + (loading ? '⏳ กำลังโหลดข้อมูล… · ' : '') + (inLoc && !list.length ? '<span class="err-text">ไม่มีพาร์ทในช่องนี้</span> · ' : '') + 'พาร์ท ' + all.length.toLocaleString('en-US') + ' รหัส · ใส่ความสูงแล้ว ' + nH + ' · แสดง ' + Math.min(list.length, PSET.lim) + ' / ' + list.length + '</div>' +
+    (extra ? '<div class="msg warn small">ไม่พบ "' + esc(PSET.q.trim()) + '" ในของที่อยู่ในคลังตอนนี้ (แอป + Kingdee) — แสดงจาก BOM / รหัสที่พิมพ์ ตั้งค่าล่วงหน้าได้</div>'
+      : (!list.length && q.length ? '<div class="msg warn small">ไม่พบ "' + esc(PSET.q.trim()) + '"' + (PSET.f !== 'all' ? ' ในตัวกรองนี้ — ลองกด <b>ทั้งหมด</b>' : '') + '</div>' : '')) +
     list.slice(0, PSET.lim).map(function (o) {
       var lblTxt = o.lbl ? '<b>' + kdFmt(o.lbl) + '</b> ' + esc(o.unit || '') + '/กล่อง <span class="muted">(จาก ' + o.qty[o.lbl] + ' / ' + o.boxes + ' กล่อง)</span>' +
           (o.vals.length > 1 ? '<div class="small muted">พบหลายค่า: ' + o.vals.slice(0, 5).map(function (v) { return kdFmt(v) + ' × ' + o.qty[v]; }).join(' · ') + '</div>' : '')
