@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1205'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1220'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3421,13 +3421,13 @@ function htBarRender() {
   if (!bar) { bar = document.createElement('div'); bar.id = 'htBar'; bar.className = 'ht-bar'; document.body.appendChild(bar); }
   var sel = htSelList(), hs = sel.map(function (c) { return HT.cells[c]; }).filter(Boolean), same = hs.length === sel.length && hs.every(function (h) { return h === hs[0]; });
   var keep = { cm: $('htCm') ? $('htCm').value : '', wh: htBarRender.wh || '' };
-  bar.innerHTML = '<div class="ht-row"><b>📏 ความสูง / 🏭 คลังช่อง</b> <span class="ht-adm">🔓 แอดมิน</span> <span class="small">เลือกแล้ว <b>' + sel.length + '</b> ช่อง' + (sel.length ? ' <span class="muted">(' + esc(sel.slice(0, 4).join(', ') + (sel.length > 4 ? ' …' : '')) + ')</span>' : ' — แตะช่อง / <b>กดค้างแล้วลาก</b> = เลือกเป็นกรอบ / แตะเลขชั้น (A, B) = ทั้งแถว / แตะชื่อชั้นวาง = ทั้งชั้นวาง') + '</span></div>' +
+  bar.innerHTML = '<button type="button" class="ht-x" id="htOff" aria-label="ปิด" title="ปิด">✕</button><div class="ht-row"><b>📏 ความสูง / 🏭 คลังช่อง</b> <span class="ht-adm">🔓 แอดมิน</span> <span class="small">เลือกแล้ว <b>' + sel.length + '</b> ช่อง' + (sel.length ? ' <span class="muted">(' + esc(sel.slice(0, 4).join(', ') + (sel.length > 4 ? ' …' : '')) + ')</span>' : ' — แตะช่อง / <b>กดค้างแล้วลาก</b> = เลือกเป็นกรอบ / แตะเลขชั้น (A, B) = ทั้งแถว / แตะชื่อชั้นวาง = ทั้งชั้นวาง') + '</span></div>' +
     '<div class="ht-row"><input id="htCm" class="field" type="number" inputmode="decimal" min="1" max="2000" placeholder="สูง (ซม.)" value="' + esc(keep.cm || (same && hs.length ? hs[0] : '')) + '">' +
     '<button class="btn small primary" id="htSave"' + (sel.length ? '' : ' disabled') + '>💾 บันทึก</button><button class="btn small" id="htClr"' + (sel.length ? '' : ' disabled') + '>🗑 ลบค่า</button>' +
     '<button class="btn small" id="htNone"' + (sel.length ? '' : ' disabled') + '>ยกเลิกเลือก</button><button class="btn small" id="htFit">🔍 หาช่องว่างที่สูงพอ</button>' +
     '<button class="btn small danger" id="htDel"' + (sel.length ? '' : ' disabled') + ' title="ลบ Location ที่เลือกออกจากผัง (แตะชื่อชั้นวาง = เลือกทั้งแถว)">🚫 ลบ Location</button>' +
     '<button class="btn small" id="htHid">🗂 ที่ลบแล้ว (' + Object.keys(window.LOC_HIDDEN || {}).length + ')</button>' +
-    '<button class="btn small" id="htOff">✕ ปิด</button></div>' +
+    '</div>' +
     '<div class="ht-row"><b>🏭 คลัง</b><select id="htWh" class="field ht-whsel"><option value="">— เลือกคลัง —</option>' +
       whNames().map(function (w) { return '<option value="' + esc(w) + '"' + (keep.wh === w ? ' selected' : '') + '>' + esc(whShort(w)) + (whShort(w) !== w ? ' — ' + esc(w) : '') + '</option>'; }).join('') +
       '<option value="__new">＋ พิมพ์ชื่อคลังใหม่…</option></select>' +
