@@ -1204,3 +1204,5 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .kd-table tr.kd-grp-bad td { background: #fde8e8; color: #b42318; }
 .kd-table tr.kd-grp-ok td { background: #e7f6ec; color: #18794e; }
 .kd-table tr.wh-wrong td:first-child { box-shadow: inset 3px 0 0 #d32f2f; }
+.draft-sug .sug-row.sug-all { max-height: 260px; overflow-y: auto; }
+.draft-sug .sug-more { padding: 3px 10px; font-size: 12px; }
