@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1256'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1301'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4487,7 +4487,7 @@ function rpPaint() {
   var on = RP.open && RP.events && RP.events.length;
   out.classList.toggle('replaying', !!on);
   mapTrailPaint();
-  Array.prototype.forEach.call(out.querySelectorAll('.cell'), function (c) {
+  Array.prototype.forEach.call(out.querySelectorAll('.cell.rp-done, .cell.rp-out, .cell.rp-del, .cell.rp-now, .cell.rp-t1, .cell.rp-t2, .cell.rp-t3, .cell.rp-from, .cell[data-seq]'), function (c) {
     c.classList.remove('rp-done', 'rp-out', 'rp-del', 'rp-now', 'rp-t1', 'rp-t2', 'rp-t3', 'rp-from');
     c.removeAttribute('data-seq');
   });
@@ -5130,7 +5130,14 @@ function deletePhotoUi(id, scanId, row) {
 }
 
 // ======================= เริ่มต้น =======================
-window.addEventListener('resize', function () { if (isMapView()) rpPaint(); });
+// วาดลูกศร/เส้นทางบนผังใหม่เมื่อจอ "กว้าง" เปลี่ยนเท่านั้น · iPhone Safari ยิง resize รัว ๆ ตอนเลื่อนหน้า (แถบที่อยู่ยุบ/ขยาย ความสูงเปลี่ยน)
+// เดิมวาด SVG ทั้งผังใหม่ทุกครั้ง → หน้าค้าง/ผังหายตอนเลื่อนลง
+var rpResizeW = window.innerWidth, rpResizeT = 0;
+window.addEventListener('resize', function () {
+  if (window.innerWidth === rpResizeW) return;
+  rpResizeW = window.innerWidth;
+  clearTimeout(rpResizeT); rpResizeT = setTimeout(function () { if (isMapView()) rpPaint(); }, 200);
+});
 // เล่นย้อนหลัง: ลูกศรซ้าย/ขวา = ทีละ 1 รายการ · Space = เล่น/หยุด (บนคอม)
 document.addEventListener('keydown', function (e) {
   if (S.view !== 'map' || !RP.open || !RP.events || !RP.events.length) return;

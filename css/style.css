@@ -373,7 +373,7 @@ button.loc-pill { border: 1px solid var(--blue); font-family: inherit; font-size
 .trail-svg { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 3; overflow: visible; }
 @keyframes trailFlow { to { stroke-dashoffset: -13; } }
 .trail-move { fill: none; stroke: #c62f2f; stroke-width: 2.5; stroke-dasharray: 5 3; pointer-events: stroke; }
-.trail-move.trail-new { stroke-width: 3.5; animation: trailFlow 1s linear infinite; }
+.trail-move.trail-new { stroke-width: 3.5; animation: trailFlow 1s linear 6; } /* ไม่วนไม่จบ: SVG ทับทั้งผัง วาดใหม่ทุกเฟรมทำให้ iPhone ค้าง */
 .lg-move { display: inline-block; width: 22px; border-top: 2.5px dashed #c62f2f; position: relative; }
 .lg-move::after { content: ''; position: absolute; right: -2px; top: -6px; border: 5px solid transparent; border-left: 7px solid #c62f2f; border-right: 0; }
 .trail-from { fill: none; stroke: #c62f2f; stroke-width: 2; stroke-dasharray: 3 2; }
