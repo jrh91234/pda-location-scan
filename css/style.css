@@ -1235,3 +1235,9 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .hmove .warn-text { font-size: inherit; }
 .hist-mv-bar { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 .move-route .mr-pick { display: block; margin: 6px auto 0; font-size: 13px; padding: 4px 8px; }
+/* ตารางเทียบ Kingdee ในช่อง: เว้นระยะระหว่างรายการให้อ่านง่าย */
+.kd-cell-t tbody tr:not(.kd-grp) td { padding-top: 12px; padding-bottom: 12px; border-bottom: 8px solid var(--card, #fff); }
+.kd-cell-t tbody tr:not(.kd-grp) td:first-child { padding-left: 10px; line-height: 1.5; }
+.kd-cell-t tbody tr:not(.kd-grp) td .wh-tag { display: inline-block; margin: 4px 0 2px; }
+.kd-cell-t tbody tr.kd-grp td { border-bottom: 8px solid var(--card, #fff); }
+.kd-cell-t tbody tr:not(.kd-grp) td .small { display: inline-block; margin-top: 2px; }
