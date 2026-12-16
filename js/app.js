@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1430'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1442'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2262,6 +2262,26 @@ function histKdHtml(r, x) {
   if (k.st === 'other') return '<div class="hkd other">📦 Kingdee ยังอยู่ช่องอื่น: ' + k.locs.slice(0, 4).map(esc).join(', ') + (k.locs.length > 4 ? ' …' : '') + '</div>';
   return '<div class="hkd none">⚪ ยังไม่มีใน Kingdee</div>';
 }
+// ประวัติการย้าย: ย้ายในแอป (location_original → location) หรือ ย้ายจากช่องตาม Kingdee (หมายเหตุตอนบันทึก)
+function histMove(r) {
+  if (!r) return null;
+  if (r.location_original && r.location_original !== r.location)
+    return { from: r.location_original, to: r.location, by: r.edited_by || '', at: r.edited_at || '', note: r.edit_note || '', kd: false };
+  var m = /ย้ายจาก (\S+) \(ต้นทางตาม Kingdee\)/.exec(String(r.note || ''));
+  if (m && m[1] !== r.location) return { from: m[1], to: r.location, by: r.scanned_by || '', at: r.scanned_at || '', note: '', kd: true };
+  return null;
+}
+function histMoveHtml(mv, part) {
+  if (!mv) return '';
+  var wf = whOf(String(mv.from).toUpperCase()), wt = whOf(String(mv.to).toUpperCase()), pw = whOfPart(part);
+  function wtag(w) { return w ? '<span class="hmv-wh" style="color:' + whColor(w) + ';border-color:' + whColor(w) + '">' + esc(whShort(w)) + '</span>' : ''; }
+  var cross = wf && wt && wf !== wt;
+  return '<div class="hmove' + (cross ? ' cross' : '') + '"><div class="hmv-t">🔁 <b>' + (cross ? 'ย้ายคลัง' : 'ย้ายช่อง') + '</b>' + (mv.kd ? ' <span class="small muted">(ต้นทางตาม Kingdee)</span>' : '') +
+    (pw && wt ? (wt === pw ? ' <span class="small ok-text">✔ ตรงคลังพาร์ท</span>' : ' <span class="small warn-text">⚠ ปลายทางผิดคลังพาร์ท</span>') : '') + '</div>' +
+    '<div class="hmv-r"><span class="hmv-s"><span class="loc-pill">' + esc(mv.from) + '</span>' + wtag(wf) + '</span><span class="hmv-a">➜</span>' +
+      '<span class="hmv-s"><span class="loc-pill new">' + esc(mv.to) + '</span>' + wtag(wt) + '</span></div>' +
+    '<div class="small muted">' + [mv.by ? '👤 ' + esc(mv.by) : '', mv.at ? esc(String(mv.at).replace('T', ' ').slice(0, 16)) : '', mv.note ? '📝 ' + esc(mv.note) : ''].filter(String).join(' · ') + '</div></div>';
+}
 function renderHistoryList() {
   var el = $('histOut'); if (!el) return;
   if (S.hist.loading) { el.innerHTML = '<div class="center muted pad">กำลังโหลด…</div>'; return; }
@@ -2270,19 +2290,26 @@ function renderHistoryList() {
   var head = '<div class="stats"><div><b>' + d.total + '</b><span>รายการ</span></div><div><b>' + d.partCount + '</b><span>รหัสสินค้า</span></div>' +
     '<div><b>' + d.locationCount + '</b><span>Location</span></div></div>';
   if (!d.rows.length) { el.innerHTML = head + '<div class="empty-list muted">ไม่พบรายการ</div>'; return; }
+  var mvN = 0, mvX = 0;
+  d.rows.forEach(function (r) { var mv = histMove(r); if (!mv) return; mvN++; var a = whOf(String(mv.from).toUpperCase()), b = whOf(String(mv.to).toUpperCase()); if (a && b && a !== b) mvX++; });
+  if (mvN || S.hist.onlyMove) head += '<div class="hist-mv-bar"><button type="button" class="btn small' + (S.hist.onlyMove ? ' primary' : '') + '" id="hOnlyMove">🔁 ' + (S.hist.onlyMove ? 'แสดงทั้งหมด' : 'ดูเฉพาะที่ย้าย') + '</button>' +
+    '<span class="small">ย้าย <b>' + mvN + '</b> รายการ' + (mvX ? ' · ข้ามคลัง <b>' + mvX + '</b>' : '') + '</span></div>';
   if (KD.rows.length) {
     var hs = { ok: 0, diff: 0, other: 0, none: 0 };
     var kx = kdCompute(); d.rows.forEach(function (r) { if (r.status === 'deleted' || r.status === 'out') return; var k = histKd(r, kx); if (k) hs[k.st]++; });
     head += '<div class="small hist-kd-sum">เทียบ Kingdee (ยอด ณ ' + esc(fmtWhen(kdSnapText())) + '): <span class="hkd ok">✅ ตรง ' + hs.ok + '</span> <span class="hkd diff">🟡 ยอดไม่ตรง ' + hs.diff + '</span> <span class="hkd other">📦 Kingdee อยู่ช่องอื่น ' + hs.other + '</span> <span class="hkd none">⚪ Kingdee ยังไม่มี ' + hs.none + '</span></div>';
   } else head += '<div class="small muted">' + (KD.loading ? '⏳ กำลังดึงยอด Kingdee เพื่อเทียบ…' : 'ยังไม่มียอด Kingdee สำหรับเทียบ') + '</div>';
   var kx0 = KD.rows.length ? kdCompute() : null; // คำนวณครั้งเดียวต่อการวาด (kdCompute สร้าง key ด้วย JSON.stringify)
+  var shownRows = S.hist.onlyMove ? d.rows.filter(function (r) { return histMove(r); }) : d.rows;
   el.innerHTML = head + (d.rows.length < d.total ? '<p class="muted small">แสดง ' + d.rows.length + ' รายการล่าสุด</p>' : '') +
-    d.rows.map(function (r) {
+    (!shownRows.length ? '<div class="empty-list muted">ไม่มีรายการที่ย้ายในช่วงนี้</div>' : '') +
+    shownRows.map(function (r) {
       var isOut = r.status === 'out', del = r.status === 'deleted' || isOut;
       return '<div class="row ' + (isOut ? 'st-out' : del ? 'st-deleted' : '') + '">' +
         '<div class="row-main">' +
           '<div class="row-top">' + partLink(r, true) + (isOut ? '<span class="tag out">เอาออกแล้ว</span>' : del ? '<span class="tag deleted">ลบแล้ว</span>' : '') + '</div>' +
           (del ? '' : histKdHtml(r, kx0)) +
+          histMoveHtml(histMove(r), r.part_code) +
           itemLines(r, qtyChip(r, !del, 'data-hqty'), locChip(r, !del, 'data-hloc')) +
           '<div class="row-sub muted small"><span>👤 ' + esc(r.scanned_by) + '</span><span>' + esc(r.scanned_at) + '</span>' + photoChip(r.scan_id, r) +
             (shiftOf(r.scanned_at).shift ? '<span class="shift-tag ' + shiftOf(r.scanned_at).shift + '">กะ' + SHIFT_TEXT[shiftOf(r.scanned_at).shift] + '</span>' : '') + '</div>' +
@@ -2298,6 +2325,7 @@ function renderHistoryList() {
     }).join('');
   bindPhotoButtons(el, function (id) { return d.rows.filter(function (x) { return x.scan_id === id; })[0] || null; });
   bindTimelineLinks(el);
+  if ($('hOnlyMove')) $('hOnlyMove').onclick = function () { S.hist.onlyMove = !S.hist.onlyMove; renderHistoryList(); };
   Array.prototype.forEach.call(el.querySelectorAll('[data-hloc]'), function (b) {
     b.onclick = function () { editHistoryLocation(d.rows.filter(function (x) { return x.scan_id === b.getAttribute('data-hloc'); })[0]); };
   });

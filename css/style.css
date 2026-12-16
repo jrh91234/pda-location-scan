@@ -1224,3 +1224,13 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .hist-kd-sum .hkd { margin: 0; }
 .move-route .ok-text { color: #15803d; font-weight: 600; margin-top: 2px; }
 .move-route .warn-text { font-size: inherit; margin-top: 2px; }
+.hmove { border-left: 4px solid #8b5cf6; background: #f5f3ff; border-radius: 10px; padding: 6px 8px; margin: 6px 0; }
+.hmove.cross { border-left-color: #6d28d9; background: #ede9fe; }
+.hmove .hmv-t { color: #5b21b6; }
+.hmove .hmv-r { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.hmove .hmv-s { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.hmove .hmv-a { color: #7c3aed; font-weight: 700; }
+.hmove .hmv-wh { font-size: 12px; border: 1px solid; border-radius: 999px; padding: 0 6px; background: #fff; white-space: nowrap; }
+.hmove .ok-text { color: #15803d; font-weight: 600; }
+.hmove .warn-text { font-size: inherit; }
+.hist-mv-bar { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
