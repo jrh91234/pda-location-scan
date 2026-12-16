@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1449'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1500'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -920,7 +920,7 @@ function saveDraft() {
   setDraft(null);
   var htw = stMode ? '' : [htWarnText(item.location, item.part_code), whWarnText(item.location, item.part_code)].filter(String).join('<br>');
   beep(!htw);
-  setMsg(htw ? 'warn' : 'ok', '✔ ' + (stMode ? 'นับ ' : S.moveMode && d.kdSrc ? 'ย้าย (จาก ' + esc(d.kdSrc) + ' ตาม Kingdee) ' : 'บันทึก ') + '<b>' + esc(item.part_code) + '</b>' + (item.qty !== '' ? ' × ' + esc(fmtQty(item.qty, item.unit)) : '') +
+  setMsg(htw ? 'warn' : 'ok', '✔ ' + (stMode ? 'นับ ' : S.moveMode && d.kdSrc ? 'ย้าย (จาก ' + esc(d.kdSrc) + (d.srcManual ? ' เลือกเอง' : ' ตาม Kingdee') + ') ' : 'บันทึก ') + '<b>' + esc(item.part_code) + '</b>' + (item.qty !== '' ? ' × ' + esc(fmtQty(item.qty, item.unit)) : '') +
     ' → <b>' + esc(item.location) + '</b>' + (stMode && isPubLoc(item.location) ? pubPairText(item.part_code, item.lot_no) : '') + (htw ? '<br>' + htw : ''), stMode ? '' : item.scan_id);
   if (!stMode && whWarnText(item.location, item.part_code)) { S.msg.moveFor = item.scan_id; renderMsg(); }
   if (htw) toast(htw.replace(/<[^>]+>/g, ''), 4000);
@@ -1593,12 +1593,13 @@ function moveScanMsg() {
     setMsg('ok', '🔁 <b>' + esc(dup.part_code || d.part_code) + '</b> อยู่ที่ <b>' + esc(dup.location) + '</b> (ต้นทาง) — ' +
       (!S.location ? 'สแกน/เลือกช่อง<b>ปลายทาง</b>' : dup.location === S.location ? 'อยู่ที่ปลายทางนี้แล้ว เลือกช่องอื่น' : 'กด <b>🔁 ย้าย → ' + esc(S.location) + '</b>'));
   } else if (!d.dupChecked && apiUrl()) setMsg('warn', '🔎 กำลังหาต้นทางของ <b>' + esc(d.part_code || d.qr_raw) + '</b>…');
+  else if (d.kdSrc && d.srcManual) setMsg('warn', '✋ ต้นทาง (เลือกเอง): <b>' + esc(d.kdSrc) + '</b> — ' + (S.location ? 'กด <b>🔁 ย้าย</b>' : 'เลือกช่อง<b>ปลายทาง</b>'));
   else if (moveKdSrc(d).length) {
     var ks = moveKdSrc(d); beep(true);
     setMsg('warn', '📊 ไม่พบในแอป — ตาม <b>Kingdee</b> ' + esc(d.part_code) + ' อยู่ที่ <b>' + ks.slice(0, 4).map(function (x) { return esc(x.loc); }).join(', ') + '</b>' + (ks.length > 4 ? ' …' : '') +
       ' — ' + (d.kdSrc ? (S.location ? 'กด <b>🔁 ย้าย</b>' : 'เลือกช่อง<b>ปลายทาง</b>') : 'เลือกช่องต้นทาง'));
   }
-  else { beep(false); setMsg('err', '❌ <b>' + esc(d.part_code || d.qr_raw) + '</b> ยังไม่ได้บันทึกไว้ที่ช่องไหน — ย้ายไม่ได้ (ใช้ 📥 เก็บเข้า)'); }
+  else { beep(false); setMsg('err', '❓ ไม่พบ <b>' + esc(d.part_code || d.qr_raw) + '</b> ทั้งในแอปและ Kingdee — กด <b>📍 เลือกต้นทางเอง</b> ถ้ารู้ว่าอยู่ช่องไหน'); }
 }
 // ต้นทางตาม Kingdee (เมื่อกล่องยังไม่เคยบันทึกในแอป): ช่องที่มีพาร์ทนี้ · Lot ตรงขึ้นก่อน (ถ้ามี Lot ตรงจะแสดงเฉพาะที่ตรง)
 function moveKdSrc(d) {
@@ -1615,22 +1616,24 @@ function moveKdSrc(d) {
 function renderMoveDraft(el, d, dup, checking) {
   var ks = !dup && !checking ? moveKdSrc(d) : [];
   if (ks.length === 1 && !d.kdSrc) d.kdSrc = ks[0].loc;
-  if (d.kdSrc && !ks.some(function (x) { return x.loc === d.kdSrc; })) d.kdSrc = '';
-  var kd = !dup && !!d.kdSrc;
+  if (d.kdSrc && !d.srcManual && !ks.some(function (x) { return x.loc === d.kdSrc; })) d.kdSrc = '';
+  var kd = !dup && !!d.kdSrc && !d.srcManual, man = !dup && !checking; // man = หาต้นทางในแอปไม่เจอ → เลือกต้นทางเองได้
   var src = dup ? dup.location : (d.kdSrc || ''), dst = S.location, pw = whOfPart(d.part_code);
   function side(lbl, c, cls, empty) {
     var w = c ? whOf(c) : '';
     return '<div class="mr-side"><div class="mr-lbl">' + lbl + '</div>' + (c ? '<span class="loc-pill' + cls + '">' + esc(c) + '</span>' : '<span class="muted small">' + empty + '</span>') +
       (w ? '<div class="mr-wh small" style="color:' + whColor(w) + '">' + esc(whShort(w)) + '</div>' : '') +
       (w && pw ? (w === pw ? '<div class="small ok-text">✔ ตรงคลังพาร์ท</div>' : '<div class="small warn-text">⚠ ผิดคลังพาร์ท</div>') : '') +
-      (c && kd && lbl === 'ต้นทาง' ? '<div class="small muted">📊 ตาม Kingdee</div>' : '') + '</div>';
+      (c && kd && lbl === 'ต้นทาง' ? '<div class="small muted">📊 ตาม Kingdee</div>' : '') +
+      (c && d.srcManual && !dup && lbl === 'ต้นทาง' ? '<div class="small muted">✋ เลือกเอง</div>' : '') +
+      (man && lbl === 'ต้นทาง' ? '<button type="button" class="btn small mr-pick" id="dPickSrc">📍 ' + (c ? 'เปลี่ยนต้นทาง' : 'เลือกต้นทางเอง') + '</button>' : '') + '</div>';
   }
   var kdBox = ks.length ? '<div class="dup-box kd-src-box">📊 ไม่พบกล่องนี้ในแอป — <b>ตาม Kingdee</b> พาร์ทนี้' + (ks.some(function (x) { return x.lot; }) ? ' (Lot ' + esc(d.lot_no) + ')' : '') + ' อยู่ที่:' +
       '<div class="sug-row">' + ks.slice(0, 12).map(function (x) {
         return '<button type="button" class="loc-pill sug-pill' + (x.loc === d.kdSrc ? ' on' : '') + '" data-kdsrc="' + esc(x.loc) + '">' + esc(x.loc) + ' <span class="small muted">' + esc(fmtQty(x.qty, x.unit)) + '</span></button>';
       }).join('') + '</div><div class="small muted">' + (ks.length > 1 ? 'แตะเลือกช่องต้นทาง · ' : '') + 'กดย้ายแล้วจะบันทึกกล่องนี้เข้าช่องปลายทางในแอป (หมายเหตุ: ย้ายจากช่องต้นทาง) — ยอดใน Kingdee ต้องโอนในระบบ Kingdee เอง</div></div>' : '';
-  var ww = dst && (dup || kd) && dst !== src ? whWarnText(dst, d.part_code) : '';
-  el.innerHTML = '<section class="draft-card move-draft' + (!dup && !checking && !ks.length ? ' bad' : '') + '">' +
+  var ww = dst && (dup || d.kdSrc) && dst !== src ? whWarnText(dst, d.part_code) : '';
+  el.innerHTML = '<section class="draft-card move-draft' + (!dup && !checking && !ks.length && !d.kdSrc ? ' bad' : '') + '">' +
     '<div class="draft-head"><span>🔁 ย้ายกล่อง</span><button class="link" id="dCancel">ยกเลิก</button></div>' +
     '<div class="draft-part">' + esc(d.part_code || d.qr_raw) + '</div>' +
     itemLines(d, d.qty !== '' ? esc(fmtQty(d.qty, d.unit)) : '', dup ? '<span class="loc-pill">' + esc(src) + '</span>' : '') +
@@ -1638,13 +1641,14 @@ function renderMoveDraft(el, d, dup, checking) {
     '<div class="move-route">' + side('ต้นทาง', src, '', checking ? 'กำลังหา…' : 'ไม่พบ') + '<div class="mr-arrow">➜</div>' + side('ปลายทาง', dst, ' new', 'ยังไม่เลือก') + '</div>' +
     kdBox +
     (ww ? '<div class="dup-box">' + ww + '</div>' : '') +
-    (dup || ks.length ? draftSuggestHtml(d) : '') +
+    (dup || ks.length || d.kdSrc ? draftSuggestHtml(d) : '') +
+    (!dup && !checking && !ks.length && !d.kdSrc ? '<div class="dup-box">❓ ไม่พบกล่องนี้ทั้งในแอปและ Kingdee — กด <b>📍 เลือกต้นทางเอง</b> ถ้ารู้ว่าอยู่ช่องไหน หรือใช้ 📥 เก็บเข้า</div>' : '') +
     (checking ? '<div class="muted small center">🔎 กำลังหาต้นทางจากระบบ…</div>'
-      : !dup && ks.length ? (!d.kdSrc ? '<div class="muted small center">เลือกช่องต้นทางด้านบนก่อน</div>'
+      : !dup && (ks.length || d.kdSrc) ? (!d.kdSrc ? '<div class="muted small center">เลือกช่องต้นทางด้านบน หรือกด 📍 เลือกต้นทางเอง</div>'
         : !dst ? '<button class="btn warn save-btn" id="dPickLoc">📍 เลือกช่องปลายทาง</button>'
         : dst === src ? '<div class="muted small center">ต้นทางกับปลายทางเป็นช่องเดียวกัน — เลือกปลายทางอื่น</div><button class="btn save-btn" id="dPickLoc">📍 เปลี่ยนปลายทาง</button>'
         : '<button class="btn primary save-btn" id="dKdMove">🔁 ย้าย ' + esc(src) + ' → ' + esc(dst) + '</button>')
-      : !dup ? '<div class="dup-box">❌ กล่องนี้ยังไม่ได้บันทึกไว้ที่ช่องไหน — ย้ายไม่ได้</div><div class="actions"><button class="btn" id="dToIn">📥 ไปโหมดเก็บเข้า</button><button class="btn" id="dCancel2">ยกเลิก</button></div>'
+      : !dup ? '<div class="actions"><button class="btn" id="dToIn">📥 ไปโหมดเก็บเข้า</button><button class="btn" id="dCancel2">ยกเลิก</button></div>'
       : !dst ? '<button class="btn warn save-btn" id="dPickLoc">📍 เลือกช่องปลายทาง</button>'
       : dst === src ? '<div class="muted small center">อยู่ที่ ' + esc(dst) + ' อยู่แล้ว — เลือกช่องปลายทางอื่น</div><button class="btn save-btn" id="dPickLoc">📍 เปลี่ยนปลายทาง</button>'
       : '<button class="btn primary save-btn" id="dMove">🔁 ย้าย ' + esc(src) + ' → ' + esc(dst) + '</button>') +
@@ -1654,12 +1658,19 @@ function renderMoveDraft(el, d, dup, checking) {
   if ($('dMove')) $('dMove').onclick = moveDraftDup;
   if ($('dKdMove')) $('dKdMove').onclick = function () {
     var x = S.draft; if (!x || !x.kdSrc) return;
-    x.pkgNote = [String(x.pkgNote || '').replace(/ย้ายจาก \S+ \(ต้นทางตาม Kingdee\)( · )?/, ''), 'ย้ายจาก ' + x.kdSrc + ' (ต้นทางตาม Kingdee)'].filter(function (y) { return y && String(y).trim(); }).join(' · ');
+    x.pkgNote = [String(x.pkgNote || '').replace(/ย้ายจาก \S+ \(ต้นทาง(ตาม Kingdee|เลือกเอง)\)( · )?/, ''), 'ย้ายจาก ' + x.kdSrc + (x.srcManual ? ' (ต้นทางเลือกเอง)' : ' (ต้นทางตาม Kingdee)')].filter(function (y) { return y && String(y).trim(); }).join(' · ');
     saveDraft();
   };
   Array.prototype.forEach.call(el.querySelectorAll('[data-kdsrc]'), function (b) {
-    b.onclick = function () { if (!S.draft) return; S.draft.kdSrc = b.getAttribute('data-kdsrc'); setDraft(S.draft); moveScanMsg(); };
+    b.onclick = function () { if (!S.draft) return; S.draft.kdSrc = b.getAttribute('data-kdsrc'); S.draft.srcManual = false; setDraft(S.draft); moveScanMsg(); };
   });
+  if ($('dPickSrc')) $('dPickSrc').onclick = function () {
+    openLocationPicker({ title: '📍 เลือกช่องต้นทาง (กล่องอยู่ที่ไหนตอนนี้)', current: (S.draft && S.draft.kdSrc) || S.location, onPick: function (c) {
+      if (!S.draft) return;
+      S.draft.kdSrc = c; S.draft.srcManual = !ks.some(function (x) { return x.loc === c; });
+      setDraft(S.draft); moveScanMsg();
+    } });
+  };
   if ($('dPickLoc')) $('dPickLoc').onclick = openLocationPicker;
   if ($('dToIn')) $('dToIn').onclick = function () { S.moveMode = false; S.msg = null; renderScan(); };
   Array.prototype.forEach.call(el.querySelectorAll('[data-sugmore]'), function (b) {
@@ -2215,7 +2226,7 @@ function exportExcel() {
     XLSX.utils.book_append_sheet(wb, ws2, 'สรุปตามพาร์ท');
 
     // ประวัติการย้าย Location (ย้ายในแอป · ต้นทางตาม Kingdee · ต้นทางจากหมายเหตุ) — คลังตามที่กำหนดให้ช่องตอนนี้
-    var SRC_TEXT = { app: 'ย้ายในแอป', kd: 'ต้นทางตาม Kingdee', note: 'ต้นทางจากหมายเหตุ' };
+    var SRC_TEXT = { app: 'ย้ายในแอป', kd: 'ต้นทางตาม Kingdee', note: 'ต้นทางจากหมายเหตุ', manual: 'ต้นทางเลือกเอง' };
     var mrows = [];
     d.rows.slice().reverse().forEach(function (r) {
       var mv = histMove(r); if (!mv) return;
@@ -2223,7 +2234,7 @@ function exportExcel() {
       mrows.push({ 'วันเวลาย้าย': mv.at || '', 'รหัสสินค้า': r.part_code, 'Child Item Name': bi.name || partNameSpec(r.part_code)[0] || '', 'Lot': r.lot_no || '',
         'จำนวน': r.qty, 'หน่วย': r.unit, 'ต้นทาง': mv.from, 'คลังต้นทาง': wf ? kdPubWhShort(wf) : '', 'ปลายทาง': mv.to, 'คลังปลายทาง': wt ? kdPubWhShort(wt) : '',
         'ประเภท': wf && wt && wf !== wt ? 'ย้ายคลัง' : 'ย้ายช่อง', 'คลังของพาร์ท': pw ? kdPubWhShort(pw) : '',
-        'ปลายทางตรงคลังพาร์ท': pw && wt ? (pw === wt ? 'ตรง' : 'ผิดคลัง') : '', 'ที่มาของต้นทาง': SRC_TEXT[mv.kd ? 'kd' : mv.src === 'note' ? 'note' : 'app'],
+        'ปลายทางตรงคลังพาร์ท': pw && wt ? (pw === wt ? 'ตรง' : 'ผิดคลัง') : '', 'ที่มาของต้นทาง': SRC_TEXT[mv.kd ? 'kd' : mv.src || 'app'],
         'ย้ายโดย': mv.by || '', 'เหตุผล': mv.note || '', 'หมายเหตุ': r.note || '',
         'สถานะ': r.status === 'deleted' ? 'ลบแล้ว' : r.status === 'out' ? 'เอาออกแล้ว' : 'ใช้งาน', 'scan_id': r.scan_id });
     });
@@ -2285,8 +2296,8 @@ function histMove(r) {
   if (!r) return null;
   if (r.location_original && r.location_original !== r.location)
     return { from: r.location_original, to: r.location, by: r.edited_by || '', at: r.edited_at || '', note: r.edit_note || '', kd: false };
-  var m = /ย้ายจาก (\S+) \(ต้นทางตาม Kingdee\)/.exec(String(r.note || ''));
-  if (m && m[1] !== r.location) return { from: m[1], to: r.location, by: r.scanned_by || '', at: r.scanned_at || '', note: '', kd: true };
+  var m = /ย้ายจาก (\S+) \(ต้นทาง(ตาม Kingdee|เลือกเอง)\)/.exec(String(r.note || ''));
+  if (m && m[1] !== r.location) return { from: m[1], to: r.location, by: r.scanned_by || '', at: r.scanned_at || '', note: '', kd: m[2] !== 'เลือกเอง', src: m[2] === 'เลือกเอง' ? 'manual' : '' };
   // กรอกเองแล้วเขียนช่องเดิมไว้ในหมายเหตุ (เช่น "ไม่มี QR code, CA-02-03B" หรือ "CA-02-02B~~CA-07-03B") → ถือเป็นย้ายจากช่องนั้น
   var cur = String(r.location || '').toUpperCase(), src = '';
   (String(r.note || '').toUpperCase().match(/[A-Z]{1,3}\d*-\d{1,3}-\d{1,3}[A-Z]?/g) || []).some(function (c) { if (c !== cur && LOCATION_SET[c]) { src = c; return true; } return false; });
@@ -2298,7 +2309,7 @@ function histMoveHtml(mv, part) {
   var wf = whOf(String(mv.from).toUpperCase()), wt = whOf(String(mv.to).toUpperCase()), pw = whOfPart(part);
   function wtag(w) { return w ? '<span class="hmv-wh" style="color:' + whColor(w) + ';border-color:' + whColor(w) + '">' + esc(whShort(w)) + '</span>' : ''; }
   var cross = wf && wt && wf !== wt;
-  return '<div class="hmove' + (cross ? ' cross' : '') + '"><div class="hmv-t">🔁 <b>' + (cross ? 'ย้ายคลัง' : 'ย้ายช่อง') + '</b>' + (mv.kd ? ' <span class="small muted">(ต้นทางตาม Kingdee)</span>' : mv.src === 'note' ? ' <span class="small muted">(ต้นทางจากหมายเหตุ)</span>' : '') +
+  return '<div class="hmove' + (cross ? ' cross' : '') + '"><div class="hmv-t">🔁 <b>' + (cross ? 'ย้ายคลัง' : 'ย้ายช่อง') + '</b>' + (mv.kd ? ' <span class="small muted">(ต้นทางตาม Kingdee)</span>' : mv.src === 'note' ? ' <span class="small muted">(ต้นทางจากหมายเหตุ)</span>' : mv.src === 'manual' ? ' <span class="small muted">(ต้นทางเลือกเอง)</span>' : '') +
     (pw && wt ? (wt === pw ? ' <span class="small ok-text">✔ ตรงคลังพาร์ท</span>' : ' <span class="small warn-text">⚠ ปลายทางผิดคลังพาร์ท</span>') : '') + '</div>' +
     '<div class="hmv-r"><span class="hmv-s"><span class="loc-pill">' + esc(mv.from) + '</span>' + wtag(wf) + '</span><span class="hmv-a">➜</span>' +
       '<span class="hmv-s"><span class="loc-pill new">' + esc(mv.to) + '</span>' + wtag(wt) + '</span></div>' +

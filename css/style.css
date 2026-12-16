@@ -1234,3 +1234,4 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .hmove .ok-text { color: #15803d; font-weight: 600; }
 .hmove .warn-text { font-size: inherit; }
 .hist-mv-bar { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.move-route .mr-pick { display: block; margin: 6px auto 0; font-size: 13px; padding: 4px 8px; }
