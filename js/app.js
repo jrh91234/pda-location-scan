@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-1529'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-0833'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4661,6 +4661,7 @@ var PhotoStore = (function () {
   var dbp = null, mem = {};
   function db() {
     if (!dbp) dbp = new Promise(function (res) {
+      setTimeout(function () { res(null); }, 2500); // iPhone: indexedDB.open บางครั้งไม่ตอบเลย → ไม่รอ ใช้หน่วยความจำแทน
       try {
         var r = indexedDB.open('pda_photos', 1);
         r.onupgradeneeded = function () { r.result.createObjectStore('p'); };
@@ -4674,9 +4675,11 @@ var PhotoStore = (function () {
     return db().then(function (d) {
       if (!d) return null;
       return new Promise(function (res, rej) {
+        setTimeout(function () { rej(new Error('IndexedDB timeout')); }, 4000); // กันค้าง (iPhone)
         var t = d.transaction('p', mode), req = fn(t.objectStore('p'));
         t.oncomplete = function () { res(req ? req.result : null); };
         t.onerror = function () { rej(t.error); };
+        t.onabort = function () { rej(t.error || new Error('IndexedDB abort')); };
       });
     });
   }
@@ -4717,13 +4720,21 @@ function pickPhoto(scanId, useCamera, row) {
   var inp = document.createElement('input');
   inp.type = 'file'; inp.accept = 'image/*';
   if (useCamera) inp.setAttribute('capture', 'environment'); else inp.multiple = true;
-  inp.style.display = 'none';
+  // iPhone: input ที่ display:none บางครั้งไม่ส่ง change หลังถ่ายรูป → ซ่อนไว้นอกจอแทน และเก็บอ้างอิงไว้จนได้รูป
+  inp.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0';
+  if (pickPhoto.inp && pickPhoto.inp.parentNode) pickPhoto.inp.parentNode.removeChild(pickPhoto.inp);
+  pickPhoto.inp = inp;
   document.body.appendChild(inp);
-  inp.onchange = function () {
+  var done = false;
+  function got() {
     var list = Array.prototype.slice.call(inp.files || []);
-    if (inp.parentNode) inp.parentNode.removeChild(inp);
+    if (done || !list.length) return;
+    done = true;
+    setTimeout(function () { if (inp.parentNode) inp.parentNode.removeChild(inp); if (pickPhoto.inp === inp) pickPhoto.inp = null; }, 1000);
     addPhotos(scanId, list, row);
-  };
+  }
+  inp.addEventListener('change', got);
+  inp.addEventListener('input', got);
   inp.click();
 }
 
@@ -4736,12 +4747,16 @@ function addPhotos(scanId, files, row) {
       flushPhotos();
       // ถ่ายจากปุ่ม 📷 ในรายการ → เปิดหน้ารูปของรายการนั้นต่อ เพื่อกด "ถ่ายเพิ่ม" ได้ทันที
       if (!openPhotos.current && $('modal').classList.contains('hidden')) openPhotos(scanId, row);
-    });
+    }).catch(function (err) { toast('บันทึกรูปไม่สำเร็จ: ' + ((err && err.message) || err), 5000); });
 }
 
 function compressImage(file) {
   if (window.createImageBitmap) {
-    return createImageBitmap(file, { imageOrientation: 'from-image' }).then(function (bmp) {
+    var bmpP;
+    try { bmpP = createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { return compressImageEl(file); }
+    // iPhone: createImageBitmap กับรูปกล้องใหญ่ ๆ บางครั้งไม่ตอบ → ครบ 8 วิ ใช้วิธีสำรอง
+    bmpP = Promise.race([bmpP, new Promise(function (res, rej) { setTimeout(function () { rej(new Error('timeout')); }, 8000); })]);
+    return bmpP.then(function (bmp) {
       var max = 1280, w = bmp.width, h = bmp.height, k = Math.min(1, max / Math.max(w, h));
       var c = document.createElement('canvas');
       c.width = Math.round(w * k); c.height = Math.round(h * k);
@@ -4770,6 +4785,7 @@ function compressImageEl(file) {
 
 function addPhoto(scanId, file, row) {
   return compressImage(file).then(function (dataUrl) {
+    if (!dataUrl || dataUrl.length < 100) throw new Error('ย่อรูปไม่ได้ (รูปว่าง)');
     var id = uid();
     S.photoCache[id] = dataUrl;
     return PhotoStore.put(id, dataUrl).then(function () {
