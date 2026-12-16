@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1228'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1251'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6095,7 +6095,7 @@ function kdStaleHtml(short) {
 }
 // สรุปพื้นที่: Location ทั้งหมด (จากไฟล์ Location ของ Kingdee) · ใช้แล้ว = มีของใน Kingdee หรือมีกล่องที่สแกนในแอป · ว่าง = ไม่มีทั้งสองระบบ
 // ไม่นับ Public area (ไม่ใช่ช่องชั้นวาง) · เลือกได้ว่าจะรวมโซน CO / CP / CQ หรือไม่ (จำไว้ในเครื่อง)
-var KDCAP = { open: store('pda_kdcap_open') === '1', cpq: store('pda_kdcap_cpq') !== '0' };
+var KDCAP = { open: store('pda_kdcap_open') === '1', cpq: store('pda_kdcap_cpq') !== '0', wOpen: store('pda_kdcap_wopen') === '1' };
 var KDCAP_ZONES = ['CO', 'CP', 'CQ'];
 function renderKdCap() {
   var el = $('kdCap'); if (!el) return;
@@ -6104,9 +6104,12 @@ function renderKdCap() {
   KD.rows.forEach(function (r) { if (set[r[0]]) kUse[r[0]] = 1; });
   var appReady = !!(MAP.loadedAt || MAP.items.length);
   mapAllItems().forEach(function (it) { if (set[it.loc] && !isTestUser(it.by)) aUse[it.loc] = 1; });
-  var zones = {}, tot = { n: 0, used: 0, k: 0, a: 0 };
+  var zones = {}, tot = { n: 0, used: 0, k: 0, a: 0 }, whs = {}, mis = whAny() ? whMis() : {};
   all.forEach(function (c) {
     var z = String(c).split('-')[0], o = zones[z] || (zones[z] = { n: 0, used: 0, k: 0, a: 0 }), k = !!kUse[c], a = !!aUse[c];
+    // แยกตามคลัง (คลังที่แอดมินกำหนดให้ช่อง)
+    var w = whOf(c), q = whs[w] || (whs[w] = { n: 0, used: 0, k: 0, a: 0, bad: 0 });
+    q.n++; if (k) q.k++; if (a) q.a++; if (k || a) q.used++; if (mis[c]) q.bad++;
     o.n++; tot.n++;
     if (k) { o.k++; tot.k++; }
     if (a) { o.a++; tot.a++; }
@@ -6129,8 +6132,19 @@ function renderKdCap() {
         var o = zones[z], p = pct(o.used, o.n);
         return '<tr><td><b>' + esc(z) + '</b></td><td>' + o.n + '</td><td>' + o.used + '</td><td class="kd-cap-free">' + (o.n - o.used) + '</td><td>' + o.k + '</td><td>' + o.a + '</td>' +
           '<td class="kd-cap-pc"><span class="kd-cap-mini"><i style="width:' + p + '%"></i></span>' + p + '%</td></tr>';
-      }).join('') + '</tbody></table></details>' + kdWhPalHtml(set) + '</div>';
+      }).join('') + '</tbody></table></details>' +
+    '<details id="kdCapW"' + (KDCAP.wOpen ? ' open' : '') + '><summary class="small">แยกตามคลัง <span class="muted">(คลังที่กำหนดให้ช่อง)</span></summary>' +
+      (!whAny() ? '<div class="small muted">ยังไม่ได้กำหนดคลังให้ช่อง — แอดมิน: 📏 ความสูง / 🏭 คลังช่อง → ลากเลือกช่อง → 🏭 ตั้งคลัง</div>' :
+      '<table class="kd-cap-t"><thead><tr><th>คลัง</th><th>ทั้งหมด</th><th>ใช้แล้ว</th><th>ว่าง</th><th>Kingdee</th><th>แอป</th><th></th></tr></thead><tbody>' +
+      Object.keys(whs).sort(function (a, b) { return !a ? 1 : !b ? -1 : whShort(a) < whShort(b) ? -1 : 1; }).map(function (w) {
+        var o = whs[w], p = pct(o.used, o.n);
+        return '<tr' + (w ? '' : ' class="muted"') + '><td>' + (w ? '<span class="wh-tag" style="background:' + whColor(w) + ';margin-left:0" title="' + esc(w) + '">' + esc(whShort(w)) + '</span>' : 'ยังไม่กำหนด') + (o.bad ? ' <b class="err-text" title="ผิดคลัง">⚠' + o.bad + '</b>' : '') + '</td>' +
+          '<td>' + fmt(o.n) + '</td><td>' + fmt(o.used) + '</td><td class="kd-cap-free">' + fmt(o.n - o.used) + '</td><td>' + o.k + '</td><td>' + o.a + '</td>' +
+          '<td class="kd-cap-pc"><span class="kd-cap-mini"><i style="width:' + p + '%"></i></span>' + p + '%</td></tr>';
+      }).join('') + '</tbody></table><div class="small muted">⚠ = ช่องที่ Kingdee มีของของคลังอื่นอยู่ (ผิดคลัง)</div>') + '</details>' +
+    kdWhPalHtml(set) + '</div>';
   kdWhPalBind();
+  $('kdCapW').addEventListener('toggle', function () { KDCAP.wOpen = this.open; store('pda_kdcap_wopen', this.open ? '1' : '0'); });
   $('kdCapZ').addEventListener('toggle', function () { KDCAP.open = this.open; store('pda_kdcap_open', this.open ? '1' : '0'); });
   Array.prototype.forEach.call(el.querySelectorAll('[data-kdcpq]'), function (b) {
     b.onclick = function () { KDCAP.cpq = b.getAttribute('data-kdcpq') === '1'; store('pda_kdcap_cpq', KDCAP.cpq ? '1' : '0'); renderKdCap(); };
