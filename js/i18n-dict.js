@@ -1,5 +1,9 @@
 // พจนานุกรมแปลภาษา: ข้อความไทย → [English, 中文] (ใช้ร่วมกันทั้ง PDA และ H9)
 window.I18N_DICT = {
+"☀️ กะเช้า 08–20": ["☀️ Day shift 08–20", "☀️ 白班 08–20"],
+"🌙 กะดึก 20–08": ["🌙 Night shift 20–08", "🌙 夜班 20–08"],
+"☀️ เฉพาะกะเช้า 08:00–19:59": ["☀️ Day shift only 08:00–19:59", "☀️ 仅白班 08:00–19:59"],
+"🌙 เฉพาะกะดึก 20:00–07:59": ["🌙 Night shift only 20:00–07:59", "🌙 仅夜班 20:00–07:59"],
 "เที่ยว = จ่ายออก (ออก/ย้ายออก) จากช่องเดียวกันในเวลาเดียวกัน นับเป็น 1 เที่ยว · เอาเข้าช่องเดียวกันในเวลาเดียวกัน นับเป็น 1 เที่ยว (เวลาเดียวกัน = รอบตรวจเดียวกัน ทุก 10 นาที) · นับจากยอด Kingdee ที่เปลี่ยน เฉพาะช่องในผัง (ไม่รวม Public area) · เวลา = เที่ยว × เวลาต่อเที่ยว": [
 "Trip = issue (out/move out) from the same bin at the same time counts as 1 trip · putting into the same bin at the same time counts as 1 trip (same time = same 10-minute check cycle) · counted from Kingdee quantity changes, map bins only (excluding Public area) · time = trips × time per trip",
 "趟次 = 同一时间从同一库位发出（出库/移出）算 1 趟 · 同一时间放入同一库位算 1 趟（同一时间 = 同一 10 分钟检查周期）· 按 Kingdee 数量变化统计，仅限布局图中的库位（不含 Public area）· 时间 = 趟次 × 每趟时间"
