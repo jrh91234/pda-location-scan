@@ -1206,3 +1206,9 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .kd-table tr.wh-wrong td:first-child { box-shadow: inset 3px 0 0 #d32f2f; }
 .draft-sug .sug-row.sug-all { max-height: 260px; overflow-y: auto; }
 .draft-sug .sug-more { padding: 3px 10px; font-size: 12px; }
+
+/* ประวัติ: สถานะเทียบ Kingdee */
+.hkd { font-size: 13px; font-weight: 600; margin: 2px 0 4px; }
+.hkd.ok { color: #18794e; } .hkd.diff { color: #b26a00; } .hkd.other { color: #1f5fbf; } .hkd.none { color: #6b7280; }
+.hist-kd-sum { margin: 4px 0 8px; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.hist-kd-sum .hkd { margin: 0; }
