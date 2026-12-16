@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1408'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1426'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -216,15 +216,18 @@ function refreshHeader() {
 // ช่องสแกนสร้างครั้งเดียว ส่วนอื่นอัปเดตแยก — กันตัวอักษรหายระหว่าง DataWedge กำลังพิมพ์
 function renderScan() {
   var stMode = isStockScan();
-  if (stMode) S.outMode = false;
+  if (stMode) { S.outMode = false; S.moveMode = false; }
+  if (S.outMode) S.moveMode = false;
   $('main').innerHTML =
     (stMode
       ? '<div class="stock-mode-bar"><span>📋 <b>โหมดนับสต๊อก</b> · <b id="stockPassBadge">' + esc(kdPassText(kdCurrentPass(S.location))) + '</b> — <code>CountScans</code></span>' +
           '<button type="button" class="btn small" id="exitStockMode">← กลับผัง</button></div>'
-      : '<div class="seg io-seg"><button type="button" data-io="in" class="' + (S.outMode ? '' : 'active') + '">📥 เก็บเข้า Location</button>' +
+      : '<div class="seg io-seg"><button type="button" data-io="in" class="' + (S.outMode || S.moveMode ? '' : 'active') + '">📥 เก็บเข้า</button>' +
+          '<button type="button" data-io="move" class="' + (S.moveMode ? 'active mv' : '') + '">🔁 ย้าย</button>' +
           '<button type="button" data-io="out" class="' + (S.outMode ? 'active out' : '') + '">📤 เอาออก</button></div>') +
     (S.outMode ? '<section class="out-card"><b>📤 โหมดเอาออก</b><div class="small">สแกน QR กล่องที่จะเอาออกจาก Location (เบิกไปผลิต / ย้ายไปคลังอื่น ฯลฯ) · ไม่ต้องเลือก Location</div></section>'
-      : '<section id="locCard" class="loc-card"></section>') +
+      : (S.moveMode ? '<section class="move-card"><b>🔁 โหมดย้าย Location</b><div class="small">① สแกน QR กล่อง → ระบบหา<b>ต้นทาง</b>ให้ ② สแกน/เลือกช่อง<b>ปลายทาง</b> ③ กด <b>ย้าย</b></div></section>' : '') +
+        '<section id="locCard" class="loc-card"></section>') +
     '<div id="kdLoc"></div>' +
     '<section class="scan-box">' +
       (stMode ? '<div class="ac-wrap scan-ac">' : '') +
@@ -254,12 +257,14 @@ function renderScan() {
     if (inp.getAttribute('inputmode') === 'text') { if (stMode) scanSuggestShow(inp.value); return; } // พิมพ์เอง → รอ Enter
     scanIdleTimer = setTimeout(commitScanInput, SCAN_IDLE_MS);
   });
-  $('btnCam').onclick = function () { openCameraScanner(handleScan, S.outMode ? {} : { onEach: camContinuous }); };
+  $('btnCam').onclick = function () { openCameraScanner(handleScan, S.outMode || S.moveMode ? {} : { onEach: camContinuous }); };
   Array.prototype.forEach.call(document.querySelectorAll('[data-io]'), function (b) {
     b.onclick = function () {
-      var out = b.getAttribute('data-io') === 'out'; if (out === !!S.outMode) return;
-      S.outMode = out; if (out) setDraft(null);
-      S.msg = out ? { type: 'warn', text: '📤 โหมดเอาออก — สแกน QR กล่องที่จะเอาออก', at: Date.now() } : null;
+      var io = b.getAttribute('data-io'), out = io === 'out', mv = io === 'move';
+      if (out === !!S.outMode && mv === !!S.moveMode) return;
+      S.outMode = out; S.moveMode = mv; if (out) setDraft(null);
+      S.msg = out ? { type: 'warn', text: '📤 โหมดเอาออก — สแกน QR กล่องที่จะเอาออก', at: Date.now() }
+        : mv ? { type: 'warn', text: '🔁 โหมดย้าย — สแกน QR กล่องที่จะย้าย ระบบจะบอกว่าอยู่ช่องไหน (ต้นทาง) แล้วเลือกช่องปลายทาง', at: Date.now() } : null;
       renderScan();
     };
   });
@@ -348,11 +353,12 @@ function focusScan() {
 
 function renderLoc() {
   var el = $('locCard'); if (!el) return;
+  var mv = S.moveMode && !isStockScan();
   el.innerHTML = S.location
-    ? '<div class="loc-label">Location ปัจจุบัน</div><div class="loc-code">' + esc(S.location) + '</div>' +
-      '<button class="btn" id="btnLoc">เปลี่ยน Location</button>'
-    : '<div class="loc-label warn-text">ยังไม่ได้เลือก Location</div><div class="loc-hint">สแกน QR ของ Location หรือกดเลือก</div>' +
-      '<button class="btn primary" id="btnLoc">เลือก Location</button>';
+    ? '<div class="loc-label">' + (mv ? '📍 ปลายทาง (ย้ายไปที่)' : 'Location ปัจจุบัน') + '</div><div class="loc-code">' + esc(S.location) + '</div>' +
+      '<button class="btn" id="btnLoc">' + (mv ? 'เปลี่ยนปลายทาง' : 'เปลี่ยน Location') + '</button>'
+    : '<div class="loc-label warn-text">' + (mv ? 'ยังไม่ได้เลือกปลายทาง' : 'ยังไม่ได้เลือก Location') + '</div><div class="loc-hint">สแกน QR ของ Location ' + (mv ? 'ที่จะย้ายไป' : '') + 'หรือกดเลือก</div>' +
+      '<button class="btn primary" id="btnLoc">' + (mv ? 'เลือกปลายทาง' : 'เลือก Location') + '</button>';
   el.className = 'loc-card' + (S.location ? '' : ' empty');
   $('btnLoc').onclick = openLocationPicker;
   renderKdLoc();
@@ -362,8 +368,10 @@ function renderMsg() {
   var el = $('msg'); if (!el) return;
   if (!S.msg) { el.innerHTML = '<div class="msg idle">พร้อมสแกน — สแกน QR สินค้า เลือก Location แล้วกด บันทึก</div>'; return; }
   el.innerHTML = '<div class="msg ' + S.msg.type + '">' + S.msg.text +
-    (S.msg.camFor ? '<div class="msg-act"><button class="btn small" data-cam="' + esc(S.msg.camFor) + '">📷 ถ่ายรูปรายการนี้</button></div>' : '') + '</div>';
+    (S.msg.camFor || S.msg.moveFor ? '<div class="msg-act">' + (S.msg.camFor ? '<button class="btn small" data-cam="' + esc(S.msg.camFor) + '">📷 ถ่ายรูปรายการนี้</button>' : '') +
+      (S.msg.moveFor ? ' <button class="btn small warn" id="msgMove">🔁 ย้ายไปช่องอื่น</button>' : '') + '</div>' : '') + '</div>';
   bindPhotoButtons(el, function () { return null; });
+  if ($('msgMove')) $('msgMove').onclick = function () { startMoveFor(S.msg.moveFor); };
 }
 
 function renderSync() {
@@ -499,7 +507,8 @@ function handleScan(raw) {
   if (loc) {
     setLocation(loc);
     beep(true);
-    setMsg('ok', '📍 Location: <b>' + esc(loc) + '</b>' + (S.draft ? ' — กด <b>บันทึก</b> เพื่อยืนยัน' : ''));
+    if (S.moveMode && S.view === 'scan') setMsg('ok', '📍 ปลายทาง: <b>' + esc(loc) + '</b>' + (S.draft ? ' — กด <b>🔁 ย้าย</b> เพื่อยืนยัน' : ' — สแกน QR กล่องที่จะย้าย'));
+    else setMsg('ok', '📍 Location: <b>' + esc(loc) + '</b>' + (S.draft ? ' — กด <b>บันทึก</b> เพื่อยืนยัน' : ''));
     return;
   }
   if (S.view !== 'scan') return;
@@ -519,6 +528,7 @@ function handleScan(raw) {
     scanned_at: new Date().toISOString(), dupChecked: false, dup: null
   });
   checkDraftDup();
+  if (S.moveMode && !isStockScan()) { moveScanMsg(); return; }
   if (S.location && lotPkgCandidate(S.draft)) draftLotPkg(S.draft, S.location).then(function (list) {
     if (list.length && S.draft && S.draft._lp && S.draft._lp.loc === S.location) setMsg('warn', '⚠ Lot ' + esc(S.draft.lot_no) + ' · Pkg ' + esc(S.draft.pkg_ref) + ' ซ้ำกับ <b>' + esc(list.map(function (r) { return r.part_code; }).join(', ')) + '</b> ในช่อง ' + esc(S.location) + ' — ตรวจป้ายก่อนบันทึก');
   });
@@ -717,6 +727,7 @@ function renderDraft() {
   if (!d) { el.innerHTML = ''; return; }
   var dup = draftDup(d), pkgList = dup ? [] : draftSamePkg(d);
   var checking = !d.dupChecked && !!apiUrl() && !dup;
+  if (S.moveMode && !isStockScan()) { renderMoveDraft(el, d, dup, checking); return; }
   el.innerHTML = '<section class="draft-card' + (dup || (pkgList.length && !d.pkgChoice) ? ' bad' : '') + '">' +
     '<div class="draft-head"><span>สแกนแล้ว · ยังไม่บันทึก</span><button class="link" id="dCancel">ยกเลิก</button></div>' +
     '<div class="draft-part">' + esc(d.part_code || d.qr_raw) + '</div>' +
@@ -911,6 +922,7 @@ function saveDraft() {
   beep(!htw);
   setMsg(htw ? 'warn' : 'ok', '✔ ' + (stMode ? 'นับ ' : 'บันทึก ') + '<b>' + esc(item.part_code) + '</b>' + (item.qty !== '' ? ' × ' + esc(fmtQty(item.qty, item.unit)) : '') +
     ' → <b>' + esc(item.location) + '</b>' + (stMode && isPubLoc(item.location) ? pubPairText(item.part_code, item.lot_no) : '') + (htw ? '<br>' + htw : ''), stMode ? '' : item.scan_id);
+  if (!stMode && whWarnText(item.location, item.part_code)) { S.msg.moveFor = item.scan_id; renderMsg(); }
   if (htw) toast(htw.replace(/<[^>]+>/g, ''), 4000);
   refreshScanParts();
   if (stMode) flushCount(); else flush();
@@ -1406,11 +1418,13 @@ function locChip(r, editable, attr) {
 }
 
 function confirmMoveModal(rec, newLoc, onSave) {
+  var def = S.moveMode && S.view === 'scan' ? 1 : 0, ww = whWarnText(newLoc, rec.part_code);
   openModal('<h3>ย้าย Location</h3>' +
     '<div class="card-lite"><b>' + esc(rec.part_code || rec.qr_raw) + '</b>' + (rec.qty !== '' ? ' · ' + esc(fmtQty(rec.qty, rec.unit)) : '') +
-      '<div class="move-line"><span class="loc-pill">' + esc(rec.location) + '</span> → <span class="loc-pill new">' + esc(newLoc) + '</span></div></div>' +
+      '<div class="move-line"><span class="small muted">ต้นทาง</span> <span class="loc-pill">' + esc(rec.location) + '</span> → <span class="small muted">ปลายทาง</span> <span class="loc-pill new">' + esc(newLoc) + '</span></div>' +
+      (ww ? '<div class="small warn-text">' + ww.split('<br>')[0] + '</div>' : '') + '</div>' +
     '<label>เหตุผล</label><div class="reasons">' +
-      LOC_REASONS.map(function (x, i) { return '<label class="radio"><input type="radio" name="lreason" value="' + esc(x) + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(x) + '</label>'; }).join('') +
+      LOC_REASONS.map(function (x, i) { return '<label class="radio"><input type="radio" name="lreason" value="' + esc(x) + '"' + (i === def ? ' checked' : '') + '> ' + esc(x) + '</label>'; }).join('') +
     '</div><input id="lOther" class="field hidden" placeholder="ระบุเหตุผล">' +
     '<p class="muted small">ระบบเก็บ Location เดิม ผู้แก้ไข และเวลาไว้ในชีตเพื่อตรวจสอบย้อนหลัง</p>' +
     '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="mOk">ยืนยันย้าย</button></div>');
@@ -1564,9 +1578,68 @@ function checkDraftDup() {
     S.draft.dupChecked = true; S.draft.dup = rec || null; storeJson('pda_draft', S.draft);
     var after = draftDup(S.draft);
     renderDraft(); refreshScanParts();
+    if (S.moveMode) { if (!after || after.location !== shownLoc) moveScanMsg(); return; }
     if (after && after.location !== shownLoc) { beep(false); setMsg('err', dupMsg(after)); }
     else if (!after && shownLoc) { beep(true); setMsg('warn', 'ตรวจกับระบบแล้ว ไม่ซ้ำ — กด <b>บันทึก</b>'); }
   }, function (err) { if (err.network) S.online = false; });
+}
+
+// ---------- โหมดย้าย: ต้นทาง (ช่องที่กล่องอยู่ตอนนี้) → ปลายทาง (S.location) ----------
+function moveScanMsg() {
+  var d = S.draft; if (!d) return;
+  var dup = draftDup(d);
+  if (dup) {
+    beep(true);
+    setMsg('ok', '🔁 <b>' + esc(dup.part_code || d.part_code) + '</b> อยู่ที่ <b>' + esc(dup.location) + '</b> (ต้นทาง) — ' +
+      (!S.location ? 'สแกน/เลือกช่อง<b>ปลายทาง</b>' : dup.location === S.location ? 'อยู่ที่ปลายทางนี้แล้ว เลือกช่องอื่น' : 'กด <b>🔁 ย้าย → ' + esc(S.location) + '</b>'));
+  } else if (!d.dupChecked && apiUrl()) setMsg('warn', '🔎 กำลังหาต้นทางของ <b>' + esc(d.part_code || d.qr_raw) + '</b>…');
+  else { beep(false); setMsg('err', '❌ <b>' + esc(d.part_code || d.qr_raw) + '</b> ยังไม่ได้บันทึกไว้ที่ช่องไหน — ย้ายไม่ได้ (ใช้ 📥 เก็บเข้า)'); }
+}
+function renderMoveDraft(el, d, dup, checking) {
+  var src = dup ? dup.location : '', dst = S.location, pw = whOfPart(d.part_code);
+  function side(lbl, c, cls, empty) {
+    var w = c ? whOf(c) : '';
+    return '<div class="mr-side"><div class="mr-lbl">' + lbl + '</div>' + (c ? '<span class="loc-pill' + cls + '">' + esc(c) + '</span>' : '<span class="muted small">' + empty + '</span>') +
+      (w ? '<div class="mr-wh small" style="color:' + whColor(w) + '">' + esc(whShort(w)) + '</div>' : '') +
+      (w && pw ? (w === pw ? '<div class="small ok-text">✔ ตรงคลังพาร์ท</div>' : '<div class="small warn-text">⚠ ผิดคลังพาร์ท</div>') : '') + '</div>';
+  }
+  var ww = dst && dup && dst !== src ? whWarnText(dst, d.part_code) : '';
+  el.innerHTML = '<section class="draft-card move-draft' + (!dup && !checking ? ' bad' : '') + '">' +
+    '<div class="draft-head"><span>🔁 ย้ายกล่อง</span><button class="link" id="dCancel">ยกเลิก</button></div>' +
+    '<div class="draft-part">' + esc(d.part_code || d.qr_raw) + '</div>' +
+    itemLines(d, d.qty !== '' ? esc(fmtQty(d.qty, d.unit)) : '', dup ? '<span class="loc-pill">' + esc(src) + '</span>' : '') +
+    (pw ? '<div class="small muted">คลังของพาร์ท: <b style="color:' + whColor(pw) + '">' + esc(whShort(pw)) + '</b></div>' : '') +
+    '<div class="move-route">' + side('ต้นทาง', src, '', checking ? 'กำลังหา…' : 'ไม่พบ') + '<div class="mr-arrow">➜</div>' + side('ปลายทาง', dst, ' new', 'ยังไม่เลือก') + '</div>' +
+    (ww ? '<div class="dup-box">' + ww + '</div>' : '') +
+    (dup ? draftSuggestHtml(d) : '') +
+    (checking ? '<div class="muted small center">🔎 กำลังหาต้นทางจากระบบ…</div>'
+      : !dup ? '<div class="dup-box">❌ กล่องนี้ยังไม่ได้บันทึกไว้ที่ช่องไหน — ย้ายไม่ได้</div><div class="actions"><button class="btn" id="dToIn">📥 ไปโหมดเก็บเข้า</button><button class="btn" id="dCancel2">ยกเลิก</button></div>'
+      : !dst ? '<button class="btn warn save-btn" id="dPickLoc">📍 เลือกช่องปลายทาง</button>'
+      : dst === src ? '<div class="muted small center">อยู่ที่ ' + esc(dst) + ' อยู่แล้ว — เลือกช่องปลายทางอื่น</div><button class="btn save-btn" id="dPickLoc">📍 เปลี่ยนปลายทาง</button>'
+      : '<button class="btn primary save-btn" id="dMove">🔁 ย้าย ' + esc(src) + ' → ' + esc(dst) + '</button>') +
+  '</section>';
+  $('dCancel').onclick = function () { setDraft(null); setMsg('idle', 'ยกเลิกแล้ว — สแกนกล่องที่จะย้ายได้เลย'); focusScan(); };
+  if ($('dCancel2')) $('dCancel2').onclick = $('dCancel').onclick;
+  if ($('dMove')) $('dMove').onclick = moveDraftDup;
+  if ($('dPickLoc')) $('dPickLoc').onclick = openLocationPicker;
+  if ($('dToIn')) $('dToIn').onclick = function () { S.moveMode = false; S.msg = null; renderScan(); };
+  Array.prototype.forEach.call(el.querySelectorAll('[data-sugmore]'), function (b) {
+    b.onclick = function () { if (!S.draft) return; var k = b.getAttribute('data-sugmore') === 'same' ? 'sugSame' : 'sugEmpty'; S.draft[k] = !S.draft[k]; renderDraft(); };
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-sugloc]'), function (b) {
+    b.onclick = function () { var c = b.getAttribute('data-sugloc'); setLocation(c); if (S.location === c) moveScanMsg(); };
+  });
+}
+// หลังบันทึก (เช่น ผิดคลัง) → กด "ย้ายไปช่องอื่น" → เข้าโหมดย้าย พร้อมกล่องนั้นเป็นต้นทาง
+function startMoveFor(id) {
+  var r = findRecent(id); if (!r) { toast('ไม่พบรายการ'); return; }
+  S.outMode = false; S.moveMode = true; S.msg = null;
+  S.draft = { qr_raw: r.qr_raw, part_code: r.part_code, lot_no: r.lot_no, qty: r.qty, unit: r.unit, pkg_ref: r.pkg_ref,
+    scanned_at: new Date().toISOString(), dupChecked: false, dup: null };
+  storeJson('pda_draft', S.draft);
+  S.location = ''; store('pda_loc', '');
+  if (S.view !== 'scan') { S.view = 'scan'; render(); } else renderScan();
+  checkDraftDup(); moveScanMsg();
 }
 
 // ย้ายรายการเดิม (ที่ซ้ำ) มาที่ Location ปัจจุบัน — แก้ Location ของรายการเดิม ไม่สร้างรายการใหม่
@@ -1585,6 +1658,7 @@ function moveDraftDup() {
   confirmMoveModal(dup, target, function (note) {
     return api(stMode ? 'updateCountLocation' : 'updateLocation', dup.scan_id, target, S.user, note).then(function (rec) {
       if (!stMode) upsertRecent(rec, true);
+      if (MAP.items && MAP.items.length) { MAP.items.forEach(function (x) { if (x[9] === rec.scan_id) x[0] = rec.location; }); }
       applyServerLocation(rec); saveActiveRecent();
       if (stMode) loadCountScans(true);
       setDraft(null);
