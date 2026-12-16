@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1220'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1228'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -153,7 +153,7 @@ function render() {
   if (window.lcStopInline) { window.lcStopInline(); window.lcStopInline = null; } // ออกจากหน้านับลาเบล/วาดใหม่ → ปิดกล้อง
   if (window.prStopPoll) window.prStopPoll();
   if (!isMapView()) closeRackZoom();
-  if (!htOk()) { HT.mode = false; HT.sel = {}; HT.pin = ''; if ($('htBar')) $('htBar').remove(); }
+  if (!htOk()) { HT.mode = false; HT.sel = {}; HT.pin = ''; htBarRemove(); }
   var pending = pendingCount(), cur = viewInfo(S.view);
   $('app').innerHTML =
     '<header class="top">' +
@@ -2153,7 +2153,7 @@ function adminOn() {
 function adminTouch() { try { sessionStorage.setItem('pda_admin_until', String(Date.now() + ADMIN_IDLE_MS)); } catch (e) {} }
 function adminSet(on) {
   try { if (on) adminTouch(); else sessionStorage.removeItem('pda_admin_until'); } catch (e) {}
-  if (!on) { HT.mode = false; HT.sel = {}; HT.pin = ''; if ($('htBar')) $('htBar').remove(); }
+  if (!on) { HT.mode = false; HT.sel = {}; HT.pin = ''; htBarRemove(); }
   render();
 }
 function adminToggle() {
@@ -3417,7 +3417,7 @@ function htToggle(codes) {
 }
 function htBarRender() {
   var bar = $('htBar');
-  if (!HT.mode || !htOk()) { if (bar) bar.remove(); return; }
+  if (!HT.mode || !htOk()) { htBarRemove(); return; }
   if (!bar) { bar = document.createElement('div'); bar.id = 'htBar'; bar.className = 'ht-bar'; document.body.appendChild(bar); }
   var sel = htSelList(), hs = sel.map(function (c) { return HT.cells[c]; }).filter(Boolean), same = hs.length === sel.length && hs.every(function (h) { return h === hs[0]; });
   var keep = { cm: $('htCm') ? $('htCm').value : '', wh: htBarRender.wh || '' };
@@ -3464,7 +3464,12 @@ function htBarRender() {
   $('htFit').onclick = function () { htFitModal(''); };
   $('htDel').onclick = function () { locHideAsk(sel); };
   $('htHid').onclick = locHiddenModal;
+  htBarPad();
 }
+// แถบแอดมินลอยทับด้านล่างจอ → เว้นที่ท้ายหน้าเท่าความสูงแถบ ไม่งั้นแถวล่างสุด (เช่น CP-07, CP-08) เลื่อนขึ้นมาไม่ได้ / แตะไม่ได้
+function htBarPad() { var bar = $('htBar'); document.body.style.paddingBottom = bar ? (bar.offsetHeight + 16) + 'px' : ''; }
+function htBarRemove() { var bar = $('htBar'); if (bar) bar.remove(); document.body.style.paddingBottom = ''; }
+window.addEventListener('resize', function () { if ($('htBar')) htBarPad(); });
 // เตือนตอนเก็บของ: ความสูงพาร์ทเกินความสูงช่อง
 function htWarnText(loc, part) {
   var c = HT.cells[String(loc || '').toUpperCase()], h = HT.parts[String(part || '').toUpperCase()];
