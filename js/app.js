@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1342'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1345'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -768,6 +768,9 @@ function renderDraft() {
   $('dCam').onclick = function () { if (!S.draft) return; if (!S.draft.scan_id) { S.draft.scan_id = uid(); setDraft(S.draft); } pickPhoto(S.draft.scan_id, true, S.draft); };
   bindPhotoButtons(el, function () { return S.draft; });
   if ($('dPickLoc')) $('dPickLoc').onclick = openLocationPicker;
+  Array.prototype.forEach.call(el.querySelectorAll('[data-sugmore]'), function (b) {
+    b.onclick = function () { if (!S.draft) return; var k = b.getAttribute('data-sugmore') === 'same' ? 'sugSame' : 'sugEmpty'; S.draft[k] = !S.draft[k]; renderDraft(); };
+  });
   Array.prototype.forEach.call(el.querySelectorAll('[data-sugloc]'), function (b) {
     b.onclick = function () { var c = b.getAttribute('data-sugloc'); setLocation(c); if (S.location === c) setMsg('ok', '📍 Location: <b>' + esc(c) + '</b> (ช่องแนะนำ) — ตรวจแล้วกด <b>บันทึก</b>'); };
   });
@@ -807,14 +810,15 @@ function draftSuggest(part) {
 }
 function draftSuggestHtml(d) {
   var g = draftSuggest(d.part_code); if (!g || (!g.same.length && !g.empty.length && !g.w)) return '';
+  function more(k, open, n) { return '<button type="button" class="btn small sug-more" data-sugmore="' + k + '">' + (open ? '▲ ย่อ' : '▼ ดูทั้งหมด (+' + n + ')') + '</button>'; }
   function pill(c, extra) { return '<button type="button" class="loc-pill sug-pill' + (c === S.location ? ' on' : '') + '" data-sugloc="' + esc(c) + '">' + esc(c) + (extra ? ' <span class="small muted">' + extra + '</span>' : '') + '</button>'; }
   return '<div class="draft-sug"><div class="small"><b>📍 ช่องแนะนำ</b>' + (g.w ? ' · คลัง <span class="wh-tag" style="background:' + whColor(g.w) + '">' + esc(whShort(g.w)) + '</span>' : '') +
       (g.need ? ' · สูง ' + g.need + ' ซม.' : '') + ' <span class="muted">(แตะเพื่อเลือก)</span></div>' +
-    (g.same.length ? '<div class="sug-row"><span class="small muted">มีพาร์ทนี้อยู่แล้ว:</span> ' + g.same.slice(0, 4).map(function (c) {
+    (g.same.length ? '<div class="sug-row' + (d.sugSame ? ' sug-all' : '') + '"><span class="small muted">มีพาร์ทนี้อยู่แล้ว (' + g.same.length + '):</span> ' + g.same.slice(0, d.sugSame ? g.same.length : 4).map(function (c) {
       var h = g.have[c]; return pill(c, h.app ? h.app + ' กล่อง' : 'Kingdee');
-    }).join(' ') + (g.same.length > 4 ? ' <span class="small muted">+' + (g.same.length - 4) + '</span>' : '') + '</div>' : '') +
-    (g.empty.length ? '<div class="sug-row"><span class="small muted">ช่องว่าง' + (g.w ? 'ในคลังนี้' : g.same.length ? 'ในโซนเดียวกัน' : '') + (g.noFit ? ' (ไม่มีช่องที่สูงพอ — ไม่ดูความสูง)' : '') + ':</span> ' +
-      g.empty.slice(0, 6).map(function (c) { return pill(c, HT.cells[c] ? HT.cells[c] + ' ซม.' : ''); }).join(' ') + (g.empty.length > 6 ? ' <span class="small muted">+' + (g.empty.length - 6) + ' ช่อง</span>' : '') + '</div>'
+    }).join(' ') + (g.same.length > 4 ? ' ' + more('same', d.sugSame, g.same.length - 4) : '') + '</div>' : '') +
+    (g.empty.length ? '<div class="sug-row' + (d.sugEmpty ? ' sug-all' : '') + '"><span class="small muted">ช่องว่าง' + (g.w ? 'ในคลังนี้' : g.same.length ? 'ในโซนเดียวกัน' : '') + ' (' + g.empty.length + ')' + (g.noFit ? ' (ไม่มีช่องที่สูงพอ — ไม่ดูความสูง)' : '') + ':</span> ' +
+      g.empty.slice(0, d.sugEmpty ? g.empty.length : 6).map(function (c) { return pill(c, HT.cells[c] ? HT.cells[c] + ' ซม.' : ''); }).join(' ') + (g.empty.length > 6 ? ' ' + more('empty', d.sugEmpty, g.empty.length - 6) : '') + '</div>'
       : g.w ? '<div class="small warn-text">ไม่มีช่องว่างในคลังนี้</div>' : '') +
   '</div>';
 }
