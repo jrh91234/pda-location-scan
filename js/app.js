@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261215-1529'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-0819'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -8170,7 +8170,12 @@ function exportStockCount() {
 // moves: [at, type(in|out|move), part, lot, from, to, qty, unit, name, match(ok|kd_only|auto)] · auto = Kingdee จ่ายออกยอดตรงกล่องในผัง เซิร์ฟเวอร์หักกล่องออกให้แล้ว
 var KDM = { moves: storeJson('pda_kdm') || [], appOnly: [], lastPoll: '', snapAt: '', err: '', loadedAt: 0, loading: false,
   range: store('pda_kdm_range') || 'today', more: 0, trail: store('pda_kdm_trail') !== '0',
-  from: store('pda_kdm_from') || '', to: store('pda_kdm_to') || '', rm: [], rmKey: '', rmLoading: false, rmErr: '' };
+  from: store('pda_kdm_from') || '', to: store('pda_kdm_to') || '', rm: [], rmKey: '', rmLoading: false, rmErr: '',
+  shift: store('pda_kdm_shift') || 'all' };
+// กะ: เช้า 08:00–19:59 · ดึก 20:00–07:59 (กะดึกนับเป็นวันทำงานที่เริ่ม 08:00 ของวันก่อนหน้า)
+var KDM_SHIFTS = [['all', 'ทุกกะ'], ['day', '☀️ กะเช้า 08–20'], ['night', '🌙 กะดึก 20–08']];
+function kdmShiftOf(at) { var h = Number(String(at).slice(11, 13)); return h >= 8 && h < 20 ? 'day' : 'night'; }
+function kdmShiftName(k) { return k === 'day' ? 'กะเช้า' : k === 'night' ? 'กะดึก' : ''; }
 var KDM_RANGES = [['hour', '1 ชม.'], ['today', 'วันนี้'], ['yday', 'เมื่อวาน'], ['7d', '7 วัน'], ['custom', '📅 เลือกวัน'], ['all', 'ล่าสุดทั้งหมด']];
 function kdmAddDay(d, n) { var t = new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000); return t.toISOString().slice(0, 10); }
 // ช่วงที่ต้องถามเซิร์ฟเวอร์ (วันทำงาน 08:00 → 08:00 วันถัดไป) · null = ใช้ข้อมูลล่าสุดที่โหลดไว้
@@ -8229,6 +8234,10 @@ function kdmLatestSet() {
   return s;
 }
 function kdmFiltered() {
+  var sh = KDM.shift, list = kdmFilteredRange();
+  return sh === 'day' || sh === 'night' ? list.filter(function (m) { return kdmShiftOf(m[0]) === sh; }) : list;
+}
+function kdmFilteredRange() {
   var r = KDM.range, now = Date.now(), today = workDay(), bd = kdmBounds();
   if (bd) {
     if (KDM.rmKey !== bd.key) { loadKdRange(); return []; }
@@ -8270,9 +8279,13 @@ function renderKdMoves() {
       '</div><div class="kdm-ranges">' + KDM_RANGES.map(function (r) {
         return '<button type="button" data-kdmr="' + r[0] + '" class="find-zone' + (KDM.range === r[0] ? ' on' : '') + '">' + r[1] + '</button>';
       }).join('') + '</div>' +
+      '<div class="kdm-ranges kdm-shifts">' + KDM_SHIFTS.map(function (r) {
+        return '<button type="button" data-kdms="' + r[0] + '" class="find-zone' + (KDM.shift === r[0] ? ' on' : '') + '">' + r[1] + '</button>';
+      }).join('') + '</div>' +
       (KDM.range === 'custom' ? '<div class="kdm-dates"><label>ตั้งแต่ <input type="date" id="kdmFrom" class="field" value="' + esc(bd0 ? bd0.from : '') + '" max="' + workDay() + '"></label>' +
         '<label>ถึง <input type="date" id="kdmTo" class="field" value="' + esc(bd0 ? bd0.to : '') + '" max="' + workDay() + '"></label></div>' : '') +
       (bd0 ? '<div class="small kdm-rangeinfo">📅 ' + esc(fmtWhen(bd0.since)) + ' → ' + esc(fmtWhen(bd0.until)) + ' <span class="muted">(วันทำงานเริ่ม 08:00)</span>' +
+        (KDM.shift !== 'all' ? ' · <b>' + (KDM.shift === 'day' ? '☀️ เฉพาะกะเช้า 08:00–19:59' : '🌙 เฉพาะกะดึก 20:00–07:59') + '</b>' : '') +
         (KDM.rmLoading ? ' · ⏳ กำลังโหลด…' : '') + (KDM.rmErr ? ' <span class="err-text">⚠ ' + esc(KDM.rmErr) + '</span>' : '') + '</div>' : '') + status +
     (list.length ? '<div class="small kdm-sum">🟢 เข้า ' + n.in + ' · 🔴 ออก ' + n.out + ' · 🟠 ย้าย ' + n.move + (n.flag ? ' · <span class="kdm-flag">ไม่ได้สแกน ' + n.flag + '</span>' : '') + '</div>' +
       '<div class="find-list">' + list.slice(0, lim).map(function (m) { return kdmRowHtml(m); }).join('') + '</div>' +
@@ -8288,6 +8301,12 @@ function renderKdMoves() {
     '</div>';
   if (el._html === html) return;
   el._html = html; el.innerHTML = html;
+  Array.prototype.forEach.call(el.querySelectorAll('[data-kdms]'), function (b) {
+    b.onclick = function () {
+      KDM.shift = b.getAttribute('data-kdms'); store('pda_kdm_shift', KDM.shift); KDM.more = 0;
+      renderKdMoves(); if (MAP.data) renderMapGrid();
+    };
+  });
   Array.prototype.forEach.call(el.querySelectorAll('[data-kdmr]'), function (b) {
     b.onclick = function () {
       KDM.range = b.getAttribute('data-kdmr'); store('pda_kdm_range', KDM.range); KDM.more = 0;
@@ -8339,7 +8358,7 @@ function kdmDailyHtml(list) {
   if (!list.length) return '';
   var rows = kdmDaily(list), t = { in: 0, out: 0, move: 0, nTrips: 0, mins: 0 };
   rows.forEach(function (e) { t.in += e.in; t.out += e.out; t.move += e.move; t.nTrips += e.nTrips; t.mins += e.mins; });
-  return '<details class="kdm-daily"' + (store('pda_kdm_daily') === '1' ? ' open' : '') + ' id="kdmDaily"><summary>📊 สรุปรายวัน · เวลาโฟล์คลิฟท์ ≈ <b>' + kdmMinText(t.mins) + '</b>' + (rows.length > 1 ? ' (' + rows.length + ' วัน)' : '') + '</summary>' +
+  return '<details class="kdm-daily"' + (store('pda_kdm_daily') === '1' ? ' open' : '') + ' id="kdmDaily"><summary>📊 สรุปรายวัน' + (KDM.shift !== 'all' ? ' (' + kdmShiftName(KDM.shift) + ')' : '') + ' · เวลาโฟล์คลิฟท์ ≈ <b>' + kdmMinText(t.mins) + '</b>' + (rows.length > 1 ? ' (' + rows.length + ' วัน)' : '') + '</summary>' +
     '<div class="kdm-minrow small">เวลาต่อเที่ยว <input type="number" id="kdmMin" class="field" min="0.5" max="60" step="0.5" value="' + KDM.min + '"> นาที' +
       ' <button type="button" class="btn small" id="kdmXlsx">⬇ Excel</button></div>' +
     '<div class="kd-scroll"><table class="kd-table kdm-dtable"><thead><tr><th>วันทำงาน</th><th class="num">🟢 เข้า</th><th class="num">🔴 ออก</th><th class="num">🟠 ย้าย</th><th class="num">เที่ยว*</th><th class="num">เวลา</th><th class="num">ชม.ยุ่งสุด</th></tr></thead><tbody>' +
@@ -8368,12 +8387,13 @@ function exportKdmDaily() {
     var ws3 = XLSX.utils.json_to_sheet(Object.keys(hrs).sort().map(function (k) { var a = k.split('|'); return { 'วันทำงาน': a[0], 'ชั่วโมง': a[1] + ':00', 'รายการ': hrs[k] }; }));
     XLSX.utils.book_append_sheet(wb, ws3, 'ตามชั่วโมง');
     var ws2 = XLSX.utils.json_to_sheet(list.slice().reverse().map(function (m) {
-      return { 'เวลา': m[0], 'วันทำงาน': workShiftDate(m[0]), 'ประเภท': (KDM_TYPE[m[1]] || ['', m[1]])[1], 'รหัส': m[2], 'Lot': m[3], 'จากช่อง': m[4], 'ไปช่อง': m[5], 'จำนวน': m[6], 'หน่วย': m[7], 'ชื่อ': m[8], 'Spec': kdSpecOf(m[2]),
+      return { 'เวลา': m[0], 'วันทำงาน': workShiftDate(m[0]), 'กะ': kdmShiftName(kdmShiftOf(m[0])), 'ประเภท': (KDM_TYPE[m[1]] || ['', m[1]])[1], 'รหัส': m[2], 'Lot': m[3], 'จากช่อง': m[4], 'ไปช่อง': m[5], 'จำนวน': m[6], 'หน่วย': m[7], 'ชื่อ': m[8], 'Spec': kdSpecOf(m[2]),
         'ในแอป': m[9] === 'auto' ? 'หักออกจากผังอัตโนมัติ' : m[9] === 'ok' ? 'สแกนแล้ว' : m[9] === 'kd_only' ? 'ไม่ได้สแกน' : '' };
     }));
-    ws2['!cols'] = [19, 11, 7, 14, 12, 12, 12, 10, 6, 30, 16, 10].map(function (w) { return { wch: w }; });
+    ws2['!cols'] = [19, 11, 7, 7, 14, 12, 12, 12, 10, 6, 30, 16, 10].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws2, 'รายการ');
     var bd = kdmBounds(), tag = bd ? bd.from + (bd.to !== bd.from ? '_' + bd.to : '') : workDay();
+    if (KDM.shift !== 'all') tag += '-' + kdmShiftName(KDM.shift);
     XLSX.writeFile(wb, 'Kingdee-เข้าออก-' + tag + '.xlsx');
   }, function (err) { toast('โหลดตัวสร้าง Excel ไม่ได้: ' + err.message, 3000); });
 }
