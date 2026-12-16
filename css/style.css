@@ -1188,3 +1188,6 @@ body.tv-mode .map-zone-dock { display: none !important; }
   main.view-stock > .stk-tag-side ~ .map-zone-dock { grid-row: 2; }
   main.view-stock > .stk-tag-side ~ .map-zone-dock ~ #mapOut { grid-row: 3 / span 3; }
 }
+.kd-cap-t .wh-tag { max-width: 104px; margin-left: 0; }
+#kdCapW .kd-cap-mini { width: 24px; }
+#kdCapW .kd-cap-t th, #kdCapW .kd-cap-t td { padding: 3px 3px; }

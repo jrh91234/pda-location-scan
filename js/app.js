@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1253'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1256'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3479,14 +3479,33 @@ function htWarnText(loc, part) {
 // ใช้: ไฮไลต์ช่องของคลังที่เลือก · แถบสีคลังใต้ช่อง + ป้ายชื่อคลังที่หัวแถว · เตือนของผิดคลัง (Kingdee) · แนะนำช่องว่างในคลังเดียวกันตอนเก็บของ
 function whOf(c) { return (HT.whs || {})[c] || ''; }
 function whAny() { for (var k in (HT.whs || {})) return true; return false; }
-function whShort(w) { return typeof kdPubWhShort === 'function' ? kdPubWhShort(w) : w; }
-function whColor(w) { var h = 0; String(w).split('').forEach(function (ch) { h = (h * 31 + ch.charCodeAt(0)) % 360; }); return 'hsl(' + h + ',70%,45%)'; }
+function whShort(w) { return whIcon(w) + ' ' + kdPubWhShort(w); }
+// โลโก้คลัง = สายผลิตภัณฑ์ (🚗 Automobile · ⚡ Electric/Electronic) + ประเภท (📦 รอแพ็ค · ✅ FG · 🔧 รอประกอบ · 🤝 ลูกค้าส่งมา · 🛒 ซื้อมา · 🧱 วัตถุดิบ …)
+function whIcon(w) {
+  var n = String(w || '').toLowerCase(), a = '', b = '';
+  if (/auto/.test(n)) a = '🚗'; else if (/electr/.test(n)) a = '⚡';
+  if (/assembl/.test(n)) b = '🔧'; else if (/packag/.test(n)) b = '📦'; else if (/\bfg\b|finished/.test(n)) b = '✅';
+  else if (/customer/.test(n)) b = '🤝'; else if (/purchas/.test(n)) b = '🛒'; else if (/raw/.test(n)) b = '🧱';
+  else if (/scrap/.test(n)) b = '♻️'; else if (/return|reject|defect|\bng\b/.test(n)) b = '⛔'; else if (/semi/.test(n)) b = '⚙️';
+  return (a + b) || '🏭';
+}
+// สีคลัง: ไล่จากชุดสีที่ต่างกันชัด ตามลำดับชื่อคลัง (คลังที่เรียงติดกันได้สีต่างกันมาก) · ชื่อที่ไม่อยู่ในรายการ ใช้ hash
+var WH_PAL = ['#1565c0', '#d32f2f', '#2e7d32', '#ef6c00', '#6a1b9a', '#00838f', '#ad1457', '#5d4037', '#283593', '#827717', '#37474f', '#e91e63', '#00695c', '#212121'];
+function whColor(w) {
+  if (whColor.rows !== KD.rows || whColor.whs !== HT.whs) { // ผังเรียกทุกช่อง: คำนวณรายชื่อใหม่เมื่อข้อมูลเปลี่ยนเท่านั้น
+    whColor.rows = KD.rows; whColor.whs = HT.whs; whColor.names = whNames();
+  }
+  var names = whColor.names, key = names.join('|');
+  if (whColor.key !== key) { whColor.key = key; whColor.map = {}; names.forEach(function (x, i) { whColor.map[x] = WH_PAL[i % WH_PAL.length]; }); }
+  if (whColor.map[w]) return whColor.map[w];
+  var h = 0; String(w).split('').forEach(function (ch) { h = (h * 31 + ch.charCodeAt(0)) % 9973; }); return WH_PAL[h % WH_PAL.length];
+}
 // รายชื่อคลัง: จาก Kingdee + ที่กำหนดไว้แล้ว
 function whNames() {
   var o = {};
   (KD.rows || []).forEach(function (r) { if (r[7]) o[r[7]] = 1; });
   Object.keys(HT.whs || {}).forEach(function (c) { o[HT.whs[c]] = 1; });
-  return Object.keys(o).sort(function (a, b) { return whShort(a) < whShort(b) ? -1 : 1; });
+  return Object.keys(o).sort(function (a, b) { return kdPubWhShort(a) < kdPubWhShort(b) ? -1 : 1; });
 }
 function whCellBar(c) { var w = whOf(c); return w ? '<i class="whb" style="background:' + whColor(w) + '"></i>' : ''; }
 // ป้ายชื่อคลังที่หัวแถวชั้นวาง (จำนวนช่องต่อคลัง)
@@ -6139,7 +6158,7 @@ function renderKdCap() {
     '<details id="kdCapW"' + (KDCAP.wOpen ? ' open' : '') + '><summary class="small">แยกตามคลัง <span class="muted">(คลังที่กำหนดให้ช่อง)</span></summary>' +
       (!whAny() ? '<div class="small muted">ยังไม่ได้กำหนดคลังให้ช่อง — แอดมิน: 📏 ความสูง / 🏭 คลังช่อง → ลากเลือกช่อง → 🏭 ตั้งคลัง</div>' :
       '<table class="kd-cap-t"><thead><tr><th>คลัง</th><th>ทั้งหมด</th><th>ใช้แล้ว</th><th>ว่าง</th><th>Kingdee</th><th>แอป</th><th></th></tr></thead><tbody>' +
-      Object.keys(whs).sort(function (a, b) { return !a ? 1 : !b ? -1 : whShort(a) < whShort(b) ? -1 : 1; }).map(function (w) {
+      Object.keys(whs).sort(function (a, b) { return !a ? 1 : !b ? -1 : kdPubWhShort(a) < kdPubWhShort(b) ? -1 : 1; }).map(function (w) {
         var o = whs[w], p = pct(o.used, o.n);
         return '<tr' + (w ? '' : ' class="muted"') + '><td>' + (w ? '<span class="wh-tag" style="background:' + whColor(w) + ';margin-left:0" title="' + esc(w) + '">' + esc(whShort(w)) + '</span>' : 'ยังไม่กำหนด') + (o.bad ? ' <b class="err-text" title="ผิดคลัง">⚠' + o.bad + '</b>' : '') + '</td>' +
           '<td>' + fmt(o.n) + '</td><td>' + fmt(o.used) + '</td><td class="kd-cap-free">' + fmt(o.n - o.used) + '</td><td>' + o.k + '</td><td>' + o.a + '</td>' +
