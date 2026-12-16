@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1709'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1758'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -226,13 +226,14 @@ function renderScan() {
           '<button type="button" data-io="move" class="' + (S.moveMode ? 'active mv' : '') + '">🔁 ย้าย</button>' +
           '<button type="button" data-io="out" class="' + (S.outMode ? 'active out' : '') + '">📤 เอาออก</button></div>') +
     (S.outMode ? '<section class="out-card"><b>📤 โหมดเอาออก</b><div class="small">สแกน QR กล่องที่จะเอาออกจาก Location (เบิกไปผลิต / ย้ายไปคลังอื่น ฯลฯ) · ไม่ต้องเลือก Location</div></section>'
-      : (S.moveMode ? '<section class="move-card"><b>🔁 โหมดย้าย Location</b><div class="small">① สแกน QR กล่อง → ระบบหา<b>ต้นทาง</b>ให้ ② สแกน/เลือกช่อง<b>ปลายทาง</b> ③ กด <b>ย้าย</b></div></section>' : '') +
+      : (S.moveMode ? '<section class="move-card"><b>🔁 โหมดย้าย Location</b><div class="small">① สแกน QR กล่อง → ระบบหา<b>ต้นทาง</b>ให้ ② สแกน/เลือกช่อง<b>ปลายทาง</b> ③ กด <b>ย้าย</b></div>' +
+          '<button type="button" class="btn small mv-src-btn" id="mvSrcPick">📍 ไม่มี QR? เลือกช่องต้นทาง แล้วเลือกพาร์ทในช่อง</button></section>' : '') +
         '<section id="locCard" class="loc-card"></section>') +
     '<div id="kdLoc"></div>' +
     '<section class="scan-box">' +
-      (stMode ? '<div class="ac-wrap scan-ac">' : '') +
-      '<input id="scanInput" class="scan-input" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + (stMode ? 'สแกน หรือกด ⌨ แล้วพิมพ์ รหัส / ชื่อพาร์ท' : 'กดปุ่มสแกนที่ตัวเครื่อง') + '">' +
-      (stMode ? '<div id="scanSug" class="ac-list hidden" role="listbox"></div></div>' : '') +
+      '<div class="ac-wrap scan-ac">' +
+      '<input id="scanInput" class="scan-input" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + (stMode ? 'สแกน หรือกด ⌨ แล้วพิมพ์ รหัส / ชื่อพาร์ท' : 'กดปุ่มสแกน หรือกด ⌨ พิมพ์ รหัส / ชื่อ / Spec') + '">' +
+      '<div id="scanSug" class="ac-list hidden" role="listbox"></div></div>' +
       '<button id="btnType" class="btn ghost" title="พิมพ์รหัสเอง">⌨</button>' +
     '</section>' +
     '<button id="btnCam" class="btn cam-btn">📸 สแกนด้วยกล้อง (โทรศัพท์)</button>' +
@@ -242,6 +243,7 @@ function renderScan() {
     '<section><div class="sec-title"><span>' + (stMode ? 'รายการนับสต๊อกล่าสุด (เครื่องนี้)' : 'รายการล่าสุด (เครื่องนี้)') + '</span><span id="count" class="muted"></span></div>' +
     '<div id="recent"></div></section>';
 
+  if ($('mvSrcPick')) $('mvSrcPick').onclick = pickMoveSource;
   if ($('exitStockMode')) $('exitStockMode').onclick = function () { leaveCellGuard(function () { var loc = S.location; setBackTo(''); setDraft(null); S.view = 'stock'; render(); if (loc) setTimeout(function () { mapGotoCell(loc); }, 300); }); };
   var inp = $('scanInput');
   inp.addEventListener('keydown', function (e) {
@@ -254,7 +256,7 @@ function renderScan() {
   // การสแกนครั้งถัดไปจึงเริ่มในช่องว่างเสมอ ไม่ไปต่อท้ายครั้งก่อน
   inp.addEventListener('input', function () {
     clearTimeout(scanIdleTimer);
-    if (inp.getAttribute('inputmode') === 'text') { if (stMode) scanSuggestShow(inp.value); return; } // พิมพ์เอง → รอ Enter
+    if (inp.getAttribute('inputmode') === 'text') { scanSuggestShow(inp.value); return; } // พิมพ์เอง → แสดงรายการพาร์ท แล้วรอเลือก / Enter
     scanIdleTimer = setTimeout(commitScanInput, SCAN_IDLE_MS);
   });
   $('btnCam').onclick = function () { openCameraScanner(handleScan, S.outMode || S.moveMode ? {} : { onEach: camContinuous }); };
@@ -268,7 +270,7 @@ function renderScan() {
       renderScan();
     };
   });
-  if (stMode) inp.addEventListener('blur', function () { setTimeout(scanSuggestHide, 200); });
+  inp.addEventListener('blur', function () { setTimeout(function () { if (document.activeElement !== inp) scanSuggestHide(); }, 200); });
   $('btnType').onclick = function () {
     inp.setAttribute('inputmode', 'text');
     inp.blur(); setTimeout(function () { inp.focus(); }, 30);
@@ -288,13 +290,13 @@ function scanSuggestShow(q) {
   var box = $('scanSug'); if (!box) return;
   q = String(q || '');
   if (looksLikeScan(q)) { scanSuggestHide(); return; }
-  var list = suggestParts(q, 8);
+  var list = scanSuggestList(q, 8);
   if (!list.length) { scanSuggestHide(); return; }
-  box.innerHTML = list.map(function (code, i) {
-    var b = partNameSpec(code);
+  box.innerHTML = list.map(function (e, i) {
+    var code = e.part, b = partNameSpec(code), name = e.name || b[0], spec = e.spec || b[1];
     return '<button type="button" class="ac-item' + (i === 0 ? ' active' : '') + '" data-code="' + esc(code) + '">' +
-      '<span class="ac-code">' + markQ(code, q) + '</span>' + (b[0] ? '<span class="ac-name">' + markQ(b[0], q) + '</span>' : '') +
-      (b[1] ? '<span class="ac-spec">' + markQ(b[1], q) + '</span>' : '') + pkwChipHtml(code, q) + '</button>';
+      '<span class="ac-code">' + markQ(code, q) + (e.n ? ' <span class="small muted">· Kingdee ' + e.n + ' ช่อง</span>' : '') + '</span>' + (name ? '<span class="ac-name">' + markQ(name, q) + '</span>' : '') +
+      (spec ? '<span class="ac-spec">' + markQ(spec, q) + '</span>' : '') + pkwChipHtml(code, q) + '</button>';
   }).join('');
   box.classList.remove('hidden');
   Array.prototype.forEach.call(box.querySelectorAll('.ac-item'), function (b) {
@@ -313,9 +315,18 @@ function scanSuggestReveal(box) {
   box.style.maxHeight = Math.max(120, Math.min(free, vh * 0.5)) + 'px';
 }
 if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { var b = $('scanSug'); if (b && !b.classList.contains('hidden')) scanSuggestReveal(b); });
+// รายการค้นหาแบบหน้า Kingdee: ค้นจากยอด Kingdee (รหัส · ชื่อ · Spec · บอกจำนวนช่อง) ก่อน แล้วเติมพาร์ทจาก BOM ที่ Kingdee ไม่มี
+function scanSuggestList(q, max) {
+  q = String(q || '').trim(); if (q.length < 2) return [];
+  var out = kdPartSearch(q, max), seen = {};
+  out.forEach(function (e) { seen[String(e.part).toUpperCase()] = 1; });
+  if (out.length < max) suggestParts(q, max).forEach(function (c) { if (out.length < max && !seen[String(c).toUpperCase()]) { seen[String(c).toUpperCase()] = 1; out.push({ part: c, n: 0 }); } });
+  return out;
+}
 function pickScanPart(code) {
   var inp = $('scanInput'); scanSuggestHide();
   if (inp) { inp.value = ''; inp.setAttribute('inputmode', 'none'); inp.blur(); }
+  if (!isStockScan()) { pickPartForMode(code); return; }
   var id = uid();
   setDraft({ qr_raw: ['MANUAL', code, '', '', '', id.slice(0, 8)].join('|'), part_code: code, lot_no: '', qty: '', unit: '', pkg_ref: '',
     scanned_at: new Date().toISOString(), dupChecked: false, dup: null });
@@ -326,18 +337,128 @@ function pickScanPart(code) {
 function commitScanInput() {
   clearTimeout(scanIdleTimer);
   var inp = $('scanInput'); if (!inp) return;
-  if (isStockScan() && inp.getAttribute('inputmode') === 'text') {
+  if (inp.getAttribute('inputmode') === 'text') {
     var t = inp.value.trim();
     if (t.length >= 2 && !looksLikeScan(t)) {
-      var act = document.querySelector('#scanSug .ac-item.active');
-      var code = act ? act.getAttribute('data-code') : (partKnown(t.toUpperCase()) ? t.toUpperCase() : (suggestParts(t, 2).length === 1 ? suggestParts(t, 2)[0] : ''));
+      var act = document.querySelector('#scanSug .ac-item.active'), one = scanSuggestList(t, 2);
+      var code = act ? act.getAttribute('data-code') : (partKnown(t.toUpperCase()) ? t.toUpperCase() : (one.length === 1 ? one[0].part : ''));
       if (code) { pickScanPart(code); return; }
-      scanSuggestShow(t); return; // ยังไม่ชัดเจน → เลือกจากรายการ
+      if (isStockScan() || one.length) { scanSuggestShow(t); return; } // ยังไม่ชัดเจน → เลือกจากรายการ
     }
   }
   var v = inp.value; inp.value = '';
   if (inp.getAttribute('inputmode') === 'text') { inp.setAttribute('inputmode', 'none'); inp.blur(); setTimeout(focusScan, 50); }
   handleScan(v);
+}
+
+// พิมพ์แล้วเลือกพาร์ท (โหมดเก็บเข้า / ย้าย / เอาออก)
+// เก็บเข้า → สร้างรายการรอบันทึกแบบกรอกเอง แล้วใส่ยอด
+// ย้าย / เอาออก → แสดงกล่องของพาร์ทนี้ที่อยู่ในแอปให้เลือก (เหมือนสแกน QR กล่องนั้น) · ไม่มีในแอป: ย้ายตามต้นทาง Kingdee ได้
+function pickPartForMode(code) {
+  if (!S.moveMode && !S.outMode) {
+    var id = uid();
+    setDraft({ qr_raw: ['MANUAL', code, '', '', '', id.slice(0, 8)].join('|'), part_code: code, lot_no: '', qty: '', unit: '', pkg_ref: '',
+      scanned_at: new Date().toISOString(), dupChecked: true, dup: null });
+    beep(true);
+    setMsg('warn', 'เลือก <b>' + esc(code) + '</b> แล้ว — ใส่ยอด ' + (S.location ? 'แล้วกด <b>บันทึก</b>' : 'เลือก Location แล้วกด <b>บันทึก</b>'));
+    editDraftQty(); return;
+  }
+  var out = S.outMode;
+  setMsg('idle', '🔎 กำลังหากล่องของ <b>' + esc(code) + '</b> ในแอป…');
+  api('getPartPackages', code).then(function (d) {
+    var rows = (d && d.rows) || [];
+    if (rows.length === 1) { closeModal(); usePartBox(rows[0]); return; }
+    if (!rows.length) {
+      if (out) { beep(false); setMsg('err', '❌ ไม่มีกล่องของ <b>' + esc(code) + '</b> ใน Location ใดในแอป' + kdWhereHtml(code)); return; }
+      var id = uid(); // ไม่มีในแอป → ย้ายตาม Kingdee (เลือกช่องต้นทางจาก Kingdee หรือเลือกเอง)
+      setDraft({ qr_raw: ['MANUAL', code, '', '', '', id.slice(0, 8)].join('|'), part_code: code, lot_no: '', qty: '', unit: '', pkg_ref: '',
+        scanned_at: new Date().toISOString(), dupChecked: true, dup: null });
+      moveScanMsg(); return;
+    }
+    openModal('<h3>' + (out ? '📤 เลือกกล่องที่จะเอาออก' : '🔁 เลือกกล่องที่จะย้าย') + '</h3>' +
+      '<div class="small muted">' + esc(code) + ' · ' + rows.length + ' กล่อง ใน ' + d.locationCount + ' Location</div>' +
+      '<div class="pkg-list">' + rows.map(function (r, i) {
+        return '<button class="pkg-row" data-pbox="' + i + '"><span class="loc-pill">' + esc(r.location) + '</span>' +
+          '<span class="pkg-mid">' + (r.lot_no ? 'Lot ' + esc(r.lot_no) + lotKdTag(r) : '') + (r.pkg_ref ? ' · Pkg ' + esc(r.pkg_ref) : '') + '</span>' +
+          '<b>' + esc(fmtQty(r.qty, r.unit) || '-') + '</b></button>';
+      }).join('') + '</div>' +
+      '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button></div>');
+    $('mCancel').onclick = function () { closeModal(); setMsg('idle', 'ยกเลิกแล้ว'); };
+    Array.prototype.forEach.call($('modal').querySelectorAll('[data-pbox]'), function (b) {
+      b.onclick = function () { closeModal(); usePartBox(rows[Number(b.getAttribute('data-pbox'))]); };
+    });
+    setMsg('warn', 'เลือกกล่องของ <b>' + esc(code) + '</b> ที่จะ' + (out ? 'เอาออก' : 'ย้าย'));
+  }, function (err) { beep(false); setMsg('err', 'ค้นหาไม่ได้: ' + esc(err.message)); });
+}
+// เลือกกล่องจากรายการ = เหมือนสแกน QR ของกล่องนั้น
+function usePartBox(r) {
+  if (S.outMode) { outLookup(r.qr_raw, null); return; }
+  if (/^MANUAL\|/.test(r.qr_raw)) { // กล่องที่กรอกเอง: parse QR ไม่ได้ → ใช้ข้อมูลจากชีตตรงๆ
+    setDraft({ qr_raw: r.qr_raw, part_code: r.part_code, lot_no: r.lot_no, qty: r.qty, unit: r.unit, pkg_ref: r.pkg_ref,
+      scanned_at: new Date().toISOString(), dupChecked: true, dup: r });
+    moveScanMsg(); return;
+  }
+  handleScan(r.qr_raw);
+}
+// โหมดย้าย ไม่มี QR ให้สแกน: เลือกช่องต้นทางก่อน → แสดงของในช่องนั้น (กล่องในแอป + ยอด Kingdee ที่ยังไม่มีในแอป) ให้เลือก
+function pickMoveSource() {
+  openLocationPicker({ title: '📍 เลือกช่องต้นทาง (ของอยู่ที่ไหนตอนนี้)', current: (S.draft && S.draft.kdSrc) || '', onPick: openSrcItems });
+}
+function openSrcItems(loc) {
+  openModal('<h3>📦 ของในช่อง <span class="loc-pill">' + esc(loc) + '</span></h3><div class="center muted pad">กำลังโหลด…</div>' +
+    '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
+  $('mCancel').onclick = closeModal;
+  var kdRows = (KD.rows || []).filter(function (r) { return r[0] === loc && r[1]; });
+  function draw(app) {
+    if ($('modal').classList.contains('hidden')) return;
+    var have = {};
+    app.forEach(function (r) { have[String(r.part_code).toUpperCase() + '|' + String(r.lot_no || '').toUpperCase()] = 1; have[String(r.part_code).toUpperCase() + '|'] = 1; });
+    var kd = kdRows.filter(function (r) {
+      var p = String(r[1]).toUpperCase(); return !have[p + '|' + String(r[2] || '').toUpperCase()] && !(!r[2] && have[p + '|']);
+    });
+    var items = app.map(function (r, i) {
+      var b = partNameSpec(r.part_code);
+      return { key: 'a' + i, hay: [r.part_code, r.lot_no, b[0], b[1]].join(' ').toUpperCase(),
+        html: '<button class="pkg-row src-row" data-src="a' + i + '"><span class="src-main"><b>' + esc(r.part_code) + '</b>' + (b[0] ? ' <span class="small muted">' + esc(b[0]) + '</span>' : '') +
+          '<br><span class="small">' + (r.lot_no ? 'Lot ' + esc(r.lot_no) : 'ไม่มี Lot') + (r.pkg_ref ? ' · Pkg ' + esc(r.pkg_ref) : '') + '</span></span><b>' + esc(fmtQty(r.qty, r.unit) || '-') + '</b></button>' };
+    }).concat(kd.map(function (r, i) {
+      return { key: 'k' + i, hay: [r[1], r[2], r[5], r[6]].join(' ').toUpperCase(),
+        html: '<button class="pkg-row src-row" data-src="k' + i + '"><span class="src-main"><b>' + esc(r[1]) + '</b>' + (r[5] ? ' <span class="small muted">' + esc(r[5]) + '</span>' : '') +
+          '<br><span class="small">' + (r[2] ? 'Lot ' + esc(r[2]) : 'ไม่มี Lot') + ' · 📊 Kingdee</span></span><b>' + esc(fmtQty(r[3], r[4]) || '-') + '</b></button>' };
+    }));
+    var sh = $('modal').querySelector('.sheet');
+    sh.innerHTML = '<h3>📦 ของในช่อง <span class="loc-pill">' + esc(loc) + '</span></h3>' +
+      '<div class="small muted">แตะรายการที่จะย้าย · 📦 ในแอป ' + app.length + ' กล่อง · 📊 Kingdee (ยังไม่มีในแอป) ' + kd.length + ' รายการ</div>' +
+      (items.length > 6 ? '<input id="srcQ" class="field" placeholder="กรองรหัส / Lot / ชื่อ" autocomplete="off">' : '') +
+      '<div class="pkg-list" id="srcList">' + (items.length ? items.map(function (x) { return x.html; }).join('') : '<div class="empty-list muted">ไม่มีของในช่องนี้ทั้งในแอปและ Kingdee</div>') + '</div>' +
+      '<div class="actions"><button class="btn" id="srcBack">← เลือกช่องใหม่</button><button class="btn" id="mCancel">ปิด</button></div>';
+    $('mCancel').onclick = closeModal;
+    $('srcBack').onclick = pickMoveSource;
+    if ($('srcQ')) $('srcQ').addEventListener('input', function () {
+      var q = this.value.trim().toUpperCase();
+      items.forEach(function (x) { var b = sh.querySelector('[data-src="' + x.key + '"]'); if (b) b.style.display = !q || x.hay.indexOf(q) >= 0 ? '' : 'none'; });
+    });
+    Array.prototype.forEach.call(sh.querySelectorAll('[data-src]'), function (b) {
+      b.onclick = function () {
+        var k = b.getAttribute('data-src'), i = Number(k.slice(1)); closeModal();
+        if (!S.moveMode) { S.moveMode = true; S.outMode = false; }
+        if (k.charAt(0) === 'a') { usePartBox(app[i]); return; }
+        var r = kd[i], id = uid(); // ตาม Kingdee: สร้างกล่องใหม่ที่ปลายทาง พร้อมบันทึกว่าย้ายมาจากช่องนี้
+        setDraft({ qr_raw: ['MANUAL', r[1], r[2] || '', '', '', id.slice(0, 8)].join('|'), part_code: String(r[1]), lot_no: String(r[2] || ''),
+          qty: r[3] === '' || r[3] == null ? '' : Number(r[3]), unit: String(r[4] || ''), pkg_ref: '',
+          scanned_at: new Date().toISOString(), dupChecked: true, dup: null, kdSrc: loc, srcManual: false });
+        beep(true); moveScanMsg();
+      };
+    });
+  }
+  if (!apiUrl()) { draw([]); return; }
+  api('listScans', { location: loc, limit: 300 }).then(function (d) {
+    draw(((d && d.rows) || []).filter(function (r) { return r.location === loc && !/^(deleted|out|moved)/.test(String(r.status || '')); }));
+  }, function (err) { toast('โหลดกล่องในแอปไม่ได้: ' + err.message, 3500); draw([]); });
+}
+function kdWhereHtml(code) {
+  var ks = moveKdSrc({ part_code: code });
+  return ks.length ? '<br><span class="small">📊 ตาม Kingdee อยู่ที่ ' + ks.slice(0, 5).map(function (x) { return esc(x.loc); }).join(', ') + (ks.length > 5 ? ' …' : '') + '</span>' : '';
 }
 
 function focusScan() {
