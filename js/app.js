@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1753'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1758'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -226,7 +226,8 @@ function renderScan() {
           '<button type="button" data-io="move" class="' + (S.moveMode ? 'active mv' : '') + '">🔁 ย้าย</button>' +
           '<button type="button" data-io="out" class="' + (S.outMode ? 'active out' : '') + '">📤 เอาออก</button></div>') +
     (S.outMode ? '<section class="out-card"><b>📤 โหมดเอาออก</b><div class="small">สแกน QR กล่องที่จะเอาออกจาก Location (เบิกไปผลิต / ย้ายไปคลังอื่น ฯลฯ) · ไม่ต้องเลือก Location</div></section>'
-      : (S.moveMode ? '<section class="move-card"><b>🔁 โหมดย้าย Location</b><div class="small">① สแกน QR กล่อง → ระบบหา<b>ต้นทาง</b>ให้ ② สแกน/เลือกช่อง<b>ปลายทาง</b> ③ กด <b>ย้าย</b></div></section>' : '') +
+      : (S.moveMode ? '<section class="move-card"><b>🔁 โหมดย้าย Location</b><div class="small">① สแกน QR กล่อง → ระบบหา<b>ต้นทาง</b>ให้ ② สแกน/เลือกช่อง<b>ปลายทาง</b> ③ กด <b>ย้าย</b></div>' +
+          '<button type="button" class="btn small mv-src-btn" id="mvSrcPick">📍 ไม่มี QR? เลือกช่องต้นทาง แล้วเลือกพาร์ทในช่อง</button></section>' : '') +
         '<section id="locCard" class="loc-card"></section>') +
     '<div id="kdLoc"></div>' +
     '<section class="scan-box">' +
@@ -242,6 +243,7 @@ function renderScan() {
     '<section><div class="sec-title"><span>' + (stMode ? 'รายการนับสต๊อกล่าสุด (เครื่องนี้)' : 'รายการล่าสุด (เครื่องนี้)') + '</span><span id="count" class="muted"></span></div>' +
     '<div id="recent"></div></section>';
 
+  if ($('mvSrcPick')) $('mvSrcPick').onclick = pickMoveSource;
   if ($('exitStockMode')) $('exitStockMode').onclick = function () { leaveCellGuard(function () { var loc = S.location; setBackTo(''); setDraft(null); S.view = 'stock'; render(); if (loc) setTimeout(function () { mapGotoCell(loc); }, 300); }); };
   var inp = $('scanInput');
   inp.addEventListener('keydown', function (e) {
@@ -268,7 +270,7 @@ function renderScan() {
       renderScan();
     };
   });
-  inp.addEventListener('blur', function () { setTimeout(scanSuggestHide, 200); });
+  inp.addEventListener('blur', function () { setTimeout(function () { if (document.activeElement !== inp) scanSuggestHide(); }, 200); });
   $('btnType').onclick = function () {
     inp.setAttribute('inputmode', 'text');
     inp.blur(); setTimeout(function () { inp.focus(); }, 30);
@@ -397,6 +399,62 @@ function usePartBox(r) {
     moveScanMsg(); return;
   }
   handleScan(r.qr_raw);
+}
+// โหมดย้าย ไม่มี QR ให้สแกน: เลือกช่องต้นทางก่อน → แสดงของในช่องนั้น (กล่องในแอป + ยอด Kingdee ที่ยังไม่มีในแอป) ให้เลือก
+function pickMoveSource() {
+  openLocationPicker({ title: '📍 เลือกช่องต้นทาง (ของอยู่ที่ไหนตอนนี้)', current: (S.draft && S.draft.kdSrc) || '', onPick: openSrcItems });
+}
+function openSrcItems(loc) {
+  openModal('<h3>📦 ของในช่อง <span class="loc-pill">' + esc(loc) + '</span></h3><div class="center muted pad">กำลังโหลด…</div>' +
+    '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
+  $('mCancel').onclick = closeModal;
+  var kdRows = (KD.rows || []).filter(function (r) { return r[0] === loc && r[1]; });
+  function draw(app) {
+    if ($('modal').classList.contains('hidden')) return;
+    var have = {};
+    app.forEach(function (r) { have[String(r.part_code).toUpperCase() + '|' + String(r.lot_no || '').toUpperCase()] = 1; have[String(r.part_code).toUpperCase() + '|'] = 1; });
+    var kd = kdRows.filter(function (r) {
+      var p = String(r[1]).toUpperCase(); return !have[p + '|' + String(r[2] || '').toUpperCase()] && !(!r[2] && have[p + '|']);
+    });
+    var items = app.map(function (r, i) {
+      var b = partNameSpec(r.part_code);
+      return { key: 'a' + i, hay: [r.part_code, r.lot_no, b[0], b[1]].join(' ').toUpperCase(),
+        html: '<button class="pkg-row src-row" data-src="a' + i + '"><span class="src-main"><b>' + esc(r.part_code) + '</b>' + (b[0] ? ' <span class="small muted">' + esc(b[0]) + '</span>' : '') +
+          '<br><span class="small">' + (r.lot_no ? 'Lot ' + esc(r.lot_no) : 'ไม่มี Lot') + (r.pkg_ref ? ' · Pkg ' + esc(r.pkg_ref) : '') + '</span></span><b>' + esc(fmtQty(r.qty, r.unit) || '-') + '</b></button>' };
+    }).concat(kd.map(function (r, i) {
+      return { key: 'k' + i, hay: [r[1], r[2], r[5], r[6]].join(' ').toUpperCase(),
+        html: '<button class="pkg-row src-row" data-src="k' + i + '"><span class="src-main"><b>' + esc(r[1]) + '</b>' + (r[5] ? ' <span class="small muted">' + esc(r[5]) + '</span>' : '') +
+          '<br><span class="small">' + (r[2] ? 'Lot ' + esc(r[2]) : 'ไม่มี Lot') + ' · 📊 Kingdee</span></span><b>' + esc(fmtQty(r[3], r[4]) || '-') + '</b></button>' };
+    }));
+    var sh = $('modal').querySelector('.sheet');
+    sh.innerHTML = '<h3>📦 ของในช่อง <span class="loc-pill">' + esc(loc) + '</span></h3>' +
+      '<div class="small muted">แตะรายการที่จะย้าย · 📦 ในแอป ' + app.length + ' กล่อง · 📊 Kingdee (ยังไม่มีในแอป) ' + kd.length + ' รายการ</div>' +
+      (items.length > 6 ? '<input id="srcQ" class="field" placeholder="กรองรหัส / Lot / ชื่อ" autocomplete="off">' : '') +
+      '<div class="pkg-list" id="srcList">' + (items.length ? items.map(function (x) { return x.html; }).join('') : '<div class="empty-list muted">ไม่มีของในช่องนี้ทั้งในแอปและ Kingdee</div>') + '</div>' +
+      '<div class="actions"><button class="btn" id="srcBack">← เลือกช่องใหม่</button><button class="btn" id="mCancel">ปิด</button></div>';
+    $('mCancel').onclick = closeModal;
+    $('srcBack').onclick = pickMoveSource;
+    if ($('srcQ')) $('srcQ').addEventListener('input', function () {
+      var q = this.value.trim().toUpperCase();
+      items.forEach(function (x) { var b = sh.querySelector('[data-src="' + x.key + '"]'); if (b) b.style.display = !q || x.hay.indexOf(q) >= 0 ? '' : 'none'; });
+    });
+    Array.prototype.forEach.call(sh.querySelectorAll('[data-src]'), function (b) {
+      b.onclick = function () {
+        var k = b.getAttribute('data-src'), i = Number(k.slice(1)); closeModal();
+        if (!S.moveMode) { S.moveMode = true; S.outMode = false; }
+        if (k.charAt(0) === 'a') { usePartBox(app[i]); return; }
+        var r = kd[i], id = uid(); // ตาม Kingdee: สร้างกล่องใหม่ที่ปลายทาง พร้อมบันทึกว่าย้ายมาจากช่องนี้
+        setDraft({ qr_raw: ['MANUAL', r[1], r[2] || '', '', '', id.slice(0, 8)].join('|'), part_code: String(r[1]), lot_no: String(r[2] || ''),
+          qty: r[3] === '' || r[3] == null ? '' : Number(r[3]), unit: String(r[4] || ''), pkg_ref: '',
+          scanned_at: new Date().toISOString(), dupChecked: true, dup: null, kdSrc: loc, srcManual: false });
+        beep(true); moveScanMsg();
+      };
+    });
+  }
+  if (!apiUrl()) { draw([]); return; }
+  api('listScans', { location: loc, limit: 300 }).then(function (d) {
+    draw(((d && d.rows) || []).filter(function (r) { return r.location === loc && !/^(deleted|out|moved)/.test(String(r.status || '')); }));
+  }, function (err) { toast('โหลดกล่องในแอปไม่ได้: ' + err.message, 3500); draw([]); });
 }
 function kdWhereHtml(code) {
   var ks = moveKdSrc({ part_code: code });
