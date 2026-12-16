@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1301'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1313'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -463,7 +463,7 @@ function renderRecent() {
   });
 }
 
-function refreshScanParts() { if (S.view === 'scan' || S.view === 'manual') { renderSync(); renderRecent(); if (S.draft && S.draft.scan_id === scanId) { storeJson('pda_draft', S.draft); renderDraft(); } } else refreshHeader(); }
+function refreshScanParts() { if (S.view === 'scan' || S.view === 'manual') { renderSync(); renderRecent(); if (S.draft) renderDraft(); } else refreshHeader(); }
 
 // ---------- รับค่าสแกน ----------
 // สแกนสินค้า → ขึ้นเป็น "รอบันทึก" (draft) ยังไม่บันทึก
@@ -724,6 +724,7 @@ function renderDraft() {
       S.location ? '<span class="loc-pill">' + esc(S.location) + '</span> <span class="muted small">(จะบันทึกที่นี่)</span>' : '<span class="muted">ยังไม่เลือก</span>') +
     '<div class="draft-photo"><button type="button" class="btn small" id="dCam">📷 ถ่ายรูปแนบ</button> ' + (d.scan_id ? photoChip(d.scan_id, d) : '') + '</div>' +
     (isStockScan() ? draftRemarkHtml(d) : '') +
+    (!dup && !isStockScan() ? draftSuggestHtml(d) : '') +
     (dup
       ? '<div class="dup-box">⚠ QR นี้บันทึกแล้วที่ <b>' + esc(dup.location) + '</b>' +
           '<div class="small">' + (dup.status === 'pending' ? 'รายการรอส่งในเครื่องนี้' : esc(dup.scanned_by || '') + (dup.scanned_at ? ' · ' + esc(String(dup.scanned_at).replace('T', ' ').slice(0, 16)) : '')) + '</div></div>' +
@@ -767,7 +768,55 @@ function renderDraft() {
   $('dCam').onclick = function () { if (!S.draft) return; if (!S.draft.scan_id) { S.draft.scan_id = uid(); setDraft(S.draft); } pickPhoto(S.draft.scan_id, true, S.draft); };
   bindPhotoButtons(el, function () { return S.draft; });
   if ($('dPickLoc')) $('dPickLoc').onclick = openLocationPicker;
+  Array.prototype.forEach.call(el.querySelectorAll('[data-sugloc]'), function (b) {
+    b.onclick = function () { var c = b.getAttribute('data-sugloc'); setLocation(c); if (S.location === c) setMsg('ok', '📍 Location: <b>' + esc(c) + '</b> (ช่องแนะนำ) — ตรวจแล้วกด <b>บันทึก</b>'); };
+  });
   bindDraftRemark();
+}
+
+// ---------- ช่องแนะนำตอนสแกนกล่อง (หน้าสแกนงาน) ----------
+// 1) ช่องที่มีพาร์ทนี้อยู่แล้ว (ในแอป + Kingdee) · 2) ช่องว่างในคลังของพาร์ท (ตามที่แอดมินกำหนดคลังให้ช่อง) ที่สูงพอ เรียงใกล้ช่องเดิมก่อน
+function draftSuggest(part) {
+  part = String(part || '').toUpperCase(); if (!part) return null;
+  var ok = function (c) { return c && LOCATION_SET[c] && !locLocked(c); };
+  var have = {}, order = [];
+  function add(c, k, src) { if (!ok(c)) return; if (!have[c]) { have[c] = { n: 0, app: 0, kd: 0 }; order.push(c); } have[c].n += k; have[c][src] += k; }
+  mapAllItems().forEach(function (r) { if (r.part.toUpperCase() === part) add(r.loc, 1, 'app'); });
+  (KD.rows || []).forEach(function (r) { if (String(r[1]).toUpperCase() === part) add(r[0], 1, 'kd'); });
+  var same = order.sort(function (a, b) { return have[b].n - have[a].n || (a < b ? -1 : 1); });
+  var w = whOfPart(part), need = HT.parts[part] || 0, wOn = w && (window.LOCATIONS || []).some(function (c) { return whOf(c) === w; });
+  var empty = [], noFit = false;
+  if (wOn) {
+    empty = whEmptyCells(w, need);
+    if (need && !empty.length) { empty = whEmptyCells(w); noFit = empty.length > 0; }
+  } else if (same.length || need) { // ยังไม่กำหนดคลัง: ช่องว่างในโซนเดียวกับที่พาร์ทนี้อยู่ (หรือทั้งคลังถ้าไม่มี) ที่สูงพอ
+    var map = (MAP.data && MAP.data.map) || {}, pend = mapPendingByLoc(), kdUse = {}, zs = {};
+    (KD.rows || []).forEach(function (r) { kdUse[r[0]] = 1; });
+    same.forEach(function (c) { zs[c.split('-')[0]] = 1; });
+    empty = (window.LOCATIONS || []).filter(function (c) {
+      var m = map[c]; if ((m && m.n) || pend[c] || kdUse[c] || !ok(c)) return false;
+      if (same.length && !zs[c.split('-')[0]]) return false;
+      return !need || (HT.cells[c] && HT.cells[c] >= need);
+    });
+  }
+  // ใกล้ช่องที่มีพาร์ทนี้: ชั้นวางเดียวกันก่อน → โซนเดียวกัน → อื่น ๆ
+  var near = same[0] || '', rk = near.split('-').slice(0, 2).join('-'), zn = near.split('-')[0];
+  function dist(c) { return !near ? 2 : c.indexOf(rk + '-') === 0 ? 0 : c.split('-')[0] === zn ? 1 : 2; }
+  empty.sort(function (a, b) { return dist(a) - dist(b) || (need && HT.cells[a] && HT.cells[b] ? HT.cells[a] - HT.cells[b] : 0) || (a < b ? -1 : 1); });
+  return { same: same, have: have, empty: empty, w: wOn ? w : '', need: need, noFit: noFit };
+}
+function draftSuggestHtml(d) {
+  var g = draftSuggest(d.part_code); if (!g || (!g.same.length && !g.empty.length && !g.w)) return '';
+  function pill(c, extra) { return '<button type="button" class="loc-pill sug-pill' + (c === S.location ? ' on' : '') + '" data-sugloc="' + esc(c) + '">' + esc(c) + (extra ? ' <span class="small muted">' + extra + '</span>' : '') + '</button>'; }
+  return '<div class="draft-sug"><div class="small"><b>📍 ช่องแนะนำ</b>' + (g.w ? ' · คลัง <span class="wh-tag" style="background:' + whColor(g.w) + '">' + esc(whShort(g.w)) + '</span>' : '') +
+      (g.need ? ' · สูง ' + g.need + ' ซม.' : '') + ' <span class="muted">(แตะเพื่อเลือก)</span></div>' +
+    (g.same.length ? '<div class="sug-row"><span class="small muted">มีพาร์ทนี้อยู่แล้ว:</span> ' + g.same.slice(0, 4).map(function (c) {
+      var h = g.have[c]; return pill(c, h.app ? h.app + ' กล่อง' : 'Kingdee');
+    }).join(' ') + (g.same.length > 4 ? ' <span class="small muted">+' + (g.same.length - 4) + '</span>' : '') + '</div>' : '') +
+    (g.empty.length ? '<div class="sug-row"><span class="small muted">ช่องว่าง' + (g.w ? 'ในคลังนี้' : g.same.length ? 'ในโซนเดียวกัน' : '') + (g.noFit ? ' (ไม่มีช่องที่สูงพอ — ไม่ดูความสูง)' : '') + ':</span> ' +
+      g.empty.slice(0, 6).map(function (c) { return pill(c, HT.cells[c] ? HT.cells[c] + ' ซม.' : ''); }).join(' ') + (g.empty.length > 6 ? ' <span class="small muted">+' + (g.empty.length - 6) + ' ช่อง</span>' : '') + '</div>'
+      : g.w ? '<div class="small warn-text">ไม่มีช่องว่างในคลังนี้</div>' : '') +
+  '</div>';
 }
 
 // ---------- หมายเหตุตอนนับสต๊อก (dropdown + อื่นๆ พิมพ์เอง) ----------
