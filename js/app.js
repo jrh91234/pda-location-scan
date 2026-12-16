@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1442'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1447'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2269,6 +2269,10 @@ function histMove(r) {
     return { from: r.location_original, to: r.location, by: r.edited_by || '', at: r.edited_at || '', note: r.edit_note || '', kd: false };
   var m = /ย้ายจาก (\S+) \(ต้นทางตาม Kingdee\)/.exec(String(r.note || ''));
   if (m && m[1] !== r.location) return { from: m[1], to: r.location, by: r.scanned_by || '', at: r.scanned_at || '', note: '', kd: true };
+  // กรอกเองแล้วเขียนช่องเดิมไว้ในหมายเหตุ (เช่น "ไม่มี QR code, CA-02-03B" หรือ "CA-02-02B~~CA-07-03B") → ถือเป็นย้ายจากช่องนั้น
+  var cur = String(r.location || '').toUpperCase(), src = '';
+  (String(r.note || '').toUpperCase().match(/[A-Z]{1,3}\d*-\d{1,3}-\d{1,3}[A-Z]?/g) || []).some(function (c) { if (c !== cur && LOCATION_SET[c]) { src = c; return true; } return false; });
+  if (src) return { from: src, to: r.location, by: r.scanned_by || '', at: r.scanned_at || '', note: '', src: 'note' };
   return null;
 }
 function histMoveHtml(mv, part) {
@@ -2276,7 +2280,7 @@ function histMoveHtml(mv, part) {
   var wf = whOf(String(mv.from).toUpperCase()), wt = whOf(String(mv.to).toUpperCase()), pw = whOfPart(part);
   function wtag(w) { return w ? '<span class="hmv-wh" style="color:' + whColor(w) + ';border-color:' + whColor(w) + '">' + esc(whShort(w)) + '</span>' : ''; }
   var cross = wf && wt && wf !== wt;
-  return '<div class="hmove' + (cross ? ' cross' : '') + '"><div class="hmv-t">🔁 <b>' + (cross ? 'ย้ายคลัง' : 'ย้ายช่อง') + '</b>' + (mv.kd ? ' <span class="small muted">(ต้นทางตาม Kingdee)</span>' : '') +
+  return '<div class="hmove' + (cross ? ' cross' : '') + '"><div class="hmv-t">🔁 <b>' + (cross ? 'ย้ายคลัง' : 'ย้ายช่อง') + '</b>' + (mv.kd ? ' <span class="small muted">(ต้นทางตาม Kingdee)</span>' : mv.src === 'note' ? ' <span class="small muted">(ต้นทางจากหมายเหตุ)</span>' : '') +
     (pw && wt ? (wt === pw ? ' <span class="small ok-text">✔ ตรงคลังพาร์ท</span>' : ' <span class="small warn-text">⚠ ปลายทางผิดคลังพาร์ท</span>') : '') + '</div>' +
     '<div class="hmv-r"><span class="hmv-s"><span class="loc-pill">' + esc(mv.from) + '</span>' + wtag(wf) + '</span><span class="hmv-a">➜</span>' +
       '<span class="hmv-s"><span class="loc-pill new">' + esc(mv.to) + '</span>' + wtag(wt) + '</span></div>' +
