@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1323'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1336'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3580,8 +3580,9 @@ function whEmptyCells(w, need) {
 }
 // ของผิดคลัง: ช่องที่กำหนดเป็นคลัง A แต่ Kingdee มีของของคลังอื่นอยู่ → { ช่อง: { want, got: {คลัง: [พาร์ท…]} } }
 function whMis() {
-  var key = (KD.rows || []).length + '|' + KD.snapshotAt + '|' + JSON.stringify(HT.whs || {});
-  if (whMis.key === key) return whMis.v;
+  // จำผลตามตัวข้อมูล (KD.rows / HT.whs ถูกแทนทั้งก้อนเมื่อโหลดใหม่) — เรียกทุกช่องบนผัง ห้าม JSON.stringify ทุกครั้ง (เคยทำให้ iPhone ค้าง)
+  if (whMis.key !== null && whMis.rows === KD.rows && whMis.whs === HT.whs && whMis.snap === KD.snapshotAt) return whMis.v;
+  whMis.rows = KD.rows; whMis.whs = HT.whs; whMis.snap = KD.snapshotAt; var key = 1;
   var out = {};
   (KD.rows || []).forEach(function (r) {
     var want = whOf(r[0]); if (!want || !r[7] || r[7] === want) return;
@@ -8459,8 +8460,9 @@ function loadKdRange(force) {
   KDM.rmLoading = bd.key; KDM.rmErr = '';
   api('getKingdeeMoves', { since: bd.since, until: bd.until, limit: 3000 }).then(function (d) {
     if (KDM.rmLoading !== bd.key) return;
-    KDM.rmLoading = false; KDM.rm = d.moves || []; KDM.rmKey = bd.key; KDM.rmAt = Date.now();
-    if (S.view === 'kd') { renderKdMoves(); if (MAP.data) renderMapGrid(); }
+    var nm = d.moves || [], same = KDM.rmKey === bd.key && nm.length === KDM.rm.length && JSON.stringify(nm[0] || null) === JSON.stringify(KDM.rm[0] || null);
+    KDM.rmLoading = false; KDM.rm = nm; KDM.rmKey = bd.key; KDM.rmAt = Date.now();
+    if (S.view === 'kd') { renderKdMoves(); if (MAP.data && !same) renderMapGrid(); } // โหลดซ้ำทุกนาที: ไม่เปลี่ยน → ไม่วาดผังใหม่
   }, function (err) {
     if (KDM.rmLoading !== bd.key) return;
     KDM.rmLoading = false; KDM.rmErr = err.message; if (S.view === 'kd') renderKdMoves();
