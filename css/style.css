@@ -1176,3 +1176,15 @@ body.ht-dragging .cell.ht { touch-action: none; }
 .ht-bar .ht-row:first-of-type { padding-right: 40px; }
 .ht-x { position: absolute; top: 6px; right: 8px; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: #fff; font-size: 18px; line-height: 1; color: #374151; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; }
 .ht-x:active { background: #eef1f5; }
+
+/* แท็บ Kingdee / นับสต๊อก: แถบสรุป + ปุ่มเลือกโซน อยู่ติดเหนือผัง */
+.map-zone-dock { padding: 4px 8px 6px; }
+.map-zone-dock .map-bar { margin-bottom: 0; }
+body.tv-mode .map-zone-dock { display: none !important; }
+@media (min-width: 1000px) {
+  main.view-kd > .map-top { grid-row: 1 / span 6; }
+  main.view-kd > .map-zone-dock { grid-column: 2; grid-row: 1; padding: 0 0 8px; }
+  main.view-kd > .map-zone-dock ~ #mapOut { grid-row: 2 / span 4; }
+  main.view-stock > .stk-tag-side ~ .map-zone-dock { grid-row: 2; }
+  main.view-stock > .stk-tag-side ~ .map-zone-dock ~ #mapOut { grid-row: 3 / span 3; }
+}

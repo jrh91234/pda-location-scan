@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1251'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1253'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3598,15 +3598,18 @@ function renderMap() {
   store('pda_map_zone', MAP.zone);
   var KDV = isKdView(), STV = S.view === 'stock';
   if (!STV) document.body.classList.remove('tv-mode');
+  // แท็บ Kingdee / นับสต๊อก: แถบสรุป + ปุ่มเลือกโซนอยู่ติดผัง (ไม่ต้องเลื่อนขึ้นไปบนสุด)
+  var zoneHead = '<div id="mapSum" class="map-sum muted small">กำลังโหลด…</div>';
+  var zoneSeg = '<div class="seg">' + zones.filter(function (z) { return !(mapPairOn() && z === MAP_PAIR[1]); }).map(function (z) {
+    var pair = mapPairOn() && z === MAP_PAIR[0];
+    var act = pair ? MAP_PAIR.indexOf(MAP.zone) >= 0 : z === MAP.zone;
+    return '<button data-zone="' + z + '" class="' + (act ? 'active' : '') + '">' + (pair ? MAP_PAIR.join(' | ') : z) + '</button>';
+  }).join('') + '</div>';
   $('main').innerHTML =
     '<section class="map-top">' +
-      '<div id="mapSum" class="map-sum muted small">กำลังโหลด…</div>' +
+      (KDV ? '' : zoneHead) +
       '<div class="map-bar">' +
-        '<div class="seg">' + zones.filter(function (z) { return !(mapPairOn() && z === MAP_PAIR[1]); }).map(function (z) {
-          var pair = mapPairOn() && z === MAP_PAIR[0];
-          var act = pair ? MAP_PAIR.indexOf(MAP.zone) >= 0 : z === MAP.zone;
-          return '<button data-zone="' + z + '" class="' + (act ? 'active' : '') + '">' + (pair ? MAP_PAIR.join(' | ') : z) + '</button>';
-        }).join('') + '</div>' +
+        (KDV ? '' : zoneSeg) +
         (KDV ? '' : '<div class="seg">' +
           MAP_MODES.map(function (o) { return '<button data-mode="' + o[0] + '" class="' + (MAP.mode === o[0] ? 'active' : '') + '">' + o[1] + '</button>'; }).join('') +
         '</div>') +
@@ -3629,7 +3632,7 @@ function renderMap() {
     '</section>' +
     // คำอธิบายสีช่อง (legend) อยู่ใต้การ์ดความเคลื่อนไหวล่าสุด ติดกับผัง
     (STV ? '<div id="tvPanel"></div>' : '') +
-    (KDV ? (STV ? '<div id="stkTagCard" class="stk-tag-side"></div>' : '') + '<div id="mapOut"></div>' : '<div id="mapRecent"></div>' +
+    (KDV ? (STV ? '<div id="stkTagCard" class="stk-tag-side"></div>' : '') + '<div class="map-zone-dock">' + zoneHead + '<div class="map-bar">' + zoneSeg + '</div></div><div id="mapOut"></div>' : '<div id="mapRecent"></div>' +
       '<div id="mapLegend" class="map-legend small"><span><i class="lg empty"></i>ว่าง</span><span><i class="lg used"></i>มีของ</span>' +
         '<span><i class="lg today"></i>สแกน/แก้ ' + esc(mapRangeLabel()) + '</span><span><i class="lg cur"></i>Location ปัจจุบัน</span>' +
         '<span><i class="lg hot"></i>เคลื่อนไหวใน 1 ชม.</span><span><i class="lg latest"></i>ล่าสุด</span>' +
