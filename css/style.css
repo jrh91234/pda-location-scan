@@ -85,7 +85,7 @@ section { margin-bottom: 12px; }
 .stats span { font-size: 13px; color: var(--muted); }
 
 .modal { position: fixed; inset: 0; background: rgba(15,22,35,.45); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
-.sheet { background: var(--card); width: 100%; max-width: 720px; max-height: 92vh; overflow: auto; border-radius: 16px 16px 0 0; padding: 16px; }
+.sheet { background: var(--card); width: 100%; max-width: 720px; max-height: 92vh; overflow: auto; border-radius: 16px 16px 0 0; padding: 16px; padding-bottom: calc(32px + env(safe-area-inset-bottom)); } /* iPhone Safari: แตะขอบล่างสุดจอ = เปิดแถบเครื่องมือแทนการกดปุ่ม → เว้นที่ด้านล่าง */
 .sheet h3 { margin: 0 0 10px; }
 .sheet label { display: block; font-weight: 600; margin: 10px 0 4px; font-size: 14px; }
 .sheet label.radio { font-weight: 400; display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 0; font-size: 16px; }

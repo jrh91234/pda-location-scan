@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-0833'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-0855'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4717,6 +4717,11 @@ function bindPhotoButtons(el, rowOf) {
 }
 
 function pickPhoto(scanId, useCamera, row) {
+  pickPhotoFiles(useCamera, function (list) { addPhotos(scanId, list, row); });
+}
+
+// เปิดกล้อง / แกลเลอรี แล้วคืนไฟล์ที่ได้ให้ onFiles (ใช้ทั้งแนบรูปรายการที่มีอยู่ และฟอร์มที่ยังไม่บันทึก)
+function pickPhotoFiles(useCamera, onFiles) {
   var inp = document.createElement('input');
   inp.type = 'file'; inp.accept = 'image/*';
   if (useCamera) inp.setAttribute('capture', 'environment'); else inp.multiple = true;
@@ -4731,7 +4736,7 @@ function pickPhoto(scanId, useCamera, row) {
     if (done || !list.length) return;
     done = true;
     setTimeout(function () { if (inp.parentNode) inp.parentNode.removeChild(inp); if (pickPhoto.inp === inp) pickPhoto.inp = null; }, 1000);
-    addPhotos(scanId, list, row);
+    onFiles(list);
   }
   inp.addEventListener('change', got);
   inp.addEventListener('input', got);
@@ -4794,6 +4799,9 @@ function addPhoto(scanId, file, row) {
       var r = findRecent(scanId);
       if (r) { r.photos = (r.photos || []).concat(id); if (S.countRecent.indexOf(r) >= 0) saveCountRecent(); else saveRecent(); }
       if (row) row.photos = (row.photos || []).concat(id);
+      // Scrap: row ที่ส่งมาอาจเป็นสำเนา (เช่น หน้าพาเลทที่เพิ่งสร้าง) ไม่ใช่แถวในรายการ → ใส่รูปให้แถวในรายการด้วย ไม่งั้นกด "เสร็จ" แล้วรูปหาย
+      var sr = typeof scrapRowOf === 'function' ? scrapRowOf(scanId) : null;
+      if (sr && sr !== row && (sr.photos || []).indexOf(id) < 0) sr.photos = (sr.photos || []).concat(id);
       afterPhotoChange(scanId, row);
     });
   }, function (err) { toast(err.message); });
@@ -4845,6 +4853,8 @@ function loadPhoto(id) {
 }
 
 function openPhotos(scanId, row) {
+  // วาดหน้ารูปเดิมใหม่ (เช่น รูปส่งขึ้นเสร็จ) → ไม่ต้องกันแตะ 0.6 วิ ไม่งั้นกด "เสร็จ" ตอนนั้นแล้วไม่ติด
+  var redraw = openPhotos.current && openPhotos.current.scanId === scanId && !$('modal').classList.contains('hidden'), keepAt = $('modal')._openedAt;
   openPhotos.current = { scanId: scanId, row: row };
   var r = findRecent(scanId) || row || {};
   var ids = photosFor(scanId, row);
@@ -4858,6 +4868,7 @@ function openPhotos(scanId, row) {
     '<div class="actions wrap"><button class="btn primary" id="pCam">📷 ' + (ids.length ? 'ถ่ายเพิ่ม' : 'ถ่ายรูป') + '</button><button class="btn" id="pGal">🖼 เลือกจากเครื่อง (ได้หลายรูป)</button></div>' +
     '<div class="actions"><button class="btn" id="mCancel">' + (ids.length ? 'เสร็จ' : 'ปิด') + '</button></div>');
   var m = $('modal');
+  if (redraw) m._openedAt = keepAt;
   m.onclick = function (e) { if (e.target === m) closePhotos(); };
   $('mCancel').onclick = closePhotos;
   $('pCam').onclick = function () { pickPhoto(scanId, true, row); };
