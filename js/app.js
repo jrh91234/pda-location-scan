@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1512'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1531'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3924,7 +3924,8 @@ function renderMap() {
       '<div id="mapLegend" class="map-legend small"><span><i class="lg empty"></i>ว่าง</span><span><i class="lg used"></i>มีของ</span>' +
         '<span><i class="lg today"></i>สแกน/แก้ ' + esc(mapRangeLabel()) + '</span><span><i class="lg cur"></i>Location ปัจจุบัน</span>' +
         '<span><i class="lg hot"></i>เคลื่อนไหวใน 1 ชม.</span><span><i class="lg latest"></i>ล่าสุด</span>' +
-        (MAP.trail ? '<span><i class="lg-trail"></i><i class="trail-badge">1</i>' + TRAIL_N + ' Action ล่าสุด เรียงตามเวลา (1 = ล่าสุด, จาง = เก่ากว่า)</span><span><i class="lg-move"></i>ย้ายของ: ต้นทาง → ปลายทาง</span>' : '') + '</div>' +
+        (MAP.trail ? '<span><i class="lg-trail"></i><i class="trail-badge">1</i>' + TRAIL_N + ' Action ล่าสุด เรียงตามเวลา (1 = ล่าสุด, จาง = เก่ากว่า)</span><span><i class="lg-move"></i>ย้ายของ: ต้นทาง → ปลายทาง</span>' : '') +
+        (whAny() ? '<span><i class="lg-mk"></i>ของผิดคลัง</span>' : '') + '<span><i class="neq-dot">≠</i>ไม่ตรง Kingdee</span></div>' +
       '<div id="mapOut"></div><div id="rpDock" class="rp-dock"></div>');
   Array.prototype.forEach.call(document.querySelectorAll('[data-zone]'), function (b) {
     b.onclick = function () { MAP.zone = b.getAttribute('data-zone'); renderMap(); };
@@ -4314,6 +4315,41 @@ function mapRangeCounts(r) {
   });
   return out;
 }
+// ผังแอป: ช่องที่ของในแอปอยู่ผิดคลัง (คลังของพาร์ท ≠ คลังที่กำหนดให้ช่อง) + ช่องที่ของในแอปไม่ตรงยอด Kingdee
+function mapMarks() {
+  var out = { bad: {}, neq: {}, nBad: 0, nNeq: 0, kdWait: false };
+  if (whAny()) mapAllItems().forEach(function (it) {
+    if (isTestUser(it.by)) return;
+    var cw = whOf(it.loc), pw = cw && whOfPart(it.part); if (!pw || pw === cw) return;
+    var o = out.bad[it.loc] || (out.bad[it.loc] = { parts: [], want: cw, got: {} });
+    if (o.parts.indexOf(it.part) < 0) o.parts.push(it.part); o.got[pw] = 1;
+  });
+  out.nBad = Object.keys(out.bad).length;
+  if (KD.rows.length) {
+    var x = kdCompute();
+    Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (b.na && b.st !== 'match' && b.st !== 'todo') { out.neq[c] = b.st; out.nNeq++; } });
+  } else {
+    out.kdWait = !!KD.loading;
+    if (!KD.loading && apiUrl() && !mapMarks.tried) { mapMarks.tried = 1; loadKd(); } // ครั้งเดียว — กันวนถ้า Kingdee ว่าง
+  }
+  return out;
+}
+function mapMarkModal(kind) {
+  var mk = mapMarks(), bad = kind === 'bad', cells = Object.keys(bad ? mk.bad : mk.neq).sort(), x = bad ? null : kdCompute();
+  openModal('<h3>' + (bad ? '⚠ ของในแอปอยู่ผิดคลัง' : '≠ ของในแอปไม่ตรง Kingdee') + ' (' + cells.length + ' ช่อง)</h3>' +
+    '<p class="small muted">' + (bad ? 'ช่องที่กำหนดเป็นคลังหนึ่ง แต่ของที่สแกนเก็บไว้เป็นพาร์ทของคลังอื่น' : 'ช่องที่มีของในแอป แต่รหัส / Lot / จำนวน ไม่ตรงยอด Kingdee (ณ ' + esc(fmtWhen(kdSnapText())) + ')') + '</p>' +
+    (cells.length ? '<div class="find-list">' + cells.map(function (c) {
+      var sub;
+      if (bad) { var o = mk.bad[c]; sub = '<span class="find-sub">กำหนดเป็น <b>' + esc(whShort(o.want)) + '</b> · มีของคลัง ' + Object.keys(o.got).map(function (w) { return '<b>' + esc(whShort(w)) + '</b>'; }).join(', ') + '</span><span class="find-sub muted">' + esc(o.parts.slice(0, 4).join(', ')) + (o.parts.length > 4 ? ' …' : '') + '</span>'; }
+      else { var b = x.bins[c]; sub = '<span class="find-sub">' + kdLabel(b) + ' · Kingdee ' + b.nk + ' รายการ · แอป ' + b.na + ' รายการ' + (b.nd && b.st === 'diff' ? ' · ต่าง ' + b.nd : '') + '</span>'; }
+      return '<button type="button" class="find-item" data-mmc="' + esc(c) + '"><span class="find-main"><span class="find-top"><span class="loc-pill">' + esc(c) + '</span></span>' + sub + '</span></button>';
+    }).join('') + '</div>' : '<div class="muted small center pad">ไม่มี</div>') +
+    '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
+  $('mCancel').onclick = closeModal;
+  Array.prototype.forEach.call($('modal').querySelectorAll('[data-mmc]'), function (b) {
+    b.onclick = function () { var c = b.getAttribute('data-mmc'); closeModal(); var z = c.split('-')[0]; if (!mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); } mapGotoCell(c); setTimeout(function () { openMapCell(c); }, 350); };
+  });
+}
 function renderMapGrid() {
   var out = $('mapOut'); if (!out) return;
   if ($('mapReload')) $('mapReload').disabled = MAP.loading;
@@ -4335,6 +4371,7 @@ function renderMapGrid() {
   var KDV = isKdView(), kdx = KDV ? kdCompute() : null;
   if (kdx) kdx.moved = kdmLatestSet();
   var find = KDV ? null : mapFind(); // ผลค้นหา (null = ไม่ได้ค้นหา)
+  var mk = KDV ? null : mapMarks(); // ผังแอป: ช่องที่มีของผิดคลัง / ไม่ตรง Kingdee
   renderMapFind(find);
   // สรุปทั้งคลัง + โซนนี้
   var shown = mapShown();
@@ -4346,7 +4383,11 @@ function renderMapGrid() {
   });
   if (KDV) renderKdSummary(kdx); else $('mapSum').innerHTML = 'ทั้งคลัง: มีของ <b>' + used + '</b> / ' + all + ' Location · ' + esc(mapRangeLabel()) + ' <b>' + usedToday + '</b>' +
     ' &nbsp;|&nbsp; โซน ' + esc(shown.join(' + ')) + ': <b>' + zUsed + '</b> / ' + zAll + ' · ' + esc(mapRangeLabel()) + ' <b>' + zToday + '</b>' +
+    (mk.nBad || mk.nNeq ? '<div class="map-mk-bar">' + (mk.nBad ? '<button type="button" class="btn small warn" data-mapmk="bad">⚠ ผิดคลัง ' + mk.nBad + ' ช่อง</button>' : '') +
+      (mk.nNeq ? '<button type="button" class="btn small" data-mapmk="neq"><i class="neq-dot">≠</i> ไม่ตรง Kingdee ' + mk.nNeq + ' ช่อง</button>' : '') + '</div>'
+      : (mk.kdWait ? ' <span class="small muted">· ⏳ กำลังดึงยอด Kingdee เพื่อเทียบ…</span>' : '')) +
     (MAP.err ? ' <span class="err-text">(อัปเดตไม่ได้: ' + esc(MAP.err) + ')</span>' : '');
+  if (!KDV) Array.prototype.forEach.call($('mapSum').querySelectorAll('[data-mapmk]'), function (b) { b.onclick = function () { mapMarkModal(b.getAttribute('data-mapmk')); }; });
 
   function zoneHtml(zone) {
   var racks = lay[zone] || {};
@@ -4372,7 +4413,10 @@ function renderMapGrid() {
         var nl = noteLoc[code]; if (nl) cls += ' has-note';
         var fc = find && find.cells[code];
         if (find) cls += fc ? ' hit' : ' dim';
-        return '<td><button class="cell ' + cls + '" data-cell="' + code + '" title="' + code + (fc ? ' · พบ ' + fc.n + ' กล่อง · FIFO ลำดับ ' + fc.rank : '') + (i.last ? ' · ล่าสุด ' + esc(i.last) : '') + (nl ? ' · 📝 ' + esc(nl.slice(0, 3).join(' | ')) : '') + (whOf(code) ? ' · คลัง ' + esc(whOf(code)) : '') + '">' +
+        var mb = mk.bad[code], mn = i.n && mk.neq[code];
+        if (mb) cls += ' wh-bad'; if (mn) cls += ' kd-neq';
+        return '<td><button class="cell ' + cls + '" data-cell="' + code + '" title="' + code + (fc ? ' · พบ ' + fc.n + ' กล่อง · FIFO ลำดับ ' + fc.rank : '') + (i.last ? ' · ล่าสุด ' + esc(i.last) : '') + (nl ? ' · 📝 ' + esc(nl.slice(0, 3).join(' | ')) : '') + (whOf(code) ? ' · คลัง ' + esc(whOf(code)) : '') + (mb ? ' · ⚠ มีของคลังอื่น: ' + esc(mb.parts.slice(0, 3).join(', ')) : '') + (mn ? ' · ≠ ' + esc(KD_ST[mn][1]) + ' Kingdee' : '') + '">' +
+          (mn ? '<i class="neq-badge">≠</i>' : '') +
           (fc ? (fc.n > 1 ? fc.n : '') + (fc.rank <= 20 && !find.locMode ? '<i class="fifo-badge' + (fc.rank === 1 ? ' first' : '') + '">' + fc.rank + '</i>' : '') : (show > 1 ? show : '')) + whCellBar(code) + '</button></td>';
       }).join('') + '</tr>';
     }).join('');
@@ -6157,6 +6201,7 @@ function renderStockPub() {
 }
 function kdRefreshViews() {
   if (isKdView()) { renderKdSnap(); renderKdRound(); if (MAP.data) renderMapGrid(); }
+  else if (S.view === 'map' && MAP.data) renderMapGrid();
   if (S.view === 'scan') renderKdLoc();
   if (S.view === 'history') renderHistoryList();
 }
