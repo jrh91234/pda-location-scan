@@ -1244,3 +1244,10 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .kd-cell-t tbody tr:not(.kd-grp) td [class*="age"], .kd-cell-t tbody tr:not(.kd-grp) td .pkw-btn { line-height: 1.5; }
 .kd-cell-t tbody tr.kd-grp td { border-bottom: 8px solid var(--card, #fff); }
 .kd-cell-t tbody tr:not(.kd-grp) td .small { display: inline-block; margin-top: 2px; }
+/* ผังแอป: ช่องไม่ตรง Kingdee */
+.cell.kd-neq { position: relative; box-shadow: inset 0 0 0 2px #f59e0b; }
+.cell .neq-badge { position: absolute; top: -6px; left: -6px; width: 16px; height: 16px; border-radius: 50%; background: #f59e0b; color: #fff; font-style: normal; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; z-index: 2; pointer-events: none; }
+.map-mk-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.map-mk-bar .neq-dot { display: inline-block; width: 16px; height: 16px; border-radius: 50%; background: #f59e0b; color: #fff; font-style: normal; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
+.lg-mk { background-image: repeating-linear-gradient(45deg, rgba(220,53,69,.45) 0 3px, transparent 3px 7px); display: inline-block; width: 18px; height: 18px; vertical-align: middle; margin-right: 4px; border: 1px solid #dc3545; border-radius: 4px; }
+.map-legend .neq-dot, .legend .neq-dot { display: inline-block; width: 16px; height: 16px; border-radius: 50%; background: #f59e0b; color: #fff; font-style: normal; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; margin-right: 4px; }
