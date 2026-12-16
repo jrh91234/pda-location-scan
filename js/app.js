@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261216-1536'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261216-1641'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -727,14 +727,15 @@ function renderDraft() {
   if (!d) { el.innerHTML = ''; return; }
   var dup = draftDup(d), pkgList = dup ? [] : draftSamePkg(d);
   var checking = !d.dupChecked && !!apiUrl() && !dup;
-  if (S.moveMode && !isStockScan()) { renderMoveDraft(el, d, dup, checking); return; }
+  var ae = document.activeElement; renderDraft.noteFocus = ae && ae.id === 'dNote' ? [ae.selectionStart, ae.selectionEnd] : null; // วาดใหม่ระหว่างพิมพ์ → คืนโฟกัส
+  if (S.moveMode && !isStockScan()) { renderMoveDraft(el, d, dup, checking); bindDraftNote(); return; }
   el.innerHTML = '<section class="draft-card' + (dup || (pkgList.length && !d.pkgChoice) ? ' bad' : '') + '">' +
     '<div class="draft-head"><span>สแกนแล้ว · ยังไม่บันทึก</span><button class="link" id="dCancel">ยกเลิก</button></div>' +
     '<div class="draft-part">' + esc(d.part_code || d.qr_raw) + '</div>' +
     itemLines(d, '<button class="qty-btn" id="dQty">' + (d.qty !== '' ? esc(fmtQty(d.qty, d.unit)) : 'ใส่ยอด') + ' ✏️</button>',
       S.location ? '<span class="loc-pill">' + esc(S.location) + '</span> <span class="muted small">(จะบันทึกที่นี่)</span>' : '<span class="muted">ยังไม่เลือก</span>') +
     '<div class="draft-photo"><button type="button" class="btn small" id="dCam">📷 ถ่ายรูปแนบ</button> ' + (d.scan_id ? photoChip(d.scan_id, d) : '') + '</div>' +
-    (isStockScan() ? draftRemarkHtml(d) : '') +
+    (isStockScan() ? draftRemarkHtml(d) : draftNoteHtml(d)) +
     (!isStockScan() ? draftSuggestHtml(d) : '') + // แสดงแม้ซ้ำ (แจ้งเตือนแดง) — เลือกช่องเพื่อย้ายได้
     (dup
       ? '<div class="dup-box">⚠ QR นี้บันทึกแล้วที่ <b>' + esc(dup.location) + '</b>' +
@@ -785,8 +786,20 @@ function renderDraft() {
   Array.prototype.forEach.call(el.querySelectorAll('[data-sugloc]'), function (b) {
     b.onclick = function () { var c = b.getAttribute('data-sugloc'); setLocation(c); if (S.location === c) setMsg('ok', '📍 Location: <b>' + esc(c) + '</b> (ช่องแนะนำ) — ตรวจแล้วกด <b>บันทึก</b>'); };
   });
-  bindDraftRemark();
+  bindDraftRemark(); bindDraftNote();
 }
+// หมายเหตุพิมพ์เอง (หน้าสแกนเก็บเข้า / ย้าย) — บันทึกไปกับรายการ
+function draftNoteHtml(d) {
+  return '<div class="draft-note"><label for="dNote" class="small">📝 หมายเหตุ</label><input id="dNote" class="field" autocomplete="off" maxlength="150" enterkeyhint="done" placeholder="' + (S.moveMode ? 'เช่น เหตุผลที่ย้าย / ต้นทางจริง' : 'ใส่หมายเหตุ (ถ้ามี)') + '" value="' + esc(d.userNote || '') + '"></div>';
+}
+function bindDraftNote() {
+  var t = $('dNote'); if (!t) return;
+  t.oninput = function () { if (!S.draft) return; S.draft.userNote = t.value; storeJson('pda_draft', S.draft); };
+  t.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); t.blur(); } });
+  var f = renderDraft.noteFocus; renderDraft.noteFocus = null;
+  if (f) { t.focus(); try { t.setSelectionRange(f[0], f[1]); } catch (e) {} }
+}
+function draftUserNote(d) { return d && d.userNote ? String(d.userNote).trim() : ''; }
 
 // ---------- ช่องแนะนำตอนสแกนกล่อง (หน้าสแกนงาน) ----------
 // 1) ช่องที่มีพาร์ทนี้อยู่แล้ว (ในแอป + Kingdee) · 2) ช่องว่างในคลังของพาร์ท (ตามที่แอดมินกำหนดคลังให้ช่อง) ที่สูงพอ เรียงใกล้ช่องเดิมก่อน
@@ -922,7 +935,7 @@ function saveDraft() {
     scan_id: d.scan_id || uid(), photos: (d.photos || []).slice(), round_start: roundStart, round_name: roundName, count_pass: countPass,
     scanned_at: d.scanned_at || new Date().toISOString(), location: S.location,
     qr_raw: d.qr_raw, part_code: d.part_code, lot_no: d.lot_no, qty: d.qty, unit: d.unit, pkg_ref: d.pkg_ref,
-    scanned_by: S.user, device: S.device, status: 'pending', allow_dup: d.dupOk && stMode ? 1 : '', note: [remark, d.pkgNote, d.dupOk && stMode ? d.dupNote : '', d.calcNote].filter(function (x) { return x && String(x).trim(); }).join(' · ')
+    scanned_by: S.user, device: S.device, status: 'pending', allow_dup: d.dupOk && stMode ? 1 : '', note: [remark, d.pkgNote, d.dupOk && stMode ? d.dupNote : '', d.calcNote, stMode ? '' : draftUserNote(d)].filter(function (x) { return x && String(x).trim(); }).join(' · ')
   };
   if (stMode) {
     S.countRecent.unshift(item);
@@ -1652,6 +1665,7 @@ function renderMoveDraft(el, d, dup, checking) {
     '<div class="draft-part">' + esc(d.part_code || d.qr_raw) + '</div>' +
     itemLines(d, d.qty !== '' ? esc(fmtQty(d.qty, d.unit)) : '', dup ? '<span class="loc-pill">' + esc(src) + '</span>' : '') +
     (pw ? '<div class="small muted">คลังของพาร์ท: <b style="color:' + whColor(pw) + '">' + esc(whShort(pw)) + '</b></div>' : '') +
+    draftNoteHtml(d) +
     '<div class="move-route">' + side('ต้นทาง', src, '', checking ? 'กำลังหา…' : 'ไม่พบ') + '<div class="mr-arrow">➜</div>' + side('ปลายทาง', dst, ' new', 'ยังไม่เลือก') + '</div>' +
     kdBox +
     (ww ? '<div class="dup-box">' + ww + '</div>' : '') +
@@ -1714,12 +1728,14 @@ function moveDraftDup() {
   var stMode = isStockScan(), syncing = stMode ? S.countSyncing : S.syncing;
   if (dup.status === 'pending') {
     if (syncing) { toast('กำลังส่งข้อมูล รอสักครู่แล้วลองใหม่'); return; }
-    dup.location = target; saveActiveRecent(); setDraft(null);
+    dup.location = target; if (draftUserNote(d)) dup.note = [dup.note, draftUserNote(d)].filter(function (x) { return x && String(x).trim(); }).join(' · ');
+    saveActiveRecent(); setDraft(null);
     setMsg('ok', '✔ ย้าย <b>' + esc(dup.part_code) + '</b> → <b>' + esc(target) + '</b>');
     kdCompute.key = null; refreshScanParts(); focusScan();
     return;
   }
   confirmMoveModal(dup, target, function (note) {
+    if (draftUserNote(d)) note = (note + ' · ' + draftUserNote(d)).slice(0, 200);
     return api(stMode ? 'updateCountLocation' : 'updateLocation', dup.scan_id, target, S.user, note).then(function (rec) {
       if (!stMode) upsertRecent(rec, true);
       if (MAP.items && MAP.items.length) { MAP.items.forEach(function (x) { if (x[9] === rec.scan_id) x[0] = rec.location; }); }

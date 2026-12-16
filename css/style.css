@@ -1253,3 +1253,6 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .map-legend .neq-dot, .legend .neq-dot { display: inline-block; width: 16px; height: 16px; border-radius: 50%; background: #f59e0b; color: #fff; font-style: normal; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; margin-right: 4px; }
 .draft-sug .sug-best { margin: 6px 0; padding: 6px 8px; background: #fff7d6; border: 1px solid #f5c542; border-radius: 10px; }
 .draft-sug .sug-best-pill { font-size: 16px; font-weight: 700; }
+.draft-note { display: flex; align-items: center; gap: 8px; margin: 8px 0 10px; }
+.draft-note label { white-space: nowrap; }
+.draft-note .field { flex: 1; min-width: 0; margin: 0; }
