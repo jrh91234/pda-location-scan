@@ -83,6 +83,8 @@
   function setCfg(c) {
     var was = JSON.stringify(GEO.cfg);
     GEO.cfg = c && c.on ? { on: true, lat: Number(c.lat), lng: Number(c.lng), r: Number(c.r) || 300 } : { on: false };
+    GEO.saved = c && (Number(c.lat) || Number(c.lng)) ? { on: !!c.on, lat: Number(c.lat), lng: Number(c.lng), r: Number(c.r) || 300, by: c.by || '', at: c.at || '' } : null; // ไว้แสดงในหน้าตั้งค่า (แม้ปิดอยู่)
+    if (GEO.saved) storeJson('pda_geo_saved', GEO.saved);
     storeJson('pda_geo_cfg', GEO.cfg);
     if (JSON.stringify(GEO.cfg) !== was || (GEO.cfg.on && GEO.watch == null)) start(); else paint();
   }
@@ -131,9 +133,20 @@
   setInterval(loadCfg, 10 * 60000);
 
   // ⚙ ตั้งค่าพื้นที่ใช้งาน (แอดมิน)
+  function savedHtml(sv) {
+    if (!sv) return '<div class="geo-saved muted small">ยังไม่ได้บันทึกตำแหน่งคลัง</div>';
+    var ll = sv.lat.toFixed(6) + ',' + sv.lng.toFixed(6), f = GEO.fix;
+    return '<div class="geo-saved"><div><b>📌 ตำแหน่งที่บันทึกไว้</b> · ' + (sv.on ? '<b style="color:#15803d">🟢 เปิดล็อกอยู่</b>' : '<span class="muted">⚪ ปิดอยู่</span>') + '</div>' +
+      '<div class="small">' + ll + ' · รัศมี <b>' + sv.r + ' ม.</b>' + (sv.by || sv.at ? ' · บันทึกโดย ' + esc(sv.by || '-') + ' ' + esc(String(sv.at || '').slice(0, 16)) : '') + '</div>' +
+      (f ? '<div class="small">เครื่องนี้ห่างจากจุดนี้ ' + Math.round(dist(f.lat, f.lng, sv.lat, sv.lng)) + ' ม. (±' + f.acc + ' ม.)</div>' : '') +
+      '<iframe class="geo-map" loading="lazy" referrerpolicy="no-referrer" src="https://maps.google.com/maps?q=' + ll + '&z=17&output=embed"></iframe>' +
+      '<a class="small" href="https://www.google.com/maps/search/?api=1&query=' + ll + '" target="_blank" rel="noopener">เปิดใน Google Maps ↗</a></div>';
+  }
   window.openGeoSettings = function () {
-    var c = GEO.cfg.on ? GEO.cfg : (storeJson('pda_geo_last') || { lat: '', lng: '', r: 300 });
+    var sv = GEO.saved || storeJson('pda_geo_saved');
+    var c = sv || storeJson('pda_geo_last') || { lat: '', lng: '', r: 300 };
     openModal('<h3>📍 พื้นที่ใช้งาน (GPS)</h3>' +
+      '<div id="gfSaved">' + savedHtml(sv) + '</div>' +
       '<p class="small muted">เปิดแล้ว เครื่องที่อยู่นอกรัศมีจะใช้แอปไม่ได้ (ล็อกหน้าจอ + เซิร์ฟเวอร์ไม่รับการบันทึก) · แนะนำให้ยืนในคลังแล้วกด "ใช้ตำแหน่งปัจจุบัน" · ในอาคาร GPS อาจคลาด 50–200 ม. ควรตั้งรัศมีเผื่อ</p>' +
       '<label class="chk"><input type="checkbox" id="gfOn"' + (GEO.cfg.on ? ' checked' : '') + '> เปิดใช้การล็อกพื้นที่</label>' +
       '<div class="form-grid"><label>ละติจูด <input id="gfLat" class="field" inputmode="decimal" value="' + esc(c.lat === '' ? '' : String(c.lat)) + '"></label>' +
@@ -146,6 +159,7 @@
       '<label>🔒 รหัสแอดมิน</label><input id="gfPin" class="field" type="password" inputmode="numeric" autocomplete="off">' +
       '<div class="actions"><button class="btn primary" id="gfSave">บันทึก</button><button class="btn" id="mCancel">ปิด</button></div>');
     $('mCancel').onclick = closeModal;
+    api('getGeofence').then(function (d) { setCfg(d); if ($('gfSaved')) $('gfSaved').innerHTML = savedHtml(GEO.saved); }, function () {});
     var f = GEO.fix;
     if (f && GEO.cfg.on) $('gfOut').innerHTML = 'เครื่องนี้ห่างจากจุดที่ตั้งไว้ ' + Math.round(dist(f.lat, f.lng, GEO.cfg.lat, GEO.cfg.lng)) + ' ม. (±' + f.acc + ' ม.) — ' + (inside(f) ? '✅ อยู่ในพื้นที่' : '🚫 นอกพื้นที่');
     $('gfHere').onclick = function () {
@@ -163,7 +177,9 @@
       if (!GEO.pdaModel && $('gfPin').value.trim() === ADMIN_PIN) store('pda_geo_exempt', $('gfPda').checked ? '1' : null);
       api('setGeofence', cfg, S.user || '', $('gfPin').value.trim()).then(function (d) {
         if (d.on) storeJson('pda_geo_last', { lat: d.lat, lng: d.lng, r: d.r });
-        setCfg(d); start(); closeModal(); toast(d.on ? '📍 เปิดล็อกพื้นที่แล้ว (รัศมี ' + d.r + ' ม.)' : 'ปิดล็อกพื้นที่แล้ว', 3000);
+        setCfg(d); start(); b.disabled = false; $('gfPin').value = '';
+        $('gfSaved').innerHTML = savedHtml(GEO.saved); $('gfSaved').scrollIntoView({ block: 'start', behavior: 'smooth' });
+        toast(d.on ? '📍 เปิดล็อกพื้นที่แล้ว (รัศมี ' + d.r + ' ม.)' : 'ปิดล็อกพื้นที่แล้ว', 3000);
       }, function (e) { b.disabled = false; toast(e.message, 4000); });
     };
   };
