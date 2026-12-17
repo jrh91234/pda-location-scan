@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, endCountRound: endCountRound, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, resumeCountRound: resumeCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, resumeCountRound: resumeCountRound, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels, getHeights: getHeights, setHeights: setHeights,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
@@ -1226,8 +1226,8 @@ function countRound_() {
 }
 /** รอบนับปัจจุบัน + ช่องที่กด "นับเสร็จ" ในรอบนี้ · marks = รอบแรก { loc: [at, by] }
  *  marks2 = นับซ้ำ (ช่องที่ไม่ตรงนับซ้ำได้หลายครั้งจนกว่าจะตรง) { loc: [[at, by], ...] } — ยกเลิก = ลบครั้งล่าสุด */
-function getCountState() {
-  const round = countRound_(), marks = {}, marks2 = {};
+function getCountState(viewRound) {
+  const round = (viewRound && viewRound.view && viewRound) || countRound_(), marks = {}, marks2 = {};
   const ss = book_(), sh = ss.getSheetByName(MARK_SHEET);
   // เวลาในคอลัมน์ at เขียนเป็นข้อความเวลาไทย แต่ชีตแปลงเป็นวันที่ตามโซนเวลาของไฟล์ (เช่น GMT+8)
   // ต้องอ่านกลับด้วยโซนเวลาของไฟล์ ไม่งั้นเวลาเพี้ยน 1 ชม. แล้วการกด "นับเสร็จ" ช่วงต้นรอบถูกตัดทิ้ง (ดูเหมือนกดแล้วไม่ปิด)
@@ -1305,6 +1305,21 @@ function countRoundEnded_(round) { return !!(round && round.end); }
 // ช่วงเวลาที่รอบนี้ถูกพัก (มีรอบอื่นเป็นรอบปัจจุบัน) → "นับเสร็จ" / ยึดยอด ในช่วงนั้นเป็นของรอบอื่น ไม่นับให้รอบนี้
 function inRoundGap_(round, at) {
   return !!(round && Array.isArray(round.gaps) && round.gaps.some(function (g) { return at >= String(g[0]) && at < String(g[1]); }));
+}
+/** ดูข้อมูลรอบนับเก่า (อ่านอย่างเดียว ไม่เปลี่ยนรอบปัจจุบัน): ยอดนับ + "นับเสร็จ" ช่วงของรอบนั้น (ถึงเวลาที่รอบถัดไปเริ่ม) */
+function getCountRoundView(roundStart) {
+  const rs = clean_(roundStart, 30), cur = countRound_();
+  if (!rs) throw new Error('ไม่พบรอบนับ');
+  if (cur && String(cur.start || '') === rs) return { state: getCountState(), scans: getCountScans(rs), current: true };
+  const list = listCountRounds().rounds, me = list.filter(function (r) { return r.start === rs; })[0];
+  const starts = list.map(function (r) { return String(r.start || ''); });
+  if (cur && cur.start) starts.push(String(cur.start));
+  const now = fmt_(new Date()), next = starts.filter(function (x) { return x > rs && x <= now; }).sort()[0] || '';
+  const past = cur && cur.past && cur.past[rs];
+  const gaps = ((past && past.gaps) || []).slice();
+  if (next) gaps.push([next, '9999-12-31 23:59:59']);
+  const round = { start: rs, name: (me && me.name) || (past && past.name) || '', end: next || now, view: true, gaps: gaps };
+  return { state: getCountState(round), scans: getCountScans(rs), current: false };
 }
 /** กลับไปใช้รอบนับเก่าเป็นรอบปัจจุบัน (ข้อมูลนับ / ป้ายกองของรอบนั้นกลับมา) · ต้องใส่รหัสแอดมิน
  *  ช่วงตั้งแต่รอบถัดไปเริ่ม จนถึงตอนนี้ = ช่วงพัก (gaps) ไม่เอา "นับเสร็จ" ของรอบอื่นมาปน */

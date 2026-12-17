@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261217-1017'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261217-1023'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5729,7 +5729,7 @@ function flushMarks() {
   });
 }
 function setKdCount(d) {
-  KD.count = markOverlay({ round: d.round, marks: d.marks || {}, marks2: d.marks2 || {}, adopt: d.adopt || {}, base: d.base === 'first' ? 'first' : 'kingdee' }); storeJson('pda_kd_count', KD.count); kdCompute.key = null;
+  KD.count = markOverlay({ round: d.round, marks: d.marks || {}, marks2: d.marks2 || {}, adopt: d.adopt || {}, base: d.base === 'first' ? 'first' : 'kingdee' }); if (!KD.viewRound) storeJson('pda_kd_count', KD.count); kdCompute.key = null;
 }
 
 function loadKd(force) {
@@ -5791,12 +5791,12 @@ function applyCountScans(d, ver) {
   KD.countItemsLoadedAt = Date.now();
   if (sameSig) return false;
   KD.countItems = d.items || []; KD.countItemsRound = d.roundStart || ''; KD.countItemsSig = d.sig || '';
-  storeJson('pda_kd_count_items', KD.countItems); store('pda_kd_count_round', KD.countItemsRound);
+  if (!KD.viewRound) { storeJson('pda_kd_count_items', KD.countItems); store('pda_kd_count_round', KD.countItemsRound); }
   kdCompute.key = null;
   return true;
 }
 function countSync(force) {
-  if (!apiUrl()) return;
+  if (!apiUrl() || KD.viewRound) return; // กำลังดูรอบเก่า → หยุดซิงก์รอบปัจจุบันไว้ก่อน
   if (countSync.busy) { if (force) countSync.again = true; return; }
   countSync.busy = true;
   var t0 = Date.now(), verify = force || Date.now() - (countSync.verifyAt || 0) > 60000; // ทุก 1 นาทีตรวจซ้ำ (เผื่อมีคนแก้ชีตตรง ๆ)
@@ -6197,7 +6197,7 @@ function renderStockTags() {
   }
   var tags = tagCompute(), list = Object.keys(tags).sort(), open = store('pda_stk_tag') === '1';
   el.innerHTML = '<div class="find-box stk-pubbox"><button type="button" class="kd-loc-head" id="stkTagT"><span>🏷️ <b>กอง / พาเลท</b> — นับตามป้ายเลข · นับแล้ว ' + list.length + ' กอง</span><span>' + (open ? '▲' : '▼') + '</span></button>' + tagGridHtml(tags, open) +
-    (open ? '<div class="small muted">ของที่ไม่มีช่องบนชั้นวาง: แปะป้ายเลข + QR ที่กอง/พาเลท แล้วสแกนป้าย (หรือพิมพ์เลข) → สแกน/ใส่จำนวนของในกองนั้น · ใช้กติการอบนับและคนละคนเหมือนช่องปกติ</div>' +
+    (open && !KD.viewRound ? '<div class="small muted">ของที่ไม่มีช่องบนชั้นวาง: แปะป้ายเลข + QR ที่กอง/พาเลท แล้วสแกนป้าย (หรือพิมพ์เลข) → สแกน/ใส่จำนวนของในกองนั้น · ใช้กติการอบนับและคนละคนเหมือนช่องปกติ</div>' +
       '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="tagNo" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="สแกน / พิมพ์ เลขกอง"></div>' +
       '<button class="btn primary" id="tagGo">นับกองนี้</button><button class="btn" id="tagCam" title="สแกนด้วยกล้อง">📸</button></div>' +
       '<div class="kd-loc"><div class="small"><b>🏷 สแกนตอนแปะป้าย (Active)</b> — สแกนป้ายหนึ่งครั้งตอนแปะ เพื่อให้รู้ว่าเลขนี้ถูกใช้แล้วแต่ยังไม่ได้นับ <span class="muted">(ไม่ใช่การนับ)</span></div>' +
@@ -6207,7 +6207,7 @@ function renderStockTags() {
       '' : '') + '</div>';
   $('stkTagT').onclick = function () { store('pda_stk_tag', open ? '0' : '1'); renderStockTags(); };
   Array.prototype.forEach.call(el.querySelectorAll('[data-tagno]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-tagno')); }; });
-  if (!open) return;
+  if (!open || KD.viewRound) return;
   function go(v) { tagCode.err = ''; var c = tagCode(v); if (!c) { beep(false); toast(tagCode.err || 'เลขกองไม่ถูกต้อง', 4500); return; } startCountCell(c); }
   $('tagGo').onclick = function () { go($('tagNo').value); };
   $('tagNo').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(this.value); } });
@@ -6741,25 +6741,26 @@ function renderKdRound() {
   var r = KD.count && KD.count.round;
   el.innerHTML = (r
     ? '<span>📋 รอบนับ' + (r.name ? ' <b>' + esc(r.name) + '</b>' : '') + ' เริ่ม <b>' + esc(fmtWhen(r.start)) + '</b>' + (r.by ? ' · ตั้งโดย ' + esc(r.by) : '') + '</span>' +
-      (r.end ? '<div class="msg ok small kd-ended">🏁 <b>จบรอบนับแล้ว</b> ' + esc(fmtWhen(r.end)) + (r.endBy ? ' · โดย ' + esc(r.endBy) : '') + ' — สแกนนับ / กดนับเสร็จเพิ่มไม่ได้ (ยังทำใบปรับยอด / โอนยอดเข้าผังได้)</div>' : '')
+      (KD.viewRound ? '<div class="msg warn small kd-ended">👁 <b>กำลังดูข้อมูลรอบเก่า</b> (เฉพาะเครื่องนี้ · ดูอย่างเดียว) — ช่วงของรอบนี้ถึง ' + esc(fmtWhen(r.end)) + ' · กด <b>✕ กลับรอบปัจจุบัน</b> ด้านล่างเมื่อดูเสร็จ</div>' : '') +
+      (r.end && !KD.viewRound ? '<div class="msg ok small kd-ended">🏁 <b>จบรอบนับแล้ว</b> ' + esc(fmtWhen(r.end)) + (r.endBy ? ' · โดย ' + esc(r.endBy) : '') + ' — สแกนนับ / กดนับเสร็จเพิ่มไม่ได้ (ยังทำใบปรับยอด / โอนยอดเข้าผังได้)</div>' : '')
     : '<span class="muted">ยังไม่ได้ตั้งรอบนับ — เทียบกับของทั้งหมดในแอปตอนนี้</span>') +
     (function () { // ปุ่มจัดเป็นกลุ่ม (ไม่รก): รอบนับ · หลังจบรอบ · รายงาน · กอง/พาเลท · การแสดงผล
       var STK = S.view === 'stock';
       function g(label, btns) { btns = btns.filter(Boolean); return btns.length ? '<div class="kd-bgrp"><span class="kd-bgl">' + label + '</span><div class="kd-bgb">' + btns.join('') + '</div></div>' : ''; }
       return '<div class="kd-bgrps">' +
-        g('รอบนับ', ['<button class="btn small" id="kdRoundBtn">' + (r ? 'เริ่มรอบใหม่' : '▶ เริ่มรอบนับ') + '</button>',
-          STK && r ? '<button class="btn small' + (r.end ? '' : ' kd-endbtn') + '" id="kdRoundEnd">' + (r.end ? '↩ เปิดรอบอีกครั้ง' : '🏁 จบรอบนับ') + '</button>' : '',
+        g('รอบนับ', [KD.viewRound ? '' : '<button class="btn small" id="kdRoundBtn">' + (r ? 'เริ่มรอบใหม่' : '▶ เริ่มรอบนับ') + '</button>',
+          STK && r && !KD.viewRound ? '<button class="btn small' + (r.end ? '' : ' kd-endbtn') + '" id="kdRoundEnd">' + (r.end ? '↩ เปิดรอบอีกครั้ง' : '🏁 จบรอบนับ') + '</button>' : '',
           '<button class="btn small" id="kdRoundsHist">🗂 รอบที่ผ่านมา</button>',
           '<button class="btn small" id="kdBaseBtn">⚖ เทียบกับ: <b>' + (kdBase() === 'first' ? 'รอบแรก' : 'Kingdee') + '</b></button>']) +
         g('รายงาน', ['<button class="btn small primary" id="kdExportStock">⬇ Excel นับสต๊อก</button>',
           STK ? '<button class="btn small" id="kdStkReport">📊 รายงานการนับ</button>' : '',
           STK ? '<button class="btn small" id="stkAccBtn">👤 สรุปคนนับผิด</button>' : '']) +
-        (STK && r ? g('หลังนับ', ['<button class="btn small" id="kdAdjust">📑 ใบปรับยอด</button>', '<button class="btn small" id="kdXferAll">📥 โอนยอดเข้าผัง</button>', '<button class="btn small" id="kdXferUndo">↩ กู้คืนที่ถูกเอาออก</button>']) : '') +
-        (STK ? g('Public area', ['<button class="btn small" id="kdTagBtn">🏷️ กอง / พาเลท</button>', '<button class="btn small" id="kdTagPrint">🖨️ พิมพ์ป้ายกอง</button>']) : '') +
+        (STK && r && !KD.viewRound ? g('หลังนับ', ['<button class="btn small" id="kdAdjust">📑 ใบปรับยอด</button>', '<button class="btn small" id="kdXferAll">📥 โอนยอดเข้าผัง</button>', '<button class="btn small" id="kdXferUndo">↩ กู้คืนที่ถูกเอาออก</button>']) : '') +
+        (STK ? g('Public area', ['<button class="btn small" id="kdTagBtn">🏷️ กอง / พาเลท</button>', KD.viewRound ? '' : '<button class="btn small" id="kdTagPrint">🖨️ พิมพ์ป้ายกอง</button>']) : '') +
         (STK ? g('แสดงผล', ['<button type="button" class="btn small stk-helpbtn" id="stkHelpBtn"></button>', '<button type="button" class="btn small" id="stkTvBtn">📺 โหมด TV</button>']) : '') +
         '</div>';
     })();
-  $('kdRoundBtn').onclick = openKdRound;
+  if ($('kdRoundBtn')) $('kdRoundBtn').onclick = openKdRound;
   $('kdRoundsHist').onclick = openCountRounds;
   if ($('kdRoundEnd')) $('kdRoundEnd').onclick = function () { openKdRoundEnd(!!r.end); };
   if ($('kdAdjust')) $('kdAdjust').onclick = openStockAdjust;
@@ -6792,11 +6793,13 @@ function openCountRounds() {
       return '<div class="cr-item' + (r.current ? ' cur' : '') + '"><div><b>' + esc(r.name || '(ไม่ได้ตั้งชื่อรอบ)') + '</b>' + (r.current ? ' <span class="tag">รอบปัจจุบัน</span>' : '') +
         '<br><span class="small muted">เริ่ม ' + esc(fmtWhen(r.start)) + ' · ' + r.items.toLocaleString() + ' รายการ · ' + r.locs.toLocaleString() + ' ช่อง' +
         (r.by.length ? '<br>👤 ' + esc(r.by.join(', ')) : '') + '</span></div>' +
-        '<div class="cr-act">' + (r.current ? '' : '<button class="btn small primary" data-crr="' + i + '">↩ กลับไปใช้รอบนี้</button>') +
+        '<div class="cr-act">' + (r.current || !r.items ? '' : '<button class="btn small primary" data-crv="' + i + '">👁 ดูข้อมูล</button>') +
+        (r.current ? '' : '<button class="btn small" data-crr="' + i + '">↩ กลับไปใช้รอบนี้</button>') +
         (r.empty || !r.items ? '' : '<button class="btn small" data-crx="' + i + '">⬇ Excel</button><button class="btn small danger" data-crd="' + i + '">🗑 ลบ</button>') + '</div></div>';
     }).join('') + '</div>';
     Array.prototype.forEach.call(el.querySelectorAll('[data-crx]'), function (b) { b.onclick = function () { exportCountRound(d.rounds[Number(b.getAttribute('data-crx'))], b); }; });
     Array.prototype.forEach.call(el.querySelectorAll('[data-crd]'), function (b) { b.onclick = function () { deleteCountRoundUi(d.rounds[Number(b.getAttribute('data-crd'))]); }; });
+    Array.prototype.forEach.call(el.querySelectorAll('[data-crv]'), function (b) { b.onclick = function () { viewCountRound(d.rounds[Number(b.getAttribute('data-crv'))], b); }; });
     Array.prototype.forEach.call(el.querySelectorAll('[data-crr]'), function (b) { b.onclick = function () { resumeCountRoundUi(d.rounds[Number(b.getAttribute('data-crr'))]); }; });
   }, function (err) { var el = $('crBody'); if (el) el.innerHTML = '<div class="err-text">' + esc(err.message) + '</div>'; });
 }
@@ -6838,6 +6841,33 @@ function exportCountRound(r, btn) {
     XLSX.writeFile(wb, 'นับสต๊อก_รอบ_' + String(r.start).replace(/[^0-9]/g, '').slice(0, 12) + '.xlsx');
     toast('ดาวน์โหลด ' + rows.length + ' รายการ');
   }, function (err) { btn.disabled = false; toast(err.message === 'load failed' ? 'โหลดตัวสร้าง Excel ไม่ได้' : err.message, 3000); });
+}
+// 👁 ดูข้อมูลรอบนับเก่า (อ่านอย่างเดียว เฉพาะเครื่องนี้ ไม่เปลี่ยนรอบของเครื่องอื่น) · ผัง / ผังกองพาเลท / รายงาน แสดงข้อมูลรอบนั้น
+function viewCountRound(r, btn) {
+  if (btn) btn.disabled = true;
+  api('getCountRoundView', r.start).then(function (d) {
+    if (d.current) { exitCountRoundView(); closeModal(); return; }
+    KD.viewRound = { start: r.start, name: r.name || '' };
+    setKdCount(d.state);
+    KD.countItemsSig = ''; applyCountScans(d.scans, '');
+    KD.tagRanges = null; KD.tagActive = null; renderStockTags.loading = false;
+    closeModal(); countViewBar(); kdRefreshViews();
+    toast('กำลังดูรอบ ' + (r.name || fmtWhen(r.start)) + ' (ดูอย่างเดียว)', 3000);
+  }, function (err) { if (btn) btn.disabled = false; toast(err.message, 3000); });
+}
+function exitCountRoundView() {
+  if (!KD.viewRound) return;
+  KD.viewRound = null;
+  KD.syncVer = ''; KD.itemsVer = ''; KD.countItemsSig = ''; KD.countItemsLoadedAt = 0; KD.tagRanges = null; KD.tagActive = null; renderStockTags.loading = false;
+  KD.count = storeJson('pda_kd_count') || { round: null, marks: {} }; KD.countItems = storeJson('pda_kd_count_items') || []; KD.countItemsRound = store('pda_kd_count_round') || ''; kdCompute.key = null;
+  countViewBar(); kdRefreshViews(); countSync(true);
+}
+function countViewBar() {
+  var b = $('cntViewBar');
+  if (!KD.viewRound) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'cntViewBar'; b.className = 'cnt-view-bar'; document.body.appendChild(b); }
+  b.innerHTML = '<span>👁 กำลังดูรอบ <b>' + esc(KD.viewRound.name || fmtWhen(KD.viewRound.start)) + '</b> · ดูอย่างเดียว</span><button type="button" class="btn small" id="cntViewExit">✕ กลับรอบปัจจุบัน</button>';
+  $('cntViewExit').onclick = exitCountRoundView;
 }
 // กลับไปใช้รอบนับเก่า (ข้อมูลนับ / ผังกองพาเลทของรอบนั้นกลับมา) · รอบปัจจุบันไม่หาย กลับมาใช้ได้อีกจากรายการนี้
 function resumeCountRoundUi(r) {
