@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261217-1104'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261217-1110'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2218,8 +2218,20 @@ function renderHistory() {
     };
   });
   $('fUser').onchange = function () { $('fGo').click(); };
-  $('fFrom').onchange = function () { if ($('fTo').value && $('fTo').value < this.value) $('fTo').value = this.value; $('fGo').click(); };
-  $('fTo').onchange = function () { if ($('fFrom').value && $('fFrom').value > this.value) $('fFrom').value = this.value; $('fGo').click(); };
+  // จำค่าที่เลือก/พิมพ์ไว้ทันที (ยังไม่กดค้นหาก็ไม่เด้งกลับค่าเริ่มต้นเวลาหน้าวาดใหม่)
+  ['fLoc', 'fQ', 'fDel'].forEach(function (id) {
+    $(id).addEventListener(id === 'fDel' ? 'change' : 'input', function () { var keep = S.hist.filter; S.hist.filter = readHistFilter(); S.hist.filter.qParts = keep.qParts; S.hist.auto = false; });
+  });
+  // พิมพ์วันที่ทีละหลัก (เช่น ปี 2 → 20 → 202 → 2026) ช่องวันที่ส่ง change ทุกหลัก → รอให้เป็นวันที่ครบก่อน ค่อยค้นหา (ไม่สลับ/เด้งค่า)
+  function dateOk(v) { return /^\d{4}-\d\d-\d\d$/.test(v) && v >= '2020-01-01' && v <= '2099-12-31'; }
+  var dateTimer = 0;
+  function dateChanged() {
+    clearTimeout(dateTimer);
+    var a = $('fFrom').value, b = $('fTo').value;
+    if ((a && !dateOk(a)) || (b && !dateOk(b))) return;
+    dateTimer = setTimeout(function () { $('fGo').click(); }, 600);
+  }
+  $('fFrom').onchange = dateChanged; $('fTo').onchange = dateChanged;
   $('fLoc').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('fGo').click(); } });
   bindHistSuggest();
   if (S.hist.data) renderHistoryList(); else loadHistory();
@@ -2305,7 +2317,7 @@ function userOptions(sel) {
 function readHistFilter() {
   var sh = document.querySelector('[data-shift].active');
   var from = $('fFrom').value, to = $('fTo').value;
-  if (from && to && from > to) { var t = from; from = to; to = t; $('fFrom').value = from; $('fTo').value = to; }
+  if (/^(19|20)\d\d-/.test(from) && /^(19|20)\d\d-/.test(to) && from > to) { var t = from; from = to; to = t; $('fFrom').value = from; $('fTo').value = to; }
   var qv = $('fQ').value.trim();
   return { qParts: bomSearch(qv), dateFrom: from, dateTo: to, shift: sh ? sh.getAttribute('data-shift') : '', location: $('fLoc').value.trim().toUpperCase(), user: $('fUser').value, userExact: true,
     q: $('fQ').value.trim(), includeDeleted: $('fDel').checked };
@@ -4457,11 +4469,12 @@ function mapRangeLabel() {
   return r.from === r.to ? fmtDay(r.from) : fmtDay(r.from) + ' – ' + fmtDay(r.to);
 }
 function fmtDay(d) { var m = /^(\d{4})-(\d\d)-(\d\d)/.exec(d || ''); return m ? Number(m[3]) + '/' + Number(m[2]) + '/' + String(Number(m[1]) + 543).slice(2) : d; }
-// ของที่ยังอยู่ในช่อง ซึ่งสแกน/แก้ล่าสุดในช่วงที่เลือก → { loc: จำนวนกล่อง }
+// ของที่ยังอยู่ในช่อง ซึ่ง "สแกนเข้า" ในช่วงที่เลือก → { loc: จำนวนกล่อง }
+// นับตามเวลาสแกนเข้า (เหมือนหน้าประวัติ) ไม่นับการแก้ยอด / ย้ายของเก่า → ยอดตรงกับหน้าประวัติ (ไม่รวมที่ลบ / เอาออกแล้ว)
 function mapRangeCounts(r) {
   var out = {};
   mapAllItems().forEach(function (it) {
-    var at = it.ed && it.ed > String(it.at) ? it.ed : it.at, d = workShiftDate(at);
+    var d = workShiftDate(it.at);
     if (d && d >= r.from && d <= r.to) out[it.loc] = (out[it.loc] || 0) + 1;
   });
   return out;
@@ -4510,7 +4523,7 @@ function renderMapGrid() {
     return;
   }
   var map = MAP.data.map || {}, pend = mapPendingByLoc(), lay = mapLayout();
-  var rng = isKdView() ? null : mapRange(), rc = rng && MAP.mode !== 'today' ? mapRangeCounts(rng) : null;
+  var rng = isKdView() ? null : mapRange(), rc = isKdView() ? null : mapRangeCounts(rng || { from: workDay(), to: workDay() });
   function info(code) {
     var m = map[code] || { n: 0, today: 0 }, p = pend[code] || 0;
     return { n: m.n + p, today: rc ? (rc[code] || 0) : m.today + p, last: m.last, by: m.by, ev: m.ev };
@@ -4526,14 +4539,14 @@ function renderMapGrid() {
   renderMapFind(find);
   // สรุปทั้งคลัง + โซนนี้
   var shown = mapShown();
-  var all = 0, used = 0, usedToday = 0, zAll = 0, zUsed = 0, zToday = 0;
+  var all = 0, used = 0, usedToday = 0, zAll = 0, zUsed = 0, zToday = 0, nToday = 0, zN = 0;
   (window.LOCATIONS || []).forEach(function (c) {
     var i = info(c), inZone = mapZoneShown(c.split('-')[0]);
-    all++; if (i.n) used++; if (i.today) usedToday++;
-    if (inZone) { zAll++; if (i.n) zUsed++; if (i.today) zToday++; }
+    all++; if (i.n) used++; if (i.today) { usedToday++; nToday += i.today; }
+    if (inZone) { zAll++; if (i.n) zUsed++; if (i.today) { zToday++; zN += i.today; } }
   });
-  if (KDV) renderKdSummary(kdx); else $('mapSum').innerHTML = 'ทั้งคลัง: มีของ <b>' + used + '</b> / ' + all + ' Location · ' + esc(mapRangeLabel()) + ' <b>' + usedToday + '</b>' +
-    ' &nbsp;|&nbsp; โซน ' + esc(shown.join(' + ')) + ': <b>' + zUsed + '</b> / ' + zAll + ' · ' + esc(mapRangeLabel()) + ' <b>' + zToday + '</b>' +
+  if (KDV) renderKdSummary(kdx); else $('mapSum').innerHTML = 'ทั้งคลัง: มีของ <b>' + used + '</b> / ' + all + ' Location · ' + esc(mapRangeLabel()) + ' สแกนเข้า <b>' + nToday + '</b> รายการ · <b>' + usedToday + '</b> Location' +
+    ' &nbsp;|&nbsp; โซน ' + esc(shown.join(' + ')) + ': <b>' + zUsed + '</b> / ' + zAll + ' · ' + esc(mapRangeLabel()) + ' <b>' + zN + '</b> รายการ · <b>' + zToday + '</b> Location' +
     (mk.nBad || mk.nNeq ? '<div class="map-mk-bar">' + (mk.nBad ? '<button type="button" class="btn small warn" data-mapmk="bad">⚠ ผิดคลัง ' + mk.nBad + ' ช่อง</button>' : '') +
       (mk.nNeq ? '<button type="button" class="btn small" data-mapmk="neq"><i class="neq-dot">≠</i> ไม่ตรง Kingdee ' + mk.nNeq + ' ช่อง</button>' : '') + '</div>'
       : (mk.kdWait ? ' <span class="small muted">· ⏳ กำลังดึงยอด Kingdee เพื่อเทียบ…</span>' : '')) +
