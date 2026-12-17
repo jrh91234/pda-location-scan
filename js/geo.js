@@ -12,6 +12,18 @@
     return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
   }
   GEO.dist = dist;
+  // PDA (เครื่องสแกนของบริษัท) ไม่ต้องตรวจ GPS: ตรวจรุ่นเครื่องอัตโนมัติ (Zebra/Honeywell/Urovo ฯลฯ) หรือแอดมินตั้งให้เครื่องนี้เอง
+  var PDA_RE = /\b(TN2\d|TC\d\d|MC\d\d|EC\d\d|ET\d\d|WT\d\d|Zebra|Honeywell|CT\d\d|EDA\d\d|Urovo|DT50|RT40|i6310|M3SM|Newland|MT90|Chainway|C6[0-9]|PM\d\d|Point ?Mobile|Datalogic|Memor|Unitech|EA\d\d)\b/i;
+  GEO.pdaModel = PDA_RE.test(navigator.userAgent || '') ? (String(navigator.userAgent).match(PDA_RE) || [''])[0] : (store('pda_geo_pda') || '');
+  if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) { // Chrome ใหม่ซ่อนรุ่นเครื่องใน userAgent → ถามรุ่นจริง
+    navigator.userAgentData.getHighEntropyValues(['model']).then(function (v) {
+      var m = v && v.model || '';
+      if (m && PDA_RE.test(m)) { GEO.pdaModel = m; store('pda_geo_pda', m); } else if (m) { store('pda_geo_pda', null); if (!PDA_RE.test(navigator.userAgent || '')) GEO.pdaModel = ''; }
+      start();
+    }, function () {});
+  }
+  function exempt() { return store('pda_geo_exempt') === '1' || !!GEO.pdaModel; }
+  GEO.exempt = exempt;
   function lastOk() { var o = storeJson('pda_geo_ok'); return o && o.t ? o : null; }
   function bypass() { var b = storeJson('pda_geo_bypass'); return b && b.until > Date.now() ? b : null; }
   function shiftEnd() { // จบกะถัดไป 08:00 / 20:00
@@ -24,12 +36,13 @@
   // แนบไปกับทุกคำสั่งที่ส่งเซิร์ฟเวอร์ (api.js)
   window.geoForApi = function () {
     if (!GEO.cfg.on) return null;
+    if (exempt()) return { pin: ADMIN_PIN, pda: GEO.pdaModel || 'manual' };
     var b = bypass(); if (b) return { pin: b.pin };
     return lastOk();
   };
 
   function locked() {
-    if (!GEO.cfg.on || bypass()) return false;
+    if (!GEO.cfg.on || exempt() || bypass()) return false;
     if (GEO.state === 'outside') return true;
     var o = lastOk();
     if (o && Date.now() - o.t < GRACE_MS) return false;
@@ -51,7 +64,7 @@
   }
   function start() {
     stop();
-    if (!GEO.cfg.on) { GEO.state = 'idle'; paint(); return; }
+    if (!GEO.cfg.on || exempt()) { GEO.state = 'idle'; paint(); return; }
     if (!navigator.geolocation) { GEO.state = 'error'; GEO.err = 'nogps'; paint(); return; }
     if (GEO.state !== 'inside' && GEO.state !== 'outside') GEO.state = 'checking';
     paint();
@@ -127,6 +140,8 @@
       '<label>ลองจิจูด <input id="gfLng" class="field" inputmode="decimal" value="' + esc(c.lng === '' ? '' : String(c.lng)) + '"></label>' +
       '<label>รัศมี (เมตร) <input id="gfR" class="field" type="number" min="30" max="20000" value="' + esc(String(c.r || 300)) + '"></label></div>' +
       '<div class="actions wrap"><button class="btn" id="gfHere">📍 ใช้ตำแหน่งปัจจุบัน</button></div>' +
+      '<label class="chk"><input type="checkbox" id="gfPda"' + (exempt() ? ' checked' : '') + (GEO.pdaModel ? ' disabled' : '') + '> เครื่องนี้เป็น PDA — ไม่ต้องตรวจ GPS' +
+        (GEO.pdaModel ? ' <span class="small muted">(ตรวจพบรุ่น ' + esc(GEO.pdaModel) + ' อัตโนมัติ)</span>' : '') + '</label>' +
       '<div id="gfOut" class="small muted"></div>' +
       '<label>🔒 รหัสแอดมิน</label><input id="gfPin" class="field" type="password" inputmode="numeric" autocomplete="off">' +
       '<div class="actions"><button class="btn primary" id="gfSave">บันทึก</button><button class="btn" id="mCancel">ปิด</button></div>');
@@ -145,9 +160,10 @@
       if (on && (!isFinite(cfg.lat) || !isFinite(cfg.lng) || !$('gfLat').value.trim() || !$('gfLng').value.trim())) { toast('ใส่พิกัดก่อน (หรือกด "ใช้ตำแหน่งปัจจุบัน")', 3000); return; }
       if (on && !(cfg.r >= 30 && cfg.r <= 20000)) { toast('รัศมีต้อง 30–20000 เมตร', 3000); return; }
       var b = this; b.disabled = true;
+      if (!GEO.pdaModel && $('gfPin').value.trim() === ADMIN_PIN) store('pda_geo_exempt', $('gfPda').checked ? '1' : null);
       api('setGeofence', cfg, S.user || '', $('gfPin').value.trim()).then(function (d) {
         if (d.on) storeJson('pda_geo_last', { lat: d.lat, lng: d.lng, r: d.r });
-        setCfg(d); closeModal(); toast(d.on ? '📍 เปิดล็อกพื้นที่แล้ว (รัศมี ' + d.r + ' ม.)' : 'ปิดล็อกพื้นที่แล้ว', 3000);
+        setCfg(d); start(); closeModal(); toast(d.on ? '📍 เปิดล็อกพื้นที่แล้ว (รัศมี ' + d.r + ' ม.)' : 'ปิดล็อกพื้นที่แล้ว', 3000);
       }, function (e) { b.disabled = false; toast(e.message, 4000); });
     };
   };
