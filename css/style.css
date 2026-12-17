@@ -1259,3 +1259,8 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .draft-note { display: flex; align-items: center; gap: 8px; margin: 8px 0 10px; }
 .draft-note label { white-space: nowrap; }
 .draft-note .field { flex: 1; min-width: 0; margin: 0; }
+
+/* ดูข้อมูลรอบนับเก่า */
+.cnt-view-bar { position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 60; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: #5b21b6; color: #fff; border-radius: 12px; padding: 8px 10px; box-shadow: 0 4px 14px rgba(0,0,0,.25); font-size: 14px; }
+.cnt-view-bar .btn { background: #fff; color: #5b21b6; white-space: nowrap; }
