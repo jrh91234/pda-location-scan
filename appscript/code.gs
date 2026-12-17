@@ -1115,7 +1115,13 @@ function setHeights(kind, keys, cm, by, pin) {
 function getTagLabels(roundKey) {
   roundKey = clean_(roundKey, 20);
   if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
-  return { round_key: roundKey, ranges: tagRows_(roundKey) };
+  const own = tagRows_(roundKey);
+  if (own.length) return { round_key: roundKey, label_key: roundKey, ranges: own };
+  // รอบนี้ยังไม่ได้ออกป้าย → ใช้ป้ายชุดล่าสุดของรอบก่อน (ป้ายยังแปะอยู่ที่กอง/พาเลทเดิม ผังกองไม่หายเมื่อเริ่มรอบใหม่)
+  const sh = tagSheet_(), n = sh.getLastRow() - 1;
+  let lk = '';
+  if (n > 0) sh.getRange(2, 2, n, 1).getValues().forEach(function (r) { const k = String(r[0]); if (/^\d{10}$/.test(k) && k < roundKey && k > lk) lk = k; });
+  return { round_key: roundKey, label_key: lk || roundKey, ranges: lk ? tagRows_(lk) : [] };
 }
 const TAG_MAX_BATCH = 2000; // ต่อครั้ง (สร้างเพิ่มกี่ครั้งก็ได้ เลขต่อกันไป)
 /** ออกเลขป้ายใหม่ count ใบ ต่อจากเลขสูงสุดของรอบนี้ (ล็อกกันสองเครื่องกดพร้อมกัน) */

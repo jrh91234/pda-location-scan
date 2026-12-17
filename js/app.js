@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261217-1110'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261217-1145'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5962,7 +5962,9 @@ function isPubLoc(c) { return /^PUB-/.test(String(c || '').toUpperCase()); }
 function isTagLoc(c) { return /^TAG-/.test(String(c || '').toUpperCase()); }
 function isVirtLoc(c) { return isPubLoc(c) || isTagLoc(c); }
 // ป้ายกองผูกกับรอบนับ: TAG-<รหัสรอบ YYMMDDHHmm>-<เลข> (ป้ายเก่าแบบ TAG-<เลข> ยังใช้ได้)
-function tagRoundKey() { var r = KD.count && KD.count.round; var m = r && String(r.start || '').match(/^\d\d(\d\d)-(\d\d)-(\d\d) (\d\d):(\d\d)/); return m ? m.slice(1).join('') : ''; }
+function tagRoundBase() { var r = KD.count && KD.count.round; var m = r && String(r.start || '').match(/^\d\d(\d\d)-(\d\d)-(\d\d) (\d\d):(\d\d)/); return m ? m.slice(1).join('') : ''; }
+// รหัสชุดป้ายที่ใช้ในรอบนี้: รอบนี้ยังไม่ได้ออกป้าย → ใช้ชุดป้ายล่าสุดของรอบก่อน (ป้ายยังแปะอยู่ที่กองเดิม) · ออกป้ายเพิ่มก็ต่อเลขในชุดนั้น
+function tagRoundKey() { var rk = tagRoundBase(); return (rk && KD.tagRanges && KD.tagRanges.rk === rk && KD.tagRanges.lk) || rk; }
 function tagRoundText(rk) { var m = String(rk || '').match(/^(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)$/); return m ? m[3] + '/' + m[2] + '/' + String(Number(m[1]) + 43).slice(-2) + ' ' + m[4] + ':' + m[5] : ''; } // แสดงปี พ.ศ. 2 หลัก
 function tagNo(loc) { var m = String(loc || '').match(/^TAG-(?:(\d{10})-)?(.+)$/i); return m ? m[2] : String(loc || ''); }
 function virtName(loc) { return isPubLoc(loc) ? 'งาน ' + String(loc).replace(/^PUB-/i, '') : isTagLoc(loc) ? 'กอง ' + tagNo(loc) : String(loc || ''); }
@@ -5992,7 +5994,7 @@ function tagCompute() {
 }
 // ผังกอง/พาเลท: ช่องสี่เหลี่ยมต่อป้ายเลขที่ออกไว้ในรอบนี้ (+ ป้ายที่นับแล้วแต่ไม่อยู่ในทะเบียน) · สี = ยังไม่นับ / กำลังนับ / นับเสร็จ
 function tagGridHtml(tags, open) {
-  var rk = tagRoundKey(), rg = KD.tagRanges && KD.tagRanges.rk === rk ? KD.tagRanges.ranges : null, marks = (KD.count && KD.count.marks) || {}, marks2 = (KD.count && KD.count.marks2) || {}, locs = {}, i;
+  var rk = tagRoundKey(), rg = KD.tagRanges && KD.tagRanges.rk === tagRoundBase() ? KD.tagRanges.ranges : null, marks = (KD.count && KD.count.marks) || {}, marks2 = (KD.count && KD.count.marks2) || {}, locs = {}, i;
   if (!rk) return '';
   (rg || []).forEach(function (r) {
     for (i = r.from; i <= r.to && i - r.from < 2000; i++) { var no = String(i); while (no.length < (r.digits || 4)) no = '0' + no; locs['TAG-' + rk + '-' + no] = 1; }
@@ -6193,11 +6195,11 @@ function tagActPhotosView(loc) {
 }
 function renderStockTags() {
   var el = $('stkTagCard'); if (!el) return;
-  var rk0 = tagRoundKey();
+  var rk0 = tagRoundBase();
   if (rk0 && (!KD.tagRanges || KD.tagRanges.rk !== rk0) && !renderStockTags.loading) {   // โหลดทะเบียนป้ายที่ออกในรอบนี้ครั้งเดียว แล้ววาดผังใหม่
     renderStockTags.loading = true;
-    api('getTagActive', rk0).then(function (d) { KD.tagActive = { rk: rk0, map: (d && d.active) || {} }; }, function () { /* เซิร์ฟเวอร์ยังเป็นรุ่นเก่า */ });
-    api('getTagLabels', rk0).then(function (d) { KD.tagRanges = { rk: rk0, ranges: (d && d.ranges) || [] }; }, function () { KD.tagRanges = { rk: rk0, ranges: [] }; })
+    api('getTagLabels', rk0).then(function (d) { KD.tagRanges = { rk: rk0, lk: (d && d.label_key) || rk0, ranges: (d && d.ranges) || [] }; }, function () { KD.tagRanges = { rk: rk0, lk: rk0, ranges: [] }; })
+      .then(function () { var lk = tagRoundKey(); return api('getTagActive', lk).then(function (d) { KD.tagActive = { rk: lk, map: (d && d.active) || {} }; }, function () { /* เซิร์ฟเวอร์ยังเป็นรุ่นเก่า */ }); })
       .then(function () { renderStockTags.loading = false; renderStockTags(); });
   }
   var tags = tagCompute(), list = Object.keys(tags).sort(), open = store('pda_stk_tag') === '1';
@@ -6257,7 +6259,10 @@ function openTagPrint() {
       return '• ' + pd(r.from) + '–' + pd(r.to) + ' · ' + esc(r.by) + ' · ' + esc(String(r.at).slice(5, 16));
     }).join('<br>') : 'รอบนี้ยังไม่เคยสร้างป้าย — เริ่มที่เลข 1';
   }
-  api('getTagLabels', rk).then(function (d) { if ($('tpHist')) showHist(d.ranges || []); }, function (e) { if ($('tpHist')) $('tpHist').innerHTML = '<span class="err-text">โหลดทะเบียนป้ายไม่ได้: ' + esc(e.message) + '</span>'; });
+  api('getTagLabels', tagRoundBase()).then(function (d) {
+    if (d && d.label_key) { rk = d.label_key; KD.tagRanges = { rk: tagRoundBase(), lk: rk, ranges: d.ranges || [] }; } // ใช้/ต่อเลขชุดป้ายเดิม
+    if ($('tpHist')) showHist(d.ranges || []);
+  }, function (e) { if ($('tpHist')) $('tpHist').innerHTML = '<span class="err-text">โหลดทะเบียนป้ายไม่ได้: ' + esc(e.message) + '</span>'; });
   function print(a, b, dg) {
     var cols = Number($('tpCols').value) || 3, w = window.open('', '_blank');
     if (!w) { toast('เบราว์เซอร์บล็อกหน้าต่างใหม่ — อนุญาต Pop-up ก่อน', 3500); return; }
