@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261217-1027'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261217-1100'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2163,20 +2163,17 @@ function openDeleteModal(rec, onDone, isCount) {
 // ======================= หน้าประวัติ =======================
 function renderHistory() {
   // ยังไม่ได้เลือกตัวกรองเอง → ใช้วันทำงานและกะปัจจุบัน (อัปเดตทุกครั้งที่เข้าหน้านี้ เผื่อข้ามกะ)
-  if (S.hist.auto) {
-    var wd = workDay(), cs = currentShift(), cf = S.hist.filter;
-    if (cf.dateFrom !== wd || cf.dateTo !== wd || cf.shift !== cs) { cf.dateFrom = cf.dateTo = wd; cf.shift = cs; S.hist.data = null; }
-  }
-  var f = S.hist.filter;
+  // ช่วงวันที่: 2 แบบเท่านั้น — 📅 เลือกช่วงเวลา (จากวันที่ – ถึงวันที่) / ทั้งหมด (ค่าเริ่มต้น)
+  var f = S.hist.filter, rng = !!(f.dateFrom || f.dateTo || S.hist.range);
   $('main').innerHTML =
     '<section class="filters">' +
-      '<label class="flabel">จากวันที่<input type="date" id="fFrom" class="field" value="' + esc(f.dateFrom) + '"></label>' +
-      '<label class="flabel">ถึงวันที่<input type="date" id="fTo" class="field" value="' + esc(f.dateTo) + '"></label>' +
+      '<div class="seg quick-seg span2">' + [['range', '📅 เลือกช่วงเวลา'], ['all', 'ทั้งหมด']].map(function (o) {
+        return '<button type="button" data-quick="' + o[0] + '" class="' + ((o[0] === 'range') === rng ? 'active' : '') + '">' + o[1] + '</button>';
+      }).join('') + '</div>' +
+      '<label class="flabel' + (rng ? '' : ' hidden') + '">จากวันที่<input type="date" id="fFrom" class="field" value="' + esc(f.dateFrom) + '"></label>' +
+      '<label class="flabel' + (rng ? '' : ' hidden') + '">ถึงวันที่<input type="date" id="fTo" class="field" value="' + esc(f.dateTo) + '"></label>' +
       '<div class="seg shift-seg">' + [['', 'ทุกกะ'], ['day', '☀️ กะเช้า'], ['night', '🌙 กะดึก']].map(function (o) {
         return '<button type="button" data-shift="' + o[0] + '" class="' + (f.shift === o[0] ? 'active' : '') + '">' + o[1] + '</button>';
-      }).join('') + '</div>' +
-      '<div class="seg quick-seg">' + [['today', 'วันนี้'], ['yesterday', 'เมื่อวาน'], ['7', '7 วัน'], ['all', 'ทั้งหมด']].map(function (o) {
-        return '<button type="button" data-quick="' + o[0] + '" class="' + (histQuickOf(f) === o[0] ? 'active' : '') + '">' + o[1] + '</button>';
       }).join('') + '</div>' +
       '<p class="muted small span2">วันทำงานตัดรอบ 08:00 – 07:59 ของอีกวัน · กะเช้า 08:00–19:59 · กะดึก 20:00–07:59 (สแกนตี 3 ของวันที่ 16 = วันที่ 15 กะดึก)</p>' +
       '<input id="fLoc" class="field" placeholder="Location (เช่น CO-01)" value="' + esc(f.location) + '">' +
@@ -2190,8 +2187,6 @@ function renderHistory() {
     '<div id="histOut"></div>';
   $('fGo').onclick = function () {
     S.hist.filter = readHistFilter(); S.hist.auto = false;
-    var qk = histQuickOf(S.hist.filter);
-    Array.prototype.forEach.call(document.querySelectorAll('[data-quick]'), function (x) { x.classList.toggle('active', x.getAttribute('data-quick') === qk); });
     loadHistory();
   };
   $('fXlsx').onclick = exportExcel;
@@ -2203,13 +2198,14 @@ function renderHistory() {
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-quick]'), function (b) {
     b.onclick = function () {
-      var q = b.getAttribute('data-quick'), t = workDay(), d = new Date(t + 'T12:00:00');
-      function ymd(x) { return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); }
-      if (q === 'today') { $('fFrom').value = $('fTo').value = t; }
-      else if (q === 'yesterday') { d.setDate(d.getDate() - 1); $('fFrom').value = $('fTo').value = ymd(d); }
-      else if (q === '7') { d.setDate(d.getDate() - 6); $('fFrom').value = ymd(d); $('fTo').value = t; }
-      else {
-        // ทั้งหมด = ทุกวัน + ทุกกะ
+      var q = b.getAttribute('data-quick'), on = q === 'range';
+      Array.prototype.forEach.call(document.querySelectorAll('[data-quick]'), function (x) { x.classList.toggle('active', x === b); });
+      $('fFrom').parentNode.classList.toggle('hidden', !on); $('fTo').parentNode.classList.toggle('hidden', !on);
+      S.hist.range = on;
+      if (on) { // เลือกช่วงเวลา: เริ่มที่วันทำงานวันนี้ แล้วแก้วันที่เอง
+        if (!$('fFrom').value && !$('fTo').value) $('fFrom').value = $('fTo').value = workDay();
+        $('fFrom').focus();
+      } else { // ทั้งหมด = ทุกวัน + ทุกกะ
         $('fFrom').value = $('fTo').value = '';
         Array.prototype.forEach.call(document.querySelectorAll('[data-shift]'), function (x) { x.classList.toggle('active', x.getAttribute('data-shift') === ''); });
       }
@@ -2217,20 +2213,11 @@ function renderHistory() {
     };
   });
   $('fUser').onchange = function () { $('fGo').click(); };
+  $('fFrom').onchange = function () { if ($('fTo').value && $('fTo').value < this.value) $('fTo').value = this.value; $('fGo').click(); };
+  $('fTo').onchange = function () { if ($('fFrom').value && $('fFrom').value > this.value) $('fFrom').value = this.value; $('fGo').click(); };
   $('fLoc').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('fGo').click(); } });
   bindHistSuggest();
   if (S.hist.data) renderHistoryList(); else loadHistory();
-}
-
-// ปุ่มลัดช่วงวันที่ที่ตรงกับตัวกรองปัจจุบัน
-function histQuickOf(f) {
-  var t = workDay(), d = new Date(t + 'T12:00:00');
-  function ymd(x) { return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); }
-  if (!f.dateFrom && !f.dateTo) return f.shift ? '' : 'all';
-  if (f.dateFrom === t && f.dateTo === t) return 'today';
-  d.setDate(d.getDate() - 1); if (f.dateFrom === ymd(d) && f.dateTo === ymd(d)) return 'yesterday';
-  d.setDate(d.getDate() - 5); if (f.dateFrom === ymd(d) && f.dateTo === t) return '7';
-  return '';
 }
 
 // ช่องค้นหา: แนะนำ Lot ที่มีในระบบ (พิมพ์บางส่วนได้) + รหัสสินค้าจาก BOM
