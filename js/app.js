@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261217-1100'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261217-1104'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2163,7 +2163,12 @@ function openDeleteModal(rec, onDone, isCount) {
 // ======================= หน้าประวัติ =======================
 function renderHistory() {
   // ยังไม่ได้เลือกตัวกรองเอง → ใช้วันทำงานและกะปัจจุบัน (อัปเดตทุกครั้งที่เข้าหน้านี้ เผื่อข้ามกะ)
-  // ช่วงวันที่: 2 แบบเท่านั้น — 📅 เลือกช่วงเวลา (จากวันที่ – ถึงวันที่) / ทั้งหมด (ค่าเริ่มต้น)
+  // ค่าเริ่มต้น (ยังไม่ได้เลือกตัวกรองเอง) = วันทำงานวันนี้ + กะปัจจุบัน (อัปเดตทุกครั้งที่เข้าหน้านี้ เผื่อข้ามกะ)
+  if (S.hist.auto) {
+    var wd = workDay(), cs = currentShift(), cf = S.hist.filter;
+    if (cf.dateFrom !== wd || cf.dateTo !== wd || cf.shift !== cs) { cf.dateFrom = cf.dateTo = wd; cf.shift = cs; S.hist.data = null; }
+  }
+  // ช่วงวันที่: 2 แบบเท่านั้น — 📅 เลือกช่วงเวลา (จากวันที่ – ถึงวันที่) / ทั้งหมด
   var f = S.hist.filter, rng = !!(f.dateFrom || f.dateTo || S.hist.range);
   $('main').innerHTML =
     '<section class="filters">' +
