@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261217-1222'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261217-1241'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -173,6 +173,7 @@ function render() {
         return '<button data-view="' + v[0] + '" class="' + ((isStockScan() ? 'stock' : S.view) === v[0] ? 'active' : '') + '"><span class="dv-ico">' + v[1] + '</span>' + esc(v[2]) +
           (v[0] === 'scan' && pending ? ' <b class="badge">' + pending + '</b>' : '') + '</button>';
       }).join('') +
+      (adminOn() ? '<button id="drUsers" class="dr-adm"><span class="dv-ico">👥</span>จัดการผู้ใช้ (แอดมิน)</button>' : '') +
     '</nav></div>' +
     '<main id="main" class="view-' + (isKdView() ? 'map view-kd' + (S.view === 'stock' ? ' view-stock' : '') : S.view) + '"></main>';
   var vkey = S.view + '|' + (isStockScan() ? 1 : 0); // เปลี่ยนหน้า (เช่น เลือกช่องจากผังนับสต๊อก → หน้าสแกน) → เลื่อนกลับบนสุด ไม่ค้างตำแหน่งเดิม
@@ -183,6 +184,7 @@ function render() {
   $('btnAdmin').onclick = adminToggle;
   $('btnMenu').onclick = function () { toggleDrawer(); };
   $('drawer').onclick = function (e) { if (e.target === $('drawer')) toggleDrawer(false); };
+  if ($('drUsers')) $('drUsers').onclick = function () { toggleDrawer(false); if (window.openUserAdmin) openUserAdmin(); };
   Array.prototype.forEach.call(document.querySelectorAll('#drawer [data-view]'), function (b) {
     b.onclick = function () {
       toggleDrawer(false);
@@ -2686,7 +2688,7 @@ function openSettings() {
     '<label>API URL (Apps Script /exec)</label><input id="sUrl" class="field" placeholder="https://script.google.com/macros/s/.../exec" value="' + esc(store('pda_api_url') || '') + '">' +
     '<p class="muted small">เว้นว่าง = ใช้ค่าใน js/config.js' + (window.PDA_CONFIG.API_URL ? '' : ' (ยังไม่ได้ตั้ง)') + '</p>' +
     '<p class="muted small">เวอร์ชัน v' + esc(APP_VERSION) + ' <button class="btn small" id="sUpd">🔄 เช็คเวอร์ชันใหม่</button></p>' +
-    '<div class="actions wrap"><button class="btn" id="sTest">ทดสอบเชื่อมต่อ</button><button class="btn" id="sClear">ล้างรายการที่ส่งแล้ว</button><button class="btn" id="sGeo">📍 พื้นที่ใช้งาน (GPS)</button></div>' +
+    '<div class="actions wrap"><button class="btn" id="sTest">ทดสอบเชื่อมต่อ</button><button class="btn" id="sClear">ล้างรายการที่ส่งแล้ว</button><button class="btn" id="sGeo">📍 พื้นที่ใช้งาน (GPS)</button><button class="btn" id="sUsers">👥 จัดการผู้ใช้</button></div>' +
     '<div id="sOut" class="muted small"></div>' +
     '<div class="actions"><button class="btn" id="mCancel">ปิด</button><button class="btn primary" id="mOk">บันทึก</button></div>');
   function apply() {
@@ -2705,6 +2707,7 @@ function openSettings() {
     api('ping').then(function (d) { S.online = true; $('sOut').textContent = '✔ เชื่อมต่อได้ เวลาเซิร์ฟเวอร์ ' + d.time; refreshHeader(); flush(); },
       function (err) { $('sOut').textContent = '✖ ' + err.message; });
   };
+  $('sUsers').onclick = function () { if (window.openUserAdmin) openUserAdmin(); };
   $('sGeo').onclick = function () { if (window.openGeoSettings) openGeoSettings(); };
   $('sClear').onclick = function () {
     S.recent = S.recent.filter(function (r) { return r.status === 'pending'; });
