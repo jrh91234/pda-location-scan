@@ -1111,17 +1111,19 @@ function setHeights(kind, keys, cm, by, pin) {
   } finally { lock.releaseLock(); }
   return getHeights();
 }
-/** ดูว่ารอบนี้สร้างป้ายเลขไหนไปแล้วบ้าง */
-function getTagLabels(roundKey) {
-  roundKey = clean_(roundKey, 20);
-  if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
-  const own = tagRows_(roundKey);
-  if (own.length) return { round_key: roundKey, label_key: roundKey, ranges: own };
-  // รอบนี้ยังไม่ได้ออกป้าย → ใช้ป้ายชุดล่าสุดของรอบก่อน (ป้ายยังแปะอยู่ที่กอง/พาเลทเดิม ผังกองไม่หายเมื่อเริ่มรอบใหม่)
+/** ชุดป้ายล่าสุดก่อนรอบนี้ (ป้ายยังแปะอยู่ที่กอง/พาเลทเดิม → ใช้ต่อได้ในรอบใหม่) */
+function tagPrevKey_(roundKey) {
   const sh = tagSheet_(), n = sh.getLastRow() - 1;
   let lk = '';
   if (n > 0) sh.getRange(2, 2, n, 1).getValues().forEach(function (r) { const k = String(r[0]); if (/^\d{10}$/.test(k) && k < roundKey && k > lk) lk = k; });
-  return { round_key: roundKey, label_key: lk || roundKey, ranges: lk ? tagRows_(lk) : [] };
+  return lk;
+}
+/** ดูว่ารอบนี้สร้างป้ายเลขไหนไปแล้วบ้าง + ชุดป้ายของรอบก่อน (prev_*) ที่ยังใช้สแกนได้ */
+function getTagLabels(roundKey) {
+  roundKey = clean_(roundKey, 20);
+  if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
+  const pk = tagPrevKey_(roundKey);
+  return { round_key: roundKey, label_key: roundKey, ranges: tagRows_(roundKey), prev_key: pk, prev_ranges: pk ? tagRows_(pk) : [] };
 }
 const TAG_MAX_BATCH = 2000; // ต่อครั้ง (สร้างเพิ่มกี่ครั้งก็ได้ เลขต่อกันไป)
 /** ออกเลขป้ายใหม่ count ใบ ต่อจากเลขสูงสุดของรอบนี้ (ล็อกกันสองเครื่องกดพร้อมกัน) */
@@ -1134,9 +1136,10 @@ function issueTagLabels(roundKey, count, digits, by) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const rows = tagRows_(roundKey);
-    const last = rows.reduce(function (m, r) { return Math.max(m, r.to); }, 0);
-    if (rows.length) digits = rows[0].digits; // ทั้งรอบใช้จำนวนหลักเดียวกัน
+    const rows = tagRows_(roundKey), pk = tagPrevKey_(roundKey), prev = pk ? tagRows_(pk) : [];
+    // เลขต่อจากชุดป้ายของรอบก่อนด้วย (ป้ายเก่ายังแปะอยู่) → เลขกองไม่ซ้ำกันในผัง
+    const last = rows.concat(prev).reduce(function (m, r) { return Math.max(m, r.to); }, 0);
+    if (rows.length) digits = rows[0].digits; else if (prev.length) digits = prev[0].digits; // ทั้งรอบใช้จำนวนหลักเดียวกัน
     const from = last + 1, to = last + count;
     tagSheet_().appendRow([fmt_(new Date()), roundKey, String(from), String(to), String(digits), clean_(by, 60)]);
     return { round_key: roundKey, from: from, to: to, digits: digits, ranges: tagRows_(roundKey) };
@@ -1159,7 +1162,9 @@ function tagActMap_(roundKey) {
 function getTagActive(roundKey) {
   roundKey = clean_(roundKey, 20);
   if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
-  return { round_key: roundKey, active: tagActMap_(roundKey) };
+  const act = tagActMap_(roundKey), pk = tagPrevKey_(roundKey);
+  if (pk) { const pa = tagActMap_(pk); Object.keys(pa).forEach(function (l) { act[l] = pa[l]; }); } // ป้ายชุดรอบก่อนที่ยังใช้อยู่
+  return { round_key: roundKey, active: act };
 }
 /** สแกนป้ายตอนแปะ → จดว่า Active (ซ้ำได้ ไม่เขียนทับ) */
 function activateTag(roundKey, loc, by, photoSid, note) {
