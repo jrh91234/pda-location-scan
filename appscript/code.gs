@@ -24,6 +24,7 @@ const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outSca
   getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   getGeofence: getGeofence, setGeofence: setGeofence,
+  getUserList: getUserList, userLogin: userLogin, adminListUsers: adminListUsers, adminSaveUser: adminSaveUser, adminDeleteUser: adminDeleteUser, adminSetUsersRequired: adminSetUsersRequired, adminImportUsers: adminImportUsers, adminUserStats: adminUserStats,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels, getHeights: getHeights, setHeights: setHeights,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
   scrapCreate: scrapCreate, scrapList: scrapList, scrapGet: scrapGet, scrapUpdate: scrapUpdate, scrapSetStatus: scrapSetStatus,
@@ -120,6 +121,7 @@ function doPost(e) {
     const fn = API_ACTIONS[req.action];
     if (!fn) throw new Error('ไม่รู้จักคำสั่ง: ' + req.action);
     if (!READ_ACTION_RE.test(String(req.action)) && req.action !== 'setGeofence') geoGuard_(req.geo); // นอกพื้นที่ปฏิบัติงาน → ไม่รับการบันทึก
+    if (!READ_ACTION_RE.test(String(req.action)) && !/^(userLogin|admin)/.test(String(req.action)) && req.action !== 'setGeofence') userGuard_(req.auth); // บังคับล็อกอิน → ต้องมี token ที่ยังใช้ได้
     out = { ok: true, data: fn.apply(null, Array.isArray(req.args) ? req.args : []) };
     if (!READ_ACTION_RE.test(String(req.action))) bumpCountVer_(); // มีการเขียน → เครื่องอื่นรู้ทันทีว่าต้องดึงใหม่
   } catch (err) {
@@ -158,6 +160,184 @@ function geoGuard_(geo) {
   if (!geo || !isFinite(lat) || !isFinite(lng) || !(lat || lng)) throw new Error('📍 ยังไม่ได้ตรวจตำแหน่ง — เปิดตำแหน่ง (GPS) แล้วลองใหม่');
   if (Date.now() - t > GEO_FIX_MAX_H * 3600000) throw new Error('📍 ตำแหน่งเก่าเกินไป — เปิดแอปในพื้นที่ปฏิบัติงานเพื่อตรวจตำแหน่งใหม่');
   if (geoDist_(lat, lng, c.lat, c.lng) - acc > c.r) throw new Error('📍 อยู่นอกพื้นที่ปฏิบัติงาน — บันทึกไม่ได้');
+}
+
+// ======================= ผู้ใช้ (User) =======================
+// ทะเบียนผู้ใช้: ชื่อ/รหัสพนักงาน + PIN (เก็บแบบ hash) + สิทธิ์ staff/lead/admin + เปิด/ปิดใช้งาน
+// แอดมินเปิด "บังคับล็อกอิน" แล้ว → ต้องเลือกชื่อ + ใส่ PIN ก่อนใช้แอป · เซิร์ฟเวอร์ไม่รับการบันทึกที่ไม่มี token
+const USER_SHEET = 'Users';
+const USER_HEADERS = ['name', 'pin_hash', 'role', 'active', 'created_at', 'created_by', 'last_at', 'last_device', 'note', 'pin_at'];
+const USER_ROLES = { staff: 1, lead: 1, admin: 1 };
+const USER_TOKEN_DAYS = 30;
+function userSheet_() {
+  const ss = book_();
+  let sh = ss.getSheetByName(USER_SHEET);
+  if (!sh) sh = ss.insertSheet(USER_SHEET);
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, sh.getMaxRows(), USER_HEADERS.length).setNumberFormat('@');
+    sh.getRange(1, 1, 1, USER_HEADERS.length).setValues([USER_HEADERS]);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+function userRows_() {
+  const sh = userSheet_(), n = sh.getLastRow() - 1;
+  if (n <= 0) return [];
+  return sh.getRange(2, 1, n, USER_HEADERS.length).getValues().map(function (r, i) {
+    const o = { _row: i + 2 };
+    USER_HEADERS.forEach(function (h, j) { o[h] = r[j] instanceof Date ? fmt_(r[j]) : String(r[j] == null ? '' : r[j]); });
+    return o;
+  }).filter(function (u) { return u.name; });
+}
+function userKey_(n) { return String(n || '').trim().toUpperCase(); }
+function userFind_(rows, name) { const k = userKey_(name); for (let i = 0; i < rows.length; i++) if (userKey_(rows[i].name) === k) return rows[i]; return null; }
+function userSecret_() {
+  const p = PropertiesService.getScriptProperties();
+  let s = p.getProperty('USER_SECRET');
+  if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); p.setProperty('USER_SECRET', s); }
+  return s;
+}
+function userHash_(s) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
+function userPinHash_(name, pin) { return userHash_(userSecret_() + '|pin|' + userKey_(name) + '|' + String(pin)); }
+function userToken_(name, role) {
+  const exp = Date.now() + USER_TOKEN_DAYS * 86400000, body = userKey_(name) + '|' + exp;
+  return body + '|' + userHash_(userSecret_() + '|tok|' + body).slice(0, 32);
+}
+function usersRequired_() { return PropertiesService.getScriptProperties().getProperty('USERS_REQUIRED') === '1'; }
+function userPub_(u) { return { name: u.name, role: u.role || 'staff', active: u.active !== '0', has_pin: !!u.pin_hash, created_at: u.created_at, created_by: u.created_by, last_at: u.last_at, last_device: u.last_device, note: u.note }; }
+function userActiveMap_() { // ชื่อ → role (เฉพาะที่เปิดใช้) · แคช 60 วินาที
+  const c = CacheService.getScriptCache(), hit = c.get('users_act');
+  if (hit) return JSON.parse(hit);
+  const m = {};
+  userRows_().forEach(function (u) { if (u.active !== '0') m[userKey_(u.name)] = u.role || 'staff'; });
+  c.put('users_act', JSON.stringify(m), 60);
+  return m;
+}
+function userCacheClear_() { CacheService.getScriptCache().remove('users_act'); }
+function userGuard_(tok) {
+  if (!usersRequired_()) return;
+  const p = String(tok || '').split('|');
+  if (p.length !== 3 || userHash_(userSecret_() + '|tok|' + p[0] + '|' + p[1]).slice(0, 32) !== p[2]) throw new Error('👤 กรุณาเข้าสู่ระบบ (เลือกชื่อ + ใส่ PIN) ก่อนบันทึก');
+  if (Number(p[1]) < Date.now()) throw new Error('👤 การเข้าสู่ระบบหมดอายุ — เข้าสู่ระบบใหม่');
+  if (!userActiveMap_()[p[0]]) throw new Error('👤 ผู้ใช้นี้ถูกปิดใช้งาน — ติดต่อแอดมิน');
+}
+function userAdmin_(pin) { if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง'); }
+
+/** รายชื่อสำหรับหน้าเข้าสู่ระบบ (ไม่มี PIN) */
+function getUserList() {
+  return { required: usersRequired_(), users: userRows_().filter(function (u) { return u.active !== '0'; }).map(function (u) { return { name: u.name, role: u.role || 'staff', has_pin: !!u.pin_hash }; }) };
+}
+/** เข้าสู่ระบบ: ชื่อ + PIN · ผู้ใช้ที่ยังไม่มี PIN (นำเข้า/รีเซ็ต) → newPin = ตั้ง PIN ครั้งแรก */
+function userLogin(name, pin, device, newPin) {
+  pin = String(pin == null ? '' : pin).trim(); newPin = String(newPin == null ? '' : newPin).trim();
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const rows = userRows_(), u = userFind_(rows, name);
+    if (!u) throw new Error('ไม่พบชื่อนี้ในระบบ — ติดต่อแอดมิน');
+    if (u.active === '0') throw new Error('ผู้ใช้นี้ถูกปิดใช้งาน — ติดต่อแอดมิน');
+    const sh = userSheet_(), col = function (h) { return USER_HEADERS.indexOf(h) + 1; };
+    if (!u.pin_hash) {
+      if (!/^\d{4,6}$/.test(newPin)) return { need_pin: true };
+      sh.getRange(u._row, col('pin_hash')).setValue(userPinHash_(u.name, newPin));
+      sh.getRange(u._row, col('pin_at')).setValue(fmt_(new Date()));
+    } else if (userPinHash_(u.name, pin || newPin) !== u.pin_hash) throw new Error('PIN ไม่ถูกต้อง'); // รายชื่อในเครื่องเก่า (คิดว่ายังไม่มี PIN) → ใช้ค่าที่พิมพ์ตรวจเป็น PIN
+    sh.getRange(u._row, col('last_at')).setValue(fmt_(new Date()));
+    sh.getRange(u._row, col('last_device')).setValue(clean_(device, 60));
+    return { name: u.name, role: u.role || 'staff', token: userToken_(u.name, u.role) };
+  } finally { lock.releaseLock(); }
+}
+function adminListUsers(pin) {
+  userAdmin_(pin);
+  return { required: usersRequired_(), users: userRows_().map(userPub_) };
+}
+/** เพิ่ม/แก้ผู้ใช้ · u = {name, role, active, note, pin?, reset_pin?, old_name?} */
+function adminSaveUser(u, by, pin) {
+  userAdmin_(pin);
+  u = u || {};
+  const name = clean_(u.name, 60), role = USER_ROLES[u.role] ? u.role : 'staff', newPin = String(u.pin == null ? '' : u.pin).trim();
+  if (name.length < 2 || /^0+$/.test(name)) throw new Error('ชื่อต้องมีอย่างน้อย 2 ตัวอักษร');
+  if (/^[=+\-@]/.test(name)) throw new Error('ชื่อห้ามขึ้นต้นด้วย = + - @');
+  if (newPin && !/^\d{4,6}$/.test(newPin)) throw new Error('PIN ต้องเป็นตัวเลข 4–6 หลัก');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const rows = userRows_(), sh = userSheet_(), col = function (h) { return USER_HEADERS.indexOf(h) + 1; };
+    let cur = userFind_(rows, u.old_name || name);
+    const dup = userFind_(rows, name);
+    if (dup && dup !== cur) throw new Error('มีชื่อ ' + dup.name + ' อยู่แล้ว');
+    if (!cur) {
+      sh.appendRow([name, newPin ? userPinHash_(name, newPin) : '', role, u.active === false ? '0' : '1', fmt_(new Date()), clean_(by, 60), '', '', clean_(u.note, 200), newPin ? fmt_(new Date()) : '']);
+    } else {
+      const renamed = userKey_(cur.name) !== userKey_(name);
+      sh.getRange(cur._row, col('name')).setValue(name);
+      sh.getRange(cur._row, col('role')).setValue(role);
+      sh.getRange(cur._row, col('active')).setValue(u.active === false ? '0' : '1');
+      sh.getRange(cur._row, col('note')).setValue(clean_(u.note, 200));
+      if (newPin) { sh.getRange(cur._row, col('pin_hash')).setValue(userPinHash_(name, newPin)); sh.getRange(cur._row, col('pin_at')).setValue(fmt_(new Date())); }
+      else if (u.reset_pin || renamed) { sh.getRange(cur._row, col('pin_hash')).setValue(''); sh.getRange(cur._row, col('pin_at')).setValue(''); } // PIN ผูกกับชื่อ → เปลี่ยนชื่อต้องตั้ง PIN ใหม่
+    }
+    userCacheClear_();
+    return adminListUsers(pin);
+  } finally { lock.releaseLock(); }
+}
+function adminDeleteUser(name, pin) {
+  userAdmin_(pin);
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const u = userFind_(userRows_(), name);
+    if (u) userSheet_().deleteRow(u._row);
+    userCacheClear_();
+    return adminListUsers(pin);
+  } finally { lock.releaseLock(); }
+}
+function adminSetUsersRequired(on, pin) {
+  userAdmin_(pin);
+  if (on && !userRows_().some(function (u) { return u.active !== '0' && u.role === 'admin'; })) throw new Error('ต้องมีผู้ใช้สิทธิ์ "แอดมิน" อย่างน้อย 1 คนก่อนเปิดบังคับล็อกอิน');
+  PropertiesService.getScriptProperties().setProperty('USERS_REQUIRED', on ? '1' : '0');
+  return adminListUsers(pin);
+}
+/** นำเข้าชื่อที่เคยใช้ในระบบ (ยังไม่มี PIN → ตั้งเองตอนเข้าสู่ระบบครั้งแรก) */
+function adminImportUsers(names, by, pin) {
+  userAdmin_(pin);
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const rows = userRows_(), seen = {}, add = [];
+    rows.forEach(function (u) { seen[userKey_(u.name)] = 1; });
+    (Array.isArray(names) ? names : []).slice(0, 1000).forEach(function (n) {
+      n = clean_(n, 60); const k = userKey_(n);
+      if (n.length < 2 || /^[=+\-@]/.test(n) || seen[k]) return;
+      seen[k] = 1; add.push([n, '', 'staff', '1', fmt_(new Date()), clean_(by, 60), '', '', 'นำเข้า', '']);
+    });
+    if (add.length) { const sh = userSheet_(); sh.getRange(sh.getLastRow() + 1, 1, add.length, USER_HEADERS.length).setValues(add); }
+    userCacheClear_();
+    const out = adminListUsers(pin); out.added = add.length; return out;
+  } finally { lock.releaseLock(); }
+}
+/** สถิติงานต่อคนในช่วงวันที่ (yyyy-MM-dd) + ชื่อที่เคยใช้ในระบบทั้งหมด */
+function adminUserStats(from, to, pin) {
+  userAdmin_(pin);
+  from = String(from || '0000'); to = String(to || '9999') + ' 99';
+  const st = {}, names = {};
+  function S(n) { n = String(n || '').trim(); if (!n) return null; names[n] = 1; return st[n] || (st[n] = { name: n, scan: 0, count: 0, edit: 0, del: 0, out: 0, last: '' }); }
+  function inR(t) { t = t instanceof Date ? fmt_(t) : String(t || ''); return t && t >= from && t <= to ? t : ''; }
+  const sh = sheet_(), n = sh.getLastRow() - 1;
+  if (n > 0) {
+    const H = function (h) { return HEADERS.indexOf(h); };
+    sh.getRange(2, 1, n, HEADERS.length).getValues().forEach(function (r) {
+      let t, o;
+      o = S(r[H('scanned_by')]); if (o && (t = inR(r[H('scanned_at')]))) { o.scan++; if (t > o.last) o.last = t; }
+      o = S(r[H('edited_by')]); if (o && (t = inR(r[H('edited_at')]))) { o.edit++; if (t > o.last) o.last = t; }
+      o = S(r[H('deleted_by')]); if (o && (t = inR(r[H('deleted_at')]))) { o.del++; if (t > o.last) o.last = t; }
+      o = S(r[H('out_by')]); if (o && (t = inR(r[H('out_at')]))) { o.out++; if (t > o.last) o.last = t; }
+    });
+  }
+  const cs = book_().getSheetByName(COUNT_SCANS_SHEET);
+  if (cs && cs.getLastRow() > 1) {
+    const b = COUNT_SCANS_HEADERS.indexOf('scanned_by'), a = COUNT_SCANS_HEADERS.indexOf('scanned_at');
+    cs.getRange(2, 1, cs.getLastRow() - 1, COUNT_SCANS_HEADERS.length).getValues().forEach(function (r) {
+      const o = S(r[b]); let t; if (o && (t = inR(r[a]))) { o.count++; if (t > o.last) o.last = t; }
+    });
+  }
+  return { stats: Object.keys(st).map(function (k) { return st[k]; }).filter(function (o) { return o.scan || o.count || o.edit || o.del || o.out; }), names: Object.keys(names).sort() };
 }
 
 /** เปิด /exec ในเบราว์เซอร์เพื่อเช็คว่า API ทำงาน */
