@@ -145,7 +145,8 @@ function setGeofence(cfg, by, pin) {
   const lat = Number(cfg.lat), lng = Number(cfg.lng), r = Math.round(Number(cfg.r));
   if (cfg.on && !(lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 && (lat || lng))) throw new Error('พิกัดไม่ถูกต้อง');
   if (cfg.on && !(r >= 30 && r <= 20000)) throw new Error('รัศมีต้องอยู่ระหว่าง 30–20000 เมตร');
-  const c = { on: !!cfg.on, lat: lat || 0, lng: lng || 0, r: r || 300, by: clean_(by, 60), at: fmt_(new Date()) };
+  const old = geoCfg_(), keep = !(lat || lng) && (old.lat || old.lng); // ปิดโดยไม่ใส่พิกัด → เก็บพิกัดเดิมไว้
+  const c = { on: !!cfg.on, lat: keep ? old.lat : (lat || 0), lng: keep ? old.lng : (lng || 0), r: r || old.r || 300, by: clean_(by, 60), at: fmt_(new Date()) };
   PropertiesService.getScriptProperties().setProperty(GEO_PROP, JSON.stringify(c));
   return getGeofence();
 }
