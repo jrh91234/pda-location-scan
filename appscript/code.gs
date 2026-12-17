@@ -23,6 +23,7 @@ const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outSca
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
   getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
+  getGeofence: getGeofence, setGeofence: setGeofence,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels, getHeights: getHeights, setHeights: setHeights,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
   scrapCreate: scrapCreate, scrapList: scrapList, scrapGet: scrapGet, scrapUpdate: scrapUpdate, scrapSetStatus: scrapSetStatus,
@@ -118,12 +119,44 @@ function doPost(e) {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     const fn = API_ACTIONS[req.action];
     if (!fn) throw new Error('ไม่รู้จักคำสั่ง: ' + req.action);
+    if (!READ_ACTION_RE.test(String(req.action)) && req.action !== 'setGeofence') geoGuard_(req.geo); // นอกพื้นที่ปฏิบัติงาน → ไม่รับการบันทึก
     out = { ok: true, data: fn.apply(null, Array.isArray(req.args) ? req.args : []) };
     if (!READ_ACTION_RE.test(String(req.action))) bumpCountVer_(); // มีการเขียน → เครื่องอื่นรู้ทันทีว่าต้องดึงใหม่
   } catch (err) {
     out = { ok: false, error: (err && err.message) || String(err) };
   }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// ======================= พื้นที่ใช้งาน (GPS geofence) =======================
+// แอดมินตั้งพิกัด + รัศมี → เครื่องที่อยู่นอกรัศมีใช้แอปไม่ได้ (หน้าเว็บล็อก) และเซิร์ฟเวอร์ไม่รับการบันทึก
+// เครื่องส่งตำแหน่งล่าสุดที่อยู่ในพื้นที่ (ไม่เกิน GEO_FIX_MAX_H ชม.) มากับทุกคำสั่ง → ข้อมูลที่ค้างส่งตอนเน็ตหลุดยังส่งตามได้
+const GEO_PROP = 'GEOFENCE', GEO_FIX_MAX_H = 4;
+function geoCfg_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(GEO_PROP) || 'null') || { on: false }; } catch (e) { return { on: false }; } }
+function geoDist_(lat1, lng1, lat2, lng2) {
+  const R = 6371000, rad = Math.PI / 180, dLat = (lat2 - lat1) * rad, dLng = (lng2 - lng1) * rad;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+function getGeofence() { const c = geoCfg_(); return { on: !!c.on, lat: c.lat, lng: c.lng, r: c.r, by: c.by || '', at: c.at || '' }; }
+function setGeofence(cfg, by, pin) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  cfg = cfg || {};
+  const lat = Number(cfg.lat), lng = Number(cfg.lng), r = Math.round(Number(cfg.r));
+  if (cfg.on && !(lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 && (lat || lng))) throw new Error('พิกัดไม่ถูกต้อง');
+  if (cfg.on && !(r >= 30 && r <= 20000)) throw new Error('รัศมีต้องอยู่ระหว่าง 30–20000 เมตร');
+  const c = { on: !!cfg.on, lat: lat || 0, lng: lng || 0, r: r || 300, by: clean_(by, 60), at: fmt_(new Date()) };
+  PropertiesService.getScriptProperties().setProperty(GEO_PROP, JSON.stringify(c));
+  return getGeofence();
+}
+function geoGuard_(geo) {
+  const c = geoCfg_();
+  if (!c.on) return;
+  if (geo && String(geo.pin || '') === COUNT_ADMIN_PIN) return; // แอดมินปลดล็อกเครื่องนี้ชั่วคราว
+  const lat = geo && Number(geo.lat), lng = geo && Number(geo.lng), acc = geo ? Math.min(Number(geo.acc) || 0, 300) : 0, t = geo ? Number(geo.t) || 0 : 0;
+  if (!geo || !isFinite(lat) || !isFinite(lng) || !(lat || lng)) throw new Error('📍 ยังไม่ได้ตรวจตำแหน่ง — เปิดตำแหน่ง (GPS) แล้วลองใหม่');
+  if (Date.now() - t > GEO_FIX_MAX_H * 3600000) throw new Error('📍 ตำแหน่งเก่าเกินไป — เปิดแอปในพื้นที่ปฏิบัติงานเพื่อตรวจตำแหน่งใหม่');
+  if (geoDist_(lat, lng, c.lat, c.lng) - acc > c.r) throw new Error('📍 อยู่นอกพื้นที่ปฏิบัติงาน — บันทึกไม่ได้');
 }
 
 /** เปิด /exec ในเบราว์เซอร์เพื่อเช็คว่า API ทำงาน */
