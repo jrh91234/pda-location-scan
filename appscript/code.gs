@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, endCountRound: endCountRound, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, resumeCountRound: resumeCountRound, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels, getHeights: getHeights, setHeights: setHeights,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
@@ -1235,7 +1235,7 @@ function getCountState() {
   if (sh && sh.getLastRow() > 1) {
     sh.getRange(2, 1, sh.getLastRow() - 1, Math.min(MARK_HEADERS.length, sh.getLastColumn())).getValues().forEach(function (r) {
       const at = r[0] instanceof Date ? Utilities.formatDate(r[0], stz, 'yyyy-MM-dd HH:mm:ss') : String(r[0] || ''), loc = String(r[1] || ''), done = String(r[2]) === '1' || r[2] === true || r[2] === 1;
-      if (!loc || (round && round.start && at < round.start)) return;
+      if (!loc || (round && round.start && at < round.start) || inRoundGap_(round, at)) return;
       if (String(r[4]) === '2') {
         const l = marks2[loc] || (marks2[loc] = []);
         if (done) l.push([at, String(r[3] || '')]); else l.pop();
@@ -1255,7 +1255,7 @@ function countAdopt_(round) {
   const stz = ss.getSpreadsheetTimeZone() || TZ;
   sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach(function (r) {
     const at = r[0] instanceof Date ? Utilities.formatDate(r[0], stz, 'yyyy-MM-dd HH:mm:ss') : String(r[0] || ''), loc = String(r[1] || ''), pass = Number(r[2]) || 0;
-    if (!loc || (round && round.start && at < round.start)) return;
+    if (!loc || (round && round.start && at < round.start) || inRoundGap_(round, at)) return;
     if (pass > 0) out[loc] = [pass, at, String(r[3] || '')]; else delete out[loc]; // pass 0 = ยกเลิกการยึด
   });
   return out;
@@ -1302,6 +1302,32 @@ function endCountRound(opt, by, pin) {
   return getCountState();
 }
 function countRoundEnded_(round) { return !!(round && round.end); }
+// ช่วงเวลาที่รอบนี้ถูกพัก (มีรอบอื่นเป็นรอบปัจจุบัน) → "นับเสร็จ" / ยึดยอด ในช่วงนั้นเป็นของรอบอื่น ไม่นับให้รอบนี้
+function inRoundGap_(round, at) {
+  return !!(round && Array.isArray(round.gaps) && round.gaps.some(function (g) { return at >= String(g[0]) && at < String(g[1]); }));
+}
+/** กลับไปใช้รอบนับเก่าเป็นรอบปัจจุบัน (ข้อมูลนับ / ป้ายกองของรอบนั้นกลับมา) · ต้องใส่รหัสแอดมิน
+ *  ช่วงตั้งแต่รอบถัดไปเริ่ม จนถึงตอนนี้ = ช่วงพัก (gaps) ไม่เอา "นับเสร็จ" ของรอบอื่นมาปน */
+function resumeCountRound(roundStart, name, by, pin) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  const rs = clean_(roundStart, 30);
+  if (!/^\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?$/.test(rs)) throw new Error('ไม่พบรอบนับนี้');
+  const cur = countRound_();
+  if (cur && String(cur.start || '') === rs) return getCountState();
+  const now = fmt_(new Date()), starts = listCountRounds().rounds.map(function (r) { return String(r.start || ''); });
+  if (cur && cur.start) starts.push(String(cur.start));
+  const next = starts.filter(function (x) { return x > rs; }).sort()[0];
+  const prev = cur && cur.past && cur.past[rs];   // เคยพักรอบนี้ไว้ → ใช้ชื่อ / ช่วงพักเดิม
+  const gaps = (prev && prev.gaps) || [];
+  const from = (prev && prev.leftAt) || next;    // พักตั้งแต่ตอนที่เปลี่ยนไปรอบอื่น (หรือตอนรอบถัดไปเริ่ม)
+  if (from && from < now) gaps.push([from, now]);
+  const past = (cur && cur.past) || {};
+  if (cur && cur.start) past[String(cur.start)] = { name: cur.name || '', gaps: cur.gaps || [], leftAt: now };
+  delete past[rs];
+  const round = { start: rs, name: clean_(name, 60) || (prev && prev.name) || '', by: clean_(by, 60), at: now, resumedAt: now, resumedBy: clean_(by, 60), gaps: gaps, past: past };
+  PropertiesService.getScriptProperties().setProperty('COUNT_ROUND', JSON.stringify(round));
+  return getCountState();
+}
 /** กด / ยกเลิก "นับช่องนี้เสร็จ" · pass 2 = นับซ้ำ */
 function markBinCounted(loc, done, by, pass, mid) {
   loc = clean_(loc, 30); mid = clean_(mid, 64);
@@ -1585,6 +1611,8 @@ function listCountRounds() {
       if (at && at > g.last) g.last = at;
     });
   }
+  // รอบที่เคยพักไว้ (กลับไปใช้รอบเก่า) แม้ยังไม่มีรายการนับ → ให้กลับมาใช้ได้
+  if (cur && cur.past) Object.keys(cur.past).forEach(function (k) { if (k && !map[k]) map[k] = { start: k, name: String(cur.past[k].name || ''), items: 0, locs: {}, by: {}, first: '', last: '' }; });
   const rounds = Object.keys(map).map(function (k) {
     const g = map[k];
     return { start: g.start, name: g.name, items: g.items, locs: Object.keys(g.locs).length, by: Object.keys(g.by), first: g.first, last: g.last, current: g.start === curStart };
