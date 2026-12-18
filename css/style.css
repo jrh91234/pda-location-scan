@@ -1302,3 +1302,4 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .geo-lg-r { background: rgba(59,130,246,.25); border: 2px solid #2563eb; }
 .geo-lg-p { border: 2px dashed #f97316; }
 .geo-lg-me { background: #16a34a; border: 2px solid #fff; box-shadow: 0 0 0 1px #16a34a; }
+.pchip.pchip-err { border-color: #f87171; background: #fef2f2; color: #991b1b; }
