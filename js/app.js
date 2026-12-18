@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-0852'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-0943'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6017,6 +6017,7 @@ function tagCompute() {
   return tags;
 }
 // ผังกอง/พาเลท: ช่องสี่เหลี่ยมต่อป้ายเลขที่ออกไว้ในรอบนี้ (+ ป้ายที่นับแล้วแต่ไม่อยู่ในทะเบียน) · สี = ยังไม่นับ / กำลังนับ / นับเสร็จ
+function tagDeptMapNow() { var rk = tagRoundKey(); return (KD.tagDepts && KD.tagDepts.rk === rk && KD.tagDepts.map) || {}; }
 function tagGridHtml(tags, open) {
   var rk = tagRoundKey(), rg = KD.tagRanges && KD.tagRanges.rk === rk ? KD.tagRanges.ranges : null, pk = tagPrevKey(), marks = (KD.count && KD.count.marks) || {}, marks2 = (KD.count && KD.count.marks2) || {}, locs = {}, i;
   if (!rk) return '';
@@ -6047,6 +6048,11 @@ function tagGridHtml(tags, open) {
   // สี/กฎเดียวกับผังช่องบนชั้นวาง: เขียว = ตรง (จบ) เท่านั้น · นับครั้งเดียวยังไม่มีใครยืนยัน = ครั้งที่ 1 (น้ำเงิน) ต้องมีคนอื่นนับซ้ำ
   // นับซ้ำแล้วตรงกับครั้งก่อนหน้า = เขียว · ไม่ตรง = ส้ม/แดง/ม่วงตามจำนวนครั้ง · ตัวเลข = ครั้งที่นับ
   var done = 0, prog = 0, none = 0, bad = 0;
+  var dmap = tagDeptMapNow(), dF = KD.tagDeptF || '', dCnt = {}, nNoD = 0, sel = (KD.tagSel && KD.tagSel.on && KD.tagSel.set) || null;
+  list.forEach(function (l) { var d = dmap[l]; if (d) dCnt[d] = (dCnt[d] || 0) + 1; else nNoD++; });
+  if (dF && !(dF === '-' ? nNoD : dCnt[dF])) dF = KD.tagDeptF = '';
+  var dKeys = Object.keys(dCnt).sort();
+  if (dF) list = list.filter(function (l) { return dF === '-' ? !dmap[l] : dmap[l] === dF; });
   var tiles = list.map(function (l) {
     var t = tags[l], n = t ? t.n : 0, mk = marks[l], m2 = marks2[l], rd = mk ? 1 + (Array.isArray(m2) ? m2.length : 0) : 0, mp = 0;
     if (t) t.items.forEach(function (it) { if (it.pass > mp) mp = it.pass; });
@@ -6060,9 +6066,13 @@ function tagGridHtml(tags, open) {
     } else if (n) { cls = 'kd-prog'; txt = 'ครั้ง ' + Math.max(mp, rd + 1); tip = 'กำลังนับ ครั้งที่ ' + Math.max(mp, rd + 1); prog++; }
     else if (act[l]) { cls = 'kd-act'; txt = '🏷'; tip = 'แปะป้ายแล้ว (Active โดย ' + (act[l][1] || '-') + ')' + (act[l][2] ? ' 📷' : '') + (act[l][3] ? ' · ' + act[l][3] : '') + ' · ยังไม่นับ'; nAct++; }
     else { cls = 'kd-stk-todo'; txt = '·'; tip = 'ยังไม่นับ'; none++; }
-    return '<button type="button" class="tag-t ' + cls + '" data-tagno="' + esc(l) + '" title="' + esc(virtName(l) + ' · ' + tip) + '"><b>' + esc(tagNo(l)) + '</b><span>' + txt + '</span></button>';
+    var dp = dmap[l] || '';
+    return '<button type="button" class="tag-t ' + cls + (sel && sel[l] ? ' tag-sel' : '') + '" data-tagno="' + esc(l) + '" title="' + esc(virtName(l) + ' · ' + tip + (dp ? ' · แผนก ' + dp : '')) + '"><b>' + esc(tagNo(l)) + '</b><span>' + txt + '</span>' + (dp ? '<i class="tag-dp">' + esc(dp) + '</i>' : '') + '</button>';
   }).join('');
-  return '<div class="small tag-sum">ผังกอง/พาเลท · 🟢 ตรง(จบ) <b>' + done + '</b> · 🔁 ต้องนับซ้ำ <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · 🏷 แปะแล้วยังไม่นับ <b>' + nAct + '</b> · ⬜ ยังไม่แปะ <b>' + none + '</b>' + (open ? ' <span class="muted">(สีเหมือนผังช่อง: เขียว = ตรงกัน · น้ำเงิน/ส้ม/แดง/ม่วง = นับครั้งที่ 1/2/3/4+ ยังไม่ตรง ต้องนับซ้ำ · ตัวเลข = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ)</span>' : '') + '</div>' + (open ? '<div class="tag-grid">' + tiles + '</div>' : '');
+  var dBar = open && dKeys.length ? '<div class="tag-dfil small">แผนก: <button type="button" class="tag-chip' + (!dF ? ' on' : '') + '" data-tdf="">ทั้งหมด</button>' +
+    dKeys.map(function (d) { return '<button type="button" class="tag-chip' + (dF === d ? ' on' : '') + '" data-tdf="' + esc(d) + '">' + esc(d) + ' (' + dCnt[d] + ')</button>'; }).join('') +
+    (nNoD ? '<button type="button" class="tag-chip' + (dF === '-' ? ' on' : '') + '" data-tdf="-">ไม่ระบุ (' + nNoD + ')</button>' : '') + '</div>' : '';
+  return '<div class="small tag-sum">ผังกอง/พาเลท · 🟢 ตรง(จบ) <b>' + done + '</b> · 🔁 ต้องนับซ้ำ <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · 🏷 แปะแล้วยังไม่นับ <b>' + nAct + '</b> · ⬜ ยังไม่แปะ <b>' + none + '</b>' + (open ? ' <span class="muted">(สีเหมือนผังช่อง: เขียว = ตรงกัน · น้ำเงิน/ส้ม/แดง/ม่วง = นับครั้งที่ 1/2/3/4+ ยังไม่ตรง ต้องนับซ้ำ · ตัวเลข = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ · กดค้างแล้วลาก = เลือกหลายกองเพื่อกำหนดแผนก)</span>' : '') + '</div>' + dBar + (open ? '<div class="tag-grid' + (sel ? ' tag-selmode' : '') + '" id="tagGrid">' + tiles + '</div>' : '');
 }
 // ✏️ แก้รูปก่อนแนบ: วงด้วยนิ้ว / ขีดเส้น (แดง เหลือง น้ำเงิน) + ข้อความบนรูป → คืน Promise<{file, text}|null> (null = ยกเลิก)
 function annotatePhoto(file) {
@@ -6228,11 +6238,11 @@ function renderStockTags() {
   if (rk0 && (!KD.tagRanges || KD.tagRanges.rk !== rk0) && !renderStockTags.loading) {   // โหลดทะเบียนป้ายที่ออกในรอบนี้ครั้งเดียว แล้ววาดผังใหม่
     renderStockTags.loading = true;
     api('getTagLabels', rk0).then(function (d) { tagSetRanges(rk0, d); }, function () { tagSetRanges(rk0, null); })
-      .then(function () { return api('getTagActive', rk0).then(function (d) { KD.tagActive = { rk: rk0, map: (d && d.active) || {} }; }, function () { /* เซิร์ฟเวอร์ยังเป็นรุ่นเก่า */ }); })
+      .then(function () { return api('getTagActive', rk0).then(function (d) { KD.tagActive = { rk: rk0, map: (d && d.active) || {} }; KD.tagDepts = { rk: rk0, map: (d && d.depts) || {} }; }, function () { /* เซิร์ฟเวอร์ยังเป็นรุ่นเก่า */ }); })
       .then(function () { renderStockTags.loading = false; renderStockTags(); });
   }
   var tags = tagCompute(), list = Object.keys(tags).sort(), open = store('pda_stk_tag') === '1';
-  el.innerHTML = '<div class="find-box stk-pubbox"><button type="button" class="kd-loc-head" id="stkTagT"><span>🏷️ <b>กอง / พาเลท</b> — นับตามป้ายเลข · นับแล้ว ' + list.length + ' กอง</span><span>' + (open ? '▲' : '▼') + '</span></button>' + tagGridHtml(tags, open) +
+  el.innerHTML = '<div class="find-box stk-pubbox"><button type="button" class="kd-loc-head" id="stkTagT"><span>🏷️ <b>กอง / พาเลท</b> — นับตามป้ายเลข · นับแล้ว ' + list.length + ' กอง</span><span>' + (open ? '▲' : '▼') + '</span></button>' + (open && !KD.viewRound && tagRoundKey() ? '<div class="tag-selbar" id="tagSelBar"></div>' : '') + tagGridHtml(tags, open) +
     (open && !KD.viewRound ? '<div class="small muted">ของที่ไม่มีช่องบนชั้นวาง: แปะป้ายเลข + QR ที่กอง/พาเลท แล้วสแกนป้าย (หรือพิมพ์เลข) → สแกน/ใส่จำนวนของในกองนั้น · ใช้กติการอบนับและคนละคนเหมือนช่องปกติ</div>' +
       '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="tagNo" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="สแกน / พิมพ์ เลขกอง"></div>' +
       '<button class="btn primary" id="tagGo">นับกองนี้</button><button class="btn" id="tagCam" title="สแกนด้วยกล้อง">📸</button></div>' +
@@ -6242,7 +6252,8 @@ function renderStockTags() {
       '<div class="actions"><button type="button" class="btn small" id="tagPrint">🖨️ พิมพ์ป้ายเลข + QR</button></div>' +
       '' : '') + '</div>';
   $('stkTagT').onclick = function () { store('pda_stk_tag', open ? '0' : '1'); renderStockTags(); };
-  Array.prototype.forEach.call(el.querySelectorAll('[data-tagno]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-tagno')); }; });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-tdf]'), function (b) { b.onclick = function () { KD.tagDeptF = b.getAttribute('data-tdf'); renderStockTags(); }; });
+  if (open && !KD.viewRound && $('tagGrid')) tagSelWire(el); else Array.prototype.forEach.call(el.querySelectorAll('[data-tagno]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-tagno')); }; });
   if (!open || KD.viewRound) return;
   function go(v) { tagCode.err = ''; var c = tagCode(v); if (!c) { beep(false); toast(tagCode.err || 'เลขกองไม่ถูกต้อง', 4500); return; } startCountCell(c); }
   $('tagGo').onclick = function () { go($('tagNo').value); };
@@ -6265,6 +6276,104 @@ function renderStockTags() {
   }
   $('tagAct').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); activate(this.value); } });
   $('tagActCam').onclick = function () { openCameraScanner(function (raw) { activate(checkScan(raw).text || raw); }); };
+}
+// 🏢 เลือกหลายกองในผัง (แตะทีละกอง / ทั้งแถว / กดค้างแล้วลาก) → กำหนดแผนก
+function tagSelWire(card) {
+  var grid = $('tagGrid'), bar = $('tagSelBar');
+  function S0() { return KD.tagSel || (KD.tagSel = { on: false, row: false, set: {} }); }
+  function tiles() { return Array.prototype.slice.call(grid.querySelectorAll('[data-tagno]')); }
+  function nSel() { return Object.keys(S0().set).length; }
+  function paint() { var st = S0(); tiles().forEach(function (b) { b.classList.toggle('tag-sel', !!(st.on && st.set[b.getAttribute('data-tagno')])); }); grid.classList.toggle('tag-selmode', st.on); drawBar(); }
+  function drawBar() {
+    var st = S0();
+    if (!st.on) { bar.innerHTML = '<button type="button" class="btn small" id="tsOn">🏢 เลือกกอง → กำหนดแผนก</button>'; $('tsOn').onclick = function () { st.on = true; st.set = {}; paint(); }; return; }
+    bar.innerHTML = '<div class="tag-selbox"><div class="small"><b>เลือกแล้ว ' + nSel() + ' กอง</b> <span class="muted">· แตะเพื่อเลือก/เอาออก · กดค้างแล้วลากเพื่อเลือกต่อกัน</span></div>' +
+      '<div class="tag-selbtns"><span class="tag-seg"><button type="button" class="tag-chip' + (!st.row ? ' on' : '') + '" id="tsOne">ทีละกอง</button><button type="button" class="tag-chip' + (st.row ? ' on' : '') + '" id="tsRow">ทั้งแถว</button></span>' +
+      '<button type="button" class="btn small" id="tsAll">เลือกทั้งหมด</button><button type="button" class="btn small" id="tsClr">ล้าง</button>' +
+      '<button type="button" class="btn small primary" id="tsDept"' + (nSel() ? '' : ' disabled') + '>🏢 กำหนดแผนก</button><button type="button" class="btn small" id="tsOff">✕ เสร็จ</button></div></div>';
+    $('tsOne').onclick = function () { st.row = false; drawBar(); };
+    $('tsRow').onclick = function () { st.row = true; drawBar(); };
+    $('tsAll').onclick = function () { tiles().forEach(function (b) { st.set[b.getAttribute('data-tagno')] = 1; }); paint(); };
+    $('tsClr').onclick = function () { st.set = {}; paint(); };
+    $('tsOff').onclick = function () { st.on = false; st.set = {}; paint(); };
+    $('tsDept').onclick = function () { tagDeptPick(Object.keys(st.set)); };
+  }
+  function rowOf(b) { var top = b.offsetTop; return tiles().filter(function (x) { return Math.abs(x.offsetTop - top) < 4; }); }
+  function tap(b) {
+    var st = S0(), l = b.getAttribute('data-tagno');
+    if (st.row) { var r = rowOf(b), all = r.every(function (x) { return st.set[x.getAttribute('data-tagno')]; }); r.forEach(function (x) { var k = x.getAttribute('data-tagno'); if (all) delete st.set[k]; else st.set[k] = 1; }); }
+    else if (st.set[l]) delete st.set[l]; else st.set[l] = 1;
+    paint();
+  }
+  // ลาก: เลือกทุกกองตามลำดับจากกองแรกถึงกองที่นิ้วอยู่ (ลากผ่านทั้งแถว = เลือกทั้งแถว) · เริ่มจากกองที่เลือกไว้แล้ว = ลากเพื่อเอาออก
+  var drag = null, lpT = 0, sx = 0, sy = 0, sup = false;
+  function tileAt(x, y) { var e = document.elementFromPoint(x, y); e = e && e.closest && e.closest('[data-tagno]'); return e && grid.contains(e) ? e : null; }
+  function dragStart(b) {
+    var st = S0(); if (!st.on) { st.on = true; st.set = {}; }
+    var all = tiles(); drag = { all: all, i0: all.indexOf(b), add: !st.set[b.getAttribute('data-tagno')], base: Object.assign({}, st.set) };
+    sup = true; if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) { /* ไม่รองรับ */ }
+    dragTo(b);
+  }
+  function dragTo(b) {
+    if (!drag || !b) return; var st = S0(), i1 = drag.all.indexOf(b); if (i1 < 0) return;
+    st.set = Object.assign({}, drag.base);
+    for (var i = Math.min(drag.i0, i1); i <= Math.max(drag.i0, i1); i++) { var k = drag.all[i].getAttribute('data-tagno'); if (drag.add) st.set[k] = 1; else delete st.set[k]; }
+    paint();
+  }
+  function down(x, y, t) { var b = t && t.closest && t.closest('[data-tagno]'); if (!b) return; sx = x; sy = y; clearTimeout(lpT); lpT = setTimeout(function () { lpT = 0; dragStart(b); }, 380); }
+  function move(x, y, e) {
+    if (lpT && (Math.abs(x - sx) > 8 || Math.abs(y - sy) > 8)) { clearTimeout(lpT); lpT = 0; }
+    if (drag) { if (e.cancelable) e.preventDefault(); dragTo(tileAt(x, y)); }
+  }
+  function up() { clearTimeout(lpT); lpT = 0; if (drag) { drag = null; setTimeout(function () { sup = false; }, 50); } }
+  grid.addEventListener('touchstart', function (e) { var t = e.touches[0]; if (e.touches.length === 1) down(t.clientX, t.clientY, e.target); else up(); }, { passive: true });
+  grid.addEventListener('touchmove', function (e) { var t = e.touches[0]; move(t.clientX, t.clientY, e); }, { passive: false });
+  grid.addEventListener('touchend', up); grid.addEventListener('touchcancel', up);
+  grid.addEventListener('mousedown', function (e) { if (e.button === 0) down(e.clientX, e.clientY, e.target); });
+  grid.addEventListener('mousemove', function (e) { if (e.buttons & 1) move(e.clientX, e.clientY, e); else if (drag || lpT) up(); });
+  grid.addEventListener('mouseup', up);
+  grid.addEventListener('contextmenu', function (e) { if (S0().on || drag || sup) e.preventDefault(); });
+  tiles().forEach(function (b) {
+    b.onclick = function (e) {
+      if (sup) { e.preventDefault(); return; }
+      if (S0().on) tap(b); else startCountCell(b.getAttribute('data-tagno'));
+    };
+  });
+  paint();
+}
+function tagDeptPick(locs) {
+  if (!locs.length) return;
+  if (!S.user) { openUserModal(); return; }
+  var rk = tagRoundKey(), cur = tagDeptMapNow(), have = {};
+  locs.forEach(function (l) { if (cur[l]) have[cur[l]] = (have[cur[l]] || 0) + 1; });
+  openModal('<h3>🏢 กำหนดแผนก · ' + locs.length + ' กอง</h3>' +
+    '<div class="small muted">' + locs.slice(0, 40).map(tagNo).map(esc).join(', ') + (locs.length > 40 ? ' …' : '') + '</div>' +
+    (Object.keys(have).length ? '<div class="small">ตอนนี้: ' + Object.keys(have).map(function (d) { return esc(d) + ' ' + have[d]; }).join(' · ') + '</div>' : '') +
+    '<div id="tdList" class="tag-dlist small muted">กำลังโหลดรายชื่อแผนก…</div>' +
+    '<div class="kdf-bar"><input id="tdNew" class="field" maxlength="80" placeholder="หรือพิมพ์ชื่อแผนกใหม่" autocomplete="off"><button type="button" class="btn" id="tdAdd">ใช้แผนกนี้</button></div>' +
+    '<div class="actions"><button type="button" class="btn" id="tdClr">ล้างแผนก</button><button type="button" class="btn" id="tdX">ปิด</button></div>');
+  $('tdX').onclick = closeModal;
+  var busy = false;
+  function save(dept) {
+    if (busy) return; busy = true;
+    toast('กำลังบันทึก…', 1500);
+    api('setTagDepts', rk, locs, dept, S.user).then(function (d) {
+      KD.tagDepts = { rk: rk, map: (d && d.depts) || {} };
+      if (KD.tagSel) { KD.tagSel.on = false; KD.tagSel.set = {}; }
+      closeModal(); beep(true); toast(dept ? 'กำหนดแผนก ' + dept + ' ให้ ' + locs.length + ' กองแล้ว' : 'ล้างแผนก ' + locs.length + ' กองแล้ว', 3000); renderStockTags();
+    }, function (e) { busy = false; beep(false); toast('บันทึกไม่ได้: ' + e.message, 5000); });
+  }
+  $('tdClr').onclick = function () { save(''); };
+  function addNew() { var v = $('tdNew').value.trim(); if (!v) { $('tdNew').focus(); return; } save(v); api('scrapAddDepartment', v, S.user).catch(function () { /* รายชื่อแผนกกลาง: ไม่สำคัญ */ }); }
+  $('tdAdd').onclick = addNew;
+  $('tdNew').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addNew(); } });
+  api('scrapDepartments').then(function (list) {
+    var el = $('tdList'); if (!el) return;
+    list = (list || []).slice(); Object.keys(cur).forEach(function (l) { if (list.indexOf(cur[l]) < 0) list.push(cur[l]); });
+    el.className = 'tag-dlist';
+    el.innerHTML = list.length ? list.map(function (d) { return '<button type="button" class="btn small" data-tdp="' + esc(d) + '">' + esc(d) + '</button>'; }).join('') : '<span class="small muted">ยังไม่มีรายชื่อแผนก — พิมพ์ชื่อด้านล่าง</span>';
+    Array.prototype.forEach.call(el.querySelectorAll('[data-tdp]'), function (b) { b.onclick = function () { save(b.getAttribute('data-tdp')); }; });
+  }, function () { var el = $('tdList'); if (el) el.innerHTML = '<span class="small muted">โหลดรายชื่อแผนกไม่ได้ — พิมพ์ชื่อด้านล่าง</span>'; });
 }
 // 🖨️ ป้ายกอง: ออกเลขใหม่จากเซิร์ฟเวอร์ (ทะเบียนกลาง แยกตามรอบนับ → ไม่ซ้ำแม้หลายเครื่อง) หรือพิมพ์ซ้ำเลขที่ออกไปแล้ว
 function openTagPrint() {
@@ -6897,7 +7006,7 @@ function viewCountRound(r, btn) {
     KD.viewRound = { start: r.start, name: r.name || '' };
     setKdCount(d.state);
     KD.countItemsSig = ''; applyCountScans(d.scans, '');
-    KD.tagRanges = null; KD.tagActive = null; renderStockTags.loading = false;
+    KD.tagRanges = null; KD.tagActive = null; KD.tagDepts = null; KD.tagSel = null; renderStockTags.loading = false;
     closeModal(); countViewBar(); kdRefreshViews();
     toast('กำลังดูรอบ ' + (r.name || fmtWhen(r.start)) + ' (ดูอย่างเดียว)', 3000);
   }, function (err) { if (btn) btn.disabled = false; toast(err.message, 3000); });
@@ -6905,7 +7014,7 @@ function viewCountRound(r, btn) {
 function exitCountRoundView() {
   if (!KD.viewRound) return;
   KD.viewRound = null;
-  KD.syncVer = ''; KD.itemsVer = ''; KD.countItemsSig = ''; KD.countItemsLoadedAt = 0; KD.tagRanges = null; KD.tagActive = null; renderStockTags.loading = false;
+  KD.syncVer = ''; KD.itemsVer = ''; KD.countItemsSig = ''; KD.countItemsLoadedAt = 0; KD.tagRanges = null; KD.tagActive = null; KD.tagDepts = null; KD.tagSel = null; renderStockTags.loading = false;
   KD.count = storeJson('pda_kd_count') || { round: null, marks: {} }; KD.countItems = storeJson('pda_kd_count_items') || []; KD.countItemsRound = store('pda_kd_count_round') || ''; kdCompute.key = null;
   countViewBar(); kdRefreshViews(); countSync(true);
 }
