@@ -466,7 +466,7 @@ button.loc-pill { border: 1px solid var(--blue); font-family: inherit; font-size
 .kd-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
 .kd-chips .find-zone { margin-left: 0; }
 .kd-ico { flex: none; width: 1.4em; display: inline-block; }
-.cell.kd-todo, .lg.kd-todo { background: #e9edf3; border-color: #b8c2d0; color: #4b5563; }
+.cell.kd-todo, .lg.kd-todo { background: #a9b3c2; border-color: #8691a3; color: #1f2937; } /* Kingdee มีของแต่ยังไม่สแกน: เทาเข้ม แยกจากช่องว่าง (ขาว) ให้ชัด */
 .cell.kd-match, .lg.kd-match { background: #22a35a; border-color: #22a35a; color: #fff; }
 .cell.kd-diff, .lg.kd-diff { background: #f5b800; border-color: #e0a800; color: #3d2e00; }
 .cell.kd-missing, .lg.kd-missing { background: #dc3545; border-color: #dc3545; color: #fff; }
