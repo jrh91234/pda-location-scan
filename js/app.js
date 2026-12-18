@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1203'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1206'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7734,7 +7734,33 @@ function exportKdXfer() {
 }
 // ======================= Public area (ของที่ Kingdee ยังไม่ได้ลงช่อง) =======================
 var KDP = { open: false, wh: '', n: 50, q: '' };
-function kdPubWhShort(w) { return String(w || '').replace(/ ?Warehouse/ig, '').replace(/Semi-finished Product/i, 'Semi').replace(/Finished Product/i, 'FG').trim(); }
+// ชื่อคลัง Kingdee → รหัสคลัง + ชื่อตามไฟล์ Warehouse (Copy of WH202612161: คอลัมน์ B รหัส · คอลัมน์ A ชื่อ)
+var WH_CK = {
+  'customer supplied material warehouse': ['CK003', 'Customer-provided Warehouse'],
+  'semi-finished product warehouse-waiting assembly': ['CK009', 'Awaiting asse'],
+  'raw material warehouse': ['CK001', 'Raw Material'],
+  'purchased parts warehouse': ['CK002', 'Purchased Parts Warehouse'],
+  'defective warehouse': ['CK0024', 'Reject Warehouse'],
+  'scrap warehouse': ['CK0025', 'Scrap Warehouse'],
+  'electronic-finished product warehouse': ['CK0020', 'FG-Electrical'],
+  'automobile-finished product warehouse': ['CK0021', 'FG-Autopart'],
+  'aluminum die casting-finished product warehouse': ['CK0022', 'FG-ADC'],
+  'semi-finished product warehouse-waiting outsourcing': ['CK0010', 'Awaiting Outsourcing'],
+  'semi-finished product warehouse after plating': ['CK0014', 'Finishied Post-Planting Semi-Finishied'],
+  'electric semi-finished product warehouse-waiting packaging': ['CK0015', 'Electrical - Pending Next Process'],
+  'automobile semi-finished product warehouse-waiting packaging': ['CK0016', 'Autopart - Pending Next Process'],
+  'semi-finished product warehouse-waiting stamping': ['CK005', 'Awaiting Stamping'],
+  'semi-finished product warehouse-waiting bending': ['CK006', 'Awaiting Bending'],
+  'semi-finished product warehouse-waiting welding': ['CK007', 'Awaiting Wending'],
+  'automobile semi-finished product warehouse-waiting picking': ['CK0018', 'Sorting Warehouse-Autopart'],
+  'semi-finished product warehouse-waiting powder coating': ['CK008', 'Awaiting Coating'],
+  'aluminum die casting semi-finished product warehouse-waiting grinding': ['CK0011', 'Pending Grinding Warehouse-ADC'],
+  'aluminum die casting semi-finished product warehouse-waiting cnc': ['CK0012', 'CNC Warehouse-ADC'],
+  'aluminum die casting semi-finished product warehouse-waiting packaging': ['CK0017', 'ADC - Pending Next Process'],
+  'aluminum die casting semi-finished product warehouse-waiting picking': ['CK0019', 'Sorting Warehouse-ADC']
+};
+function whCk(w) { return (WH_CK || {})[String(w || '').trim().toLowerCase()] || null; }
+function kdPubWhShort(w) { var c = whCk(w); if (c) return c[0] + ' ' + c[1]; return String(w || '').replace(/ ?Warehouse/ig, '').replace(/Semi-finished Product/i, 'Semi').replace(/Finished Product/i, 'FG').trim(); }
 function kdPubRows() {
   var q = KDP.q.trim().toUpperCase().split(/\s+/).filter(String);
   return KD.pub.filter(function (r) {
