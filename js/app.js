@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1240'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1256'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -191,7 +191,7 @@ function render() {
       var v = b.getAttribute('data-view');
       if (v === 'scan') setBackTo('');
       if (v === S.view) { if (v === 'scan') render(); return; }
-      S.view = v; render(); if (S.view !== 'history' && S.view !== 'count' && S.view !== 'scrap' && S.view !== 'label' && S.view !== 'blankqr' && S.view !== 'prodreport' && !isMapView()) syncRecent();
+      if (v !== S.view) SDB.on = false; S.view = v; render(); if (S.view !== 'history' && S.view !== 'count' && S.view !== 'scrap' && S.view !== 'label' && S.view !== 'blankqr' && S.view !== 'prodreport' && !isMapView()) syncRecent();
     };
   });
   if (S.view === 'scan') renderScan(); else if (S.view === 'manual') renderManual(); else if (S.view === 'count') renderCount(); else if (isMapView()) renderMap(); else if (S.view === 'scrap') renderScrap(); else if (S.view === 'label') renderLabel(); else if (S.view === 'blankqr') renderBlankQr(); else if (S.view === 'prodreport') renderProdReport(); else if (S.view === 'parts') renderPartSet(); else renderHistory();
@@ -4063,6 +4063,7 @@ function renderMap() {
   if (!MAP.zone || zones.indexOf(MAP.zone) < 0) MAP.zone = (S.location && zones.indexOf(locZone(S.location)) >= 0) ? locZone(S.location) : zones[0];
   store('pda_map_zone', MAP.zone);
   var KDV = isKdView(), STV = S.view === 'stock';
+  if (STV && SDB.on) { renderStockDash(); return; }
   if (!STV) document.body.classList.remove('tv-mode');
   // แท็บ Kingdee / นับสต๊อก: แถบสรุป + ปุ่มเลือกโซนอยู่ติดผัง (ไม่ต้องเลื่อนขึ้นไปบนสุด)
   var zoneHead = '<div id="mapSum" class="map-sum muted small">กำลังโหลด…</div>';
@@ -5671,7 +5672,7 @@ function kdColor() { return S.view === 'stock' ? 'cmp' : KD.color; }
 var KD_URL = (window.PDA_CONFIG && window.PDA_CONFIG.KINGDEE_ONHAND_URL) || 'https://somrudeebanthao09.github.io/OnHand-Inventory-Planner/OnHandSeed.js';
 var KD_TTL = 10 * 60000;
 var KD = {
-  rows: storeJson('pda_kd_rows') || [], pub: storeJson('pda_kd_pub') || [], pubOk: !!storeJson('pda_kd_pub'), snapshotAt: store('pda_kd_snap') || '', loadedAt: 0, loading: false, err: '',
+  rows: storeJson('pda_kd_rows') || [], pub: storeJson('pda_kd_pub') || [], pubX: storeJson('pda_kd_pubx') || [], pubOk: !!storeJson('pda_kd_pub') && !!storeJson('pda_kd_pubx'), snapshotAt: store('pda_kd_snap') || '', loadedAt: 0, loading: false, err: '',
   mode: store('pda_kd_mode') === 'part' ? 'part' : 'lot', filter: store('pda_kd_filter') || 'diff', all: false,
   count: storeJson('pda_kd_count') || { round: null, marks: {} },
   countItems: storeJson('pda_kd_count_items') || [], countItemsRound: store('pda_kd_count_round') || '', countItemsSig: '', countItemsLoadedAt: 0, countItemsLoading: false,
@@ -5786,6 +5787,7 @@ function loadKd(force) {
     });
     // Public area เฉพาะคลังที่มีช่องในผัง (ไม่เอา Scrap / Defective / คลังที่ไม่เกี่ยว)
     KD.pub = pubAll.filter(function (r) { return whs[r[7]]; }); storeJson('pda_kd_pub', KD.pub); KD.pubOk = true;
+    KD.pubX = pubAll.filter(function (r) { return !whs[r[7]]; }); storeJson('pda_kd_pubx', KD.pubX.length ? KD.pubX : []); // Public ของคลังอื่น (ใช้ใน Dashboard ยอดรวมต่อพาร์ท)
     KD.rows = rows; KD.snapshotAt = d.snapshotAt || ''; KD.loadedAt = Date.now(); KD.loading = false; kdCompute.key = null;
     if (KDF.q) kdfRun(KDF.q, false);
     storeJson('pda_kd_rows', rows); store('pda_kd_snap', KD.snapshotAt);
@@ -6489,6 +6491,114 @@ function pubCompute() {
   });
   return { K: K, A: A, jobs: jobs, rows: rows };
 }
+// ===== Dashboard นับสต๊อก: ยอดรวมต่อพาร์ท (รวมทุก Lot · ทุกช่อง · Public area ทุกคลัง) เทียบกับยอดที่นับได้ในรอบนี้ =====
+// นับได้ = รวมทุกช่อง + งาน Public (PUB-) + กอง (TAG-) · ช่องที่นับซ้ำใช้ยอดครั้งล่าสุดของช่องนั้น (ไม่บวกซ้ำ)
+var SDB = { on: false, f: store('pda_sdb_f') || 'all', q: '', n: 60, sort: store('pda_sdb_sort') || 'diff' };
+var SDB_ST = { todo: ['○', 'ยังไม่นับ'], short: ['🔻', 'ขาด'], over: ['🔺', 'เกิน'], ok: ['✅', 'ตรง'] };
+function stkDashCompute() {
+  var items = stockAllItems(), xs = KD.pub.concat(KD.pubX || []);
+  var key = [KD.rows.length, xs.length, KD.snapshotAt, KD.countItemsSig, KD.countItemsLoadedAt, items.length, S.countRecent.length, JSON.stringify((KD.count && KD.count.adopt) || {})].join('|');
+  if (stkDashCompute.key === key && stkDashCompute.v) return stkDashCompute.v;
+  var P = {};
+  function g(part) {
+    var k = String(part || '').trim().toUpperCase(); if (!k) return null;
+    return P[k] || (P[k] = { part: k, name: '', spec: '', unit: '', kLoc: 0, kPub: 0, aLoc: 0, aPub: 0, aTag: 0, n: 0, locs: {}, clocs: {}, whs: {} });
+  }
+  function meta(e, r) { if (!e.name) e.name = r[5] || ''; if (!e.spec) e.spec = r[6] || ''; if (!e.unit) e.unit = r[4] || ''; if (r[7]) e.whs[r[7]] = 1; }
+  KD.rows.forEach(function (r) {
+    if (r[0] === 'Public area' || !LOCATION_SET[r[0]]) return;
+    var e = g(r[1]); if (!e) return; e.kLoc += Number(r[3]) || 0; e.locs[r[0]] = 1; meta(e, r);
+  });
+  xs.forEach(function (r) { var e = g(r[1]); if (!e) return; e.kPub += Number(r[3]) || 0; meta(e, r); });
+  items.forEach(function (it) {
+    if (isTestUser(it.by)) return;
+    var q = kdNum(it.qty), e = g(it.part); if (q == null || !e) return;
+    if (isPubLoc(it.loc)) e.aPub += q; else if (isTagLoc(it.loc)) e.aTag += q; else e.aLoc += q;
+    e.n++; if (!isVirtLoc(it.loc)) e.clocs[it.loc] = 1; if (!e.unit) e.unit = it.unit || '';
+  });
+  var rows = Object.keys(P).map(function (k) {
+    var e = P[k]; e.k = e.kLoc + e.kPub; e.a = e.aLoc + e.aPub + e.aTag; e.diff = e.a - e.k;
+    e.st = !e.n ? 'todo' : kdQtyEq(e.k, e.a) ? 'ok' : e.a < e.k ? 'short' : 'over';
+    return e;
+  });
+  var v = { rows: rows, cnt: { all: rows.length, todo: 0, short: 0, over: 0, ok: 0 }, k: 0, a: 0 };
+  rows.forEach(function (e) { v.cnt[e.st]++; v.k += e.k; v.a += e.a; });
+  stkDashCompute.key = key; stkDashCompute.v = v; return v;
+}
+function stkDashRows(v) {
+  var q = SDB.q.trim().toUpperCase().split(/\s+/).filter(String);
+  var rows = v.rows.filter(function (e) {
+    if (SDB.f !== 'all' && (SDB.f === 'bad' ? !(e.st === 'short' || e.st === 'over') : e.st !== SDB.f)) return false;
+    if (!q.length) return true;
+    var hay = (e.part + ' ' + e.name + ' ' + e.spec + ' ' + Object.keys(e.whs).join(' ')).toUpperCase();
+    return q.every(function (w) { return hay.indexOf(w) >= 0; });
+  });
+  return rows.sort(SDB.sort === 'part' ? function (a, b) { return a.part < b.part ? -1 : 1; }
+    : SDB.sort === 'k' ? function (a, b) { return b.k - a.k || (a.part < b.part ? -1 : 1); }
+    : function (a, b) { return (a.n ? 0 : 1) - (b.n ? 0 : 1) || Math.abs(b.n ? b.diff : b.k) - Math.abs(a.n ? a.diff : a.k) || (a.part < b.part ? -1 : 1); }); // นับแล้วขึ้นก่อน (Diff มากสุด) แล้วค่อยยังไม่นับ
+}
+function stkDashRowHtml(e) {
+  var pct = e.k > 0 ? Math.min(100, Math.round(e.a / e.k * 100)) : (e.a ? 100 : 0);
+  var dcls = e.st === 'ok' ? 'sdb-ok' : e.st === 'short' ? 'sdb-short' : e.st === 'over' ? 'sdb-over' : 'muted';
+  var whs = Object.keys(e.whs).map(kdPubWhShort).join(', ');
+  return '<tr class="sdbr-' + e.st + '"><td><b>' + esc(e.part) + '</b> ' + SDB_ST[e.st][0] + (e.name ? '<br><span class="small">' + esc(e.name) + (e.spec ? ' <span class="kd-spec">' + esc(e.spec) + '</span>' : '') + '</span>' : '') +
+      (whs ? '<br><span class="small muted">' + esc(whs) + '</span>' : '') + '</td>' +
+    '<td class="num"><b>' + kdFmt(e.k) + '</b><br><span class="small muted">ช่อง ' + kdFmt(e.kLoc) + (e.kPub ? ' · Public ' + kdFmt(e.kPub) : '') + '</span></td>' +
+    '<td class="num"><b>' + (e.n ? kdFmt(e.a) : '—') + '</b>' + (e.n ? '<br><span class="small muted">ช่อง ' + kdFmt(e.aLoc) + (e.aPub ? ' · Public ' + kdFmt(e.aPub) : '') + (e.aTag ? ' · กอง ' + kdFmt(e.aTag) : '') + '</span>' : '') +
+      '<span class="sdb-bar"><i style="width:' + pct + '%"></i></span><span class="small muted">' + Object.keys(e.clocs).length + '/' + Object.keys(e.locs).length + ' ช่อง</span></td>' +
+    '<td class="num ' + dcls + '"><b>' + (e.n ? (e.diff > 0 ? '+' : '') + kdFmt(e.diff) : '—') + '</b><br><span class="small muted">' + esc(e.unit) + '</span></td></tr>';
+}
+function renderStockDash() {
+  var main = $('main'); if (!main) return;
+  var v = stkDashCompute(), rows = stkDashRows(v), c = v.cnt, done = c.all - c.todo;
+  var hadFocus = document.activeElement && document.activeElement.id === 'sdbQ';
+  var chips = [['all', 'ทั้งหมด', c.all], ['todo', '○ ยังไม่นับ', c.todo], ['bad', '⚠ Diff (ขาด+เกิน)', c.short + c.over], ['short', '🔻 ขาด', c.short], ['over', '🔺 เกิน', c.over], ['ok', '✅ ตรง', c.ok]];
+  var r = KD.count && KD.count.round;
+  main.innerHTML = '<section class="sdb">' +
+    '<div class="sdb-head"><button type="button" class="btn" id="sdbBack">← กลับผังนับสต๊อก</button><h2>📊 Dashboard นับสต๊อก</h2></div>' +
+    '<div class="small muted">ยอด Kingdee ' + esc(kdSnapText() || '-') + ' · รวมทุก Lot ทุกช่อง และ Public area ทุกคลัง' + (r ? ' · รอบนับเริ่ม ' + esc(r.start || '') : ' · ยังไม่ได้เปิดรอบนับ') +
+      ' · ยอดนับได้บวกเพิ่มทุกครั้งที่สแกน (ช่องที่นับซ้ำใช้ยอดครั้งล่าสุด)</div>' +
+    '<div class="stats sdb-stats"><div><b>' + c.all.toLocaleString('en-US') + '</b><span>พาร์ทใน Kingdee + นับเจอ</span></div>' +
+      '<div><b>' + done.toLocaleString('en-US') + '</b><span>นับแล้ว (' + (c.all ? Math.round(done / c.all * 100) : 0) + '%)</span></div>' +
+      '<div><b class="sdb-ok">' + c.ok.toLocaleString('en-US') + '</b><span>ตรง</span></div>' +
+      '<div><b class="sdb-short">' + c.short.toLocaleString('en-US') + '</b><span>ขาด</span></div>' +
+      '<div><b class="sdb-over">' + c.over.toLocaleString('en-US') + '</b><span>เกิน</span></div>' +
+      '<div><b class="muted">' + c.todo.toLocaleString('en-US') + '</b><span>ยังไม่นับ</span></div></div>' +
+    '<div class="sdb-bar sdb-bar-big"><i style="width:' + (c.all ? done / c.all * 100 : 0) + '%"></i></div>' +
+    '<div class="kdp-chips">' + chips.map(function (x) { return '<button type="button" class="kda-chip' + (SDB.f === x[0] ? ' on' : '') + '" data-sdbf="' + x[0] + '">' + x[1] + ' ' + x[2].toLocaleString('en-US') + '</button>'; }).join('') + '</div>' +
+    '<div class="kdp-bar sdb-bar2"><input id="sdbQ" class="field" placeholder="กรอง รหัส · ชื่อ · Spec · คลัง" value="' + esc(SDB.q) + '" autocomplete="off">' +
+      '<select id="sdbSort" class="field sdb-sort"><option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option></select>' +
+      '<button type="button" class="btn small" id="sdbXlsx">⬇ Excel</button></div>' +
+    '<div class="small muted">' + rows.length.toLocaleString('en-US') + ' พาร์ท · Diff = นับได้ − Kingdee</div>' +
+    (rows.length ? '<div class="sdb-scroll"><table class="kd-table sdb-t"><thead><tr><th>พาร์ท</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' +
+      rows.slice(0, SDB.n).map(stkDashRowHtml).join('') + '</tbody></table></div>' : '<div class="muted small center pad">ไม่มีรายการ</div>') +
+    (rows.length > SDB.n ? '<button type="button" class="btn small" id="sdbMore">ดูเพิ่ม (เหลือ ' + (rows.length - SDB.n).toLocaleString('en-US') + ')</button>' : '') +
+  '</section>';
+  $('sdbBack').onclick = function () { SDB.on = false; renderMap(); window.scrollTo(0, 0); };
+  Array.prototype.forEach.call(main.querySelectorAll('[data-sdbf]'), function (b) { b.onclick = function () { SDB.f = b.getAttribute('data-sdbf'); store('pda_sdb_f', SDB.f); SDB.n = 60; renderStockDash(); }; });
+  $('sdbSort').onchange = function () { SDB.sort = this.value; store('pda_sdb_sort', SDB.sort); SDB.n = 60; renderStockDash(); };
+  if ($('sdbMore')) $('sdbMore').onclick = function () { SDB.n += 200; renderStockDash(); };
+  $('sdbXlsx').onclick = function () { exportStockDash(rows); };
+  var q = $('sdbQ'), tm = 0;
+  q.addEventListener('input', function () { clearTimeout(tm); tm = setTimeout(function () { SDB.q = q.value; SDB.n = 60; renderStockDash(); }, 300); });
+  if (hadFocus) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+}
+function exportStockDash(rows) {
+  if (!rows.length) { toast('ไม่มีรายการ'); return; }
+  loadScriptOnce(XLSX_URL).then(function () {
+    var wb = XLSX.utils.book_new();
+    var ws = XLSX.utils.json_to_sheet(rows.map(function (e) {
+      return { 'รหัส': e.part, 'ชื่อ': e.name, 'Spec': e.spec, 'คลัง': Object.keys(e.whs).join(', '), 'หน่วย': e.unit,
+        'Kingdee ในช่อง': e.kLoc, 'Kingdee Public': e.kPub, 'Kingdee รวม': e.k,
+        'นับได้ ในช่อง': e.aLoc, 'นับได้ Public': e.aPub, 'นับได้ กอง': e.aTag, 'นับได้ รวม': e.n ? e.a : '',
+        'Diff (นับได้−Kingdee)': e.n ? e.diff : '', 'สถานะ': SDB_ST[e.st][1], 'ช่องที่นับแล้ว': Object.keys(e.clocs).length, 'ช่องใน Kingdee': Object.keys(e.locs).length };
+    }));
+    ws['!cols'] = [14, 28, 16, 30, 6, 12, 12, 12, 12, 12, 10, 12, 14, 10, 10, 10].map(function (w) { return { wch: w }; });
+    XLSX.utils.book_append_sheet(wb, ws, 'ยอดรวมต่อพาร์ท');
+    XLSX.writeFile(wb, 'StockDashboard_' + workDay() + '.xlsx');
+  }, function () { toast('โหลดตัวสร้าง Excel ไม่ได้ (ต้องต่ออินเทอร์เน็ต)', 3000); });
+}
+document.addEventListener('click', function (e) { var t = e.target && e.target.closest && e.target.closest('#stkDashBtn'); if (t) { SDB.on = true; renderStockDash(); window.scrollTo(0, 0); } });
 var PUB_ST = { ok: ['✅', 'ตรง'], diff: ['⚠', 'ไม่ตรง'], todo: ['○', 'ยังไม่นับ'], extra: ['➕', 'เกิน (Kingdee Public ไม่มี)'] };
 function pubPairText(part, lot) {
   var x = pubCompute(), r = x.rows.filter(function (y) { return y.key === pubKey(part, lot); })[0];
@@ -6527,6 +6637,7 @@ function renderStockPub() {
   if ($('pubMore')) $('pubMore').onclick = function () { KD.pubAll = true; renderStockPub(); };
 }
 function kdRefreshViews() {
+  if (S.view === 'stock' && SDB.on) { renderStockDash(); return; }
   if (isKdView()) { renderKdSnap(); renderKdRound(); if (MAP.data) renderMapGrid(); }
   else if (S.view === 'map' && MAP.data) renderMapGrid();
   if (S.view === 'scan') renderKdLoc();
@@ -6720,6 +6831,7 @@ function stockTopHtml() {
   return '<div id="kdSnap" class="small muted kd-snap"></div><div id="kdStale"></div>' +
     '<div id="kdRound" class="kd-round"></div>' +
     '<div class="small muted stock-how stk-help">ขั้นตอน: <b>1</b> แตะช่อง (หรือสแกน QR ช่อง / สแกน-พิมพ์ชื่อพาร์ทในช่องค้นหา) แล้วสแกนของได้เลย (บันทึกลงชีท <code>CountScans</code> แยกต่างหาก ไม่กระทบยอดเก่า) → <b>2</b> กด "✔ สแกนครบ นับช่องนี้เสร็จ" → <b>3</b> ช่องที่ไม่ตรงไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' +
+    '<button type="button" class="btn stk-dash-btn" id="stkDashBtn">📊 Dashboard — ยอดรวมต่อพาร์ท (Kingdee vs นับได้)</button>' +
     '<button type="button" class="btn primary stk-pick" id="stkPick">📍 เลือก Location ที่จะนับ' + (S.location ? ' <span class="muted small">(ล่าสุด ' + esc(S.location) + ')</span>' : '') + '</button>' +
     '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="kdfQ" class="field" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="สแกน / พิมพ์ รหัส · Lot · ชื่อพาร์ท · Spec · ช่อง" value="' + esc(KDF.q) + '">' +
       '<div id="kdfSug" class="ac-list hidden" role="listbox"></div></div>' +

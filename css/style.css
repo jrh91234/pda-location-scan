@@ -1318,3 +1318,29 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .tag-grid.tag-selmode .tag-t.tag-sel { opacity: 1; outline: 3px solid #f59e0b; outline-offset: -1px; box-shadow: 0 0 0 2px #fff inset; }
 .tag-grid.tag-selmode .tag-t.tag-sel::after { content: '✓'; position: absolute; top: 1px; right: 4px; font-size: 12px; font-weight: 800; color: #b45309; }
 .tag-dlist { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+
+/* Dashboard นับสต๊อก (ยอดรวมต่อพาร์ท) */
+.stk-dash-btn { width: 100%; margin: 6px 0; font-weight: 700; }
+.sdb { grid-column: 1 / -1; grid-row: 1 / -1; width: 100%; padding: 8px 10px 40px; max-width: 1200px; margin: 0 auto; box-sizing: border-box; }
+.sdb-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.sdb-head h2 { margin: 0; font-size: 20px; }
+.sdb-stats { grid-template-columns: repeat(6, 1fr); margin-top: 8px; }
+@media (max-width: 700px) { .sdb-stats { grid-template-columns: repeat(3, 1fr); } }
+.sdb-ok { color: var(--green) !important; } .sdb-short { color: #c62828 !important; } .sdb-over { color: #6a1b9a !important; }
+.sdb-bar { display: block; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin: 3px 0 1px; min-width: 60px; }
+.sdb-bar i { display: block; height: 100%; background: var(--green); }
+.sdb-bar-big { height: 10px; margin: 0 0 8px; }
+.sdb-sort { width: auto; flex: 0 0 auto; }
+.sdb-t { width: 100%; }
+.sdb-t tr.sdbr-short td:first-child { border-left: 4px solid #c62828; }
+.sdb-t tr.sdbr-over td:first-child { border-left: 4px solid #6a1b9a; }
+.sdb-t tr.sdbr-ok td:first-child { border-left: 4px solid var(--green); }
+.sdb-t td { vertical-align: top; }
+.sdb-scroll { overflow-x: auto; }
+.sdb-bar2 { flex-wrap: wrap; } .sdb-bar2 #sdbQ { flex: 1 1 220px; min-width: 0; }
+@media (max-width: 700px) {
+  .sdb-t { font-size: 12px; } .sdb-t td, .sdb-t th { padding: 4px 3px; }
+  .sdb-t td:first-child { min-width: 110px; }
+  .sdb-t td, .sdb-t th { white-space: normal !important; } .sdb-t .sdb-bar { min-width: 40px; }
+  .sdb-bar2 #sdbQ { flex-basis: 100%; }
+}
