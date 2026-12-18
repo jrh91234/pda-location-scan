@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1307'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1312'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -922,17 +922,32 @@ function renderDraft() {
   bindDraftRemark(); bindDraftNote();
 }
 // หมายเหตุพิมพ์เอง (หน้าสแกนเก็บเข้า / ย้าย) — บันทึกไปกับรายการ
+// หน้าสแกนเก็บเข้า: เลือกหมายเหตุจากรายการ (อื่นๆ = พิมพ์เอง) · หน้าย้าย: พิมพ์เอง
+var SCAN_NOTES = ['ไม่มี QR code', 'งานทดลอง / งานตัวอย่าง', 'NG', 'อื่นๆ'];
 function draftNoteHtml(d) {
+  if (!S.moveMode) {
+    var v = d.noteSel || '';
+    return '<div class="draft-note"><label for="dNoteSel" class="small">📝 หมายเหตุ</label><select id="dNoteSel" class="field"><option value="">— ไม่มี —</option>' +
+      SCAN_NOTES.map(function (x) { return '<option value="' + esc(x) + '"' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select>' +
+      (v === 'อื่นๆ' ? '<input id="dNote" class="field" autocomplete="off" maxlength="150" enterkeyhint="done" placeholder="พิมพ์หมายเหตุ" value="' + esc(d.userNote || '') + '">' : '') + '</div>';
+  }
   return '<div class="draft-note"><label for="dNote" class="small">📝 หมายเหตุ</label><input id="dNote" class="field" autocomplete="off" maxlength="150" enterkeyhint="done" placeholder="' + (S.moveMode ? 'เช่น เหตุผลที่ย้าย / ต้นทางจริง' : 'ใส่หมายเหตุ (ถ้ามี)') + '" value="' + esc(d.userNote || '') + '"></div>';
 }
 function bindDraftNote() {
+  var sel = $('dNoteSel');
+  if (sel) sel.onchange = function () { if (!S.draft) return; S.draft.noteSel = sel.value; setDraft(S.draft); var t2 = $('dNote'); if (t2) t2.focus(); };
   var t = $('dNote'); if (!t) return;
   t.oninput = function () { if (!S.draft) return; S.draft.userNote = t.value; storeJson('pda_draft', S.draft); };
   t.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); t.blur(); } });
   var f = renderDraft.noteFocus; renderDraft.noteFocus = null;
   if (f) { t.focus(); try { t.setSelectionRange(f[0], f[1]); } catch (e) {} }
 }
-function draftUserNote(d) { return d && d.userNote ? String(d.userNote).trim() : ''; }
+function draftUserNote(d) {
+  if (!d) return '';
+  var t = d.userNote ? String(d.userNote).trim() : '';
+  if (d.noteSel && !S.moveMode) return d.noteSel === 'อื่นๆ' ? (t ? 'อื่นๆ: ' + t : 'อื่นๆ') : d.noteSel;
+  return S.moveMode ? t : ''; // หน้าเก็บเข้า: ใช้หมายเหตุจากรายการเท่านั้น
+}
 
 // ---------- ช่องแนะนำตอนสแกนกล่อง (หน้าสแกนงาน) ----------
 // 1) ช่องที่มีพาร์ทนี้อยู่แล้ว (ในแอป + Kingdee) · 2) ช่องว่างในคลังของพาร์ท (ตามที่แอดมินกำหนดคลังให้ช่อง) ที่สูงพอ เรียงใกล้ช่องเดิมก่อน
