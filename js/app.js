@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1107'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1122'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2729,8 +2729,8 @@ function openSettings() {
 var LOC_TREE = (function () {
   var tree = {};
   (window.LOCATIONS || []).forEach(function (code) {
-    var m = code.match(/^([A-Z0-9]+)-(\d+)-(.+)$/);
-    var zone = m ? m[1] : 'อื่นๆ', rack = m ? m[2] : '-';
+    var m = code.match(/^([A-Z0-9]+)-(\d+)-(.+)$/), m2 = !m && code.match(/^([A-Z0-9]+)-(\d+)$/); // MB-01 / CL-01 = โซนที่ไม่มีแถว
+    var zone = m ? m[1] : m2 ? m2[1] : 'อื่นๆ', rack = m ? m[2] : '*';
     tree[zone] = tree[zone] || {};
     (tree[zone][rack] = tree[zone][rack] || []).push(code);
   });
@@ -2741,9 +2741,9 @@ var LOC_TREE = (function () {
 function openLocationPicker(opts) {
   opts = opts && typeof opts.onPick === 'function' ? opts : null;
   var curLoc = opts ? (opts.current || '') : S.location;
-  var cur = (curLoc || '').match(/^([A-Z0-9]+)-(\d+)-/);
+  var cur = (curLoc || '').match(/^([A-Z0-9]+)-(\d+)-/), cur2 = !cur && (curLoc || '').match(/^([A-Z0-9]+)-\d+$/);
   var zones = Object.keys(LOC_TREE);
-  var st = { zone: cur ? cur[1] : zones[0], rack: cur ? cur[2] : null, q: '' };
+  var st = { zone: cur ? cur[1] : cur2 ? cur2[1] : zones[0], rack: cur ? cur[2] : cur2 ? '*' : null, q: '' };
   openModal('<h3>' + esc(opts && opts.title || 'เลือก Location') + '</h3>' +
     '<input id="locQ" class="field" placeholder="พิมพ์ค้นหา เช่น CO-01-05" autocomplete="off">' +
     '<div id="locBody"></div>' +
@@ -2771,9 +2771,9 @@ function openLocationPicker(opts) {
     } else {
       html += '<div class="seg">' + zones.map(function (z) { return '<button data-zone="' + z + '" class="' + (z === st.zone ? 'active' : '') + '">' + z + '</button>'; }).join('') + '</div>';
       var racks = Object.keys(LOC_TREE[st.zone] || {});
-      html += '<div class="seg">' + racks.map(function (r) { return '<button data-rack="' + r + '" class="' + (r === st.rack ? 'active' : '') + '">' + st.zone + '-' + r + '</button>'; }).join('') + '</div>';
+      html += '<div class="seg">' + racks.map(function (r) { return '<button data-rack="' + r + '" class="' + (r === st.rack ? 'active' : '') + '">' + st.zone + (r === '*' ? ' ทั้งหมด' : '-' + r) + '</button>'; }).join('') + '</div>';
       if (st.rack && LOC_TREE[st.zone][st.rack]) {
-        html += '<div class="grid">' + LOC_TREE[st.zone][st.rack].map(function (c) { return btn(c, c.split('-').slice(2).join('-')); }).join('') + '</div>';
+        html += '<div class="grid">' + LOC_TREE[st.zone][st.rack].map(function (c) { return btn(c, c.split('-').slice(st.rack === '*' ? 1 : 2).join('-')); }).join('') + '</div>';
       } else html += '<div class="muted pad center">เลือกแถว (Rack)</div>';
     }
     body.innerHTML = html;
@@ -3575,14 +3575,16 @@ function agoText(at) {
   return fmtWhen(at);
 }
 
+function mapCode(zone, rk, b, lv) { return zone + (rk ? '-' + rk : '') + '-' + b + (lv || ''); }
 function mapLayout() {
   // { CO: { '01': { '01': ['A','B'], ... } } }
   if (mapLayout.v) return mapLayout.v;
   var z = {};
   (window.LOCATIONS || []).forEach(function (code) {
-    var m = String(code).match(/^([A-Z]+)-(\d+)-(\d+)([A-Z])$/); if (!m) return;
-    var rack = ((z[m[1]] = z[m[1]] || {})[m[2]] = z[m[1]][m[2]] || {});
-    (rack[m[3]] = rack[m[3]] || []).push(m[4]);
+    // CO-01-05A = โซน-แถว-ช่องชั้น · CN-01-05 = ไม่มีชั้น · MB-05 = โซนที่ไม่มีแถว (แถว '')
+    var m = String(code).match(/^([A-Z]+)-(?:(\d+)-)?(\d+)([A-Z]?)$/); if (!m) return;
+    var rk = m[2] || '', rack = ((z[m[1]] = z[m[1]] || {})[rk] = z[m[1]][rk] || {});
+    (rack[m[3]] = rack[m[3]] || []).push(m[4] || '');
   });
   mapLayout.v = z;
   return z;
@@ -3630,7 +3632,7 @@ function htExit() { HT.mode = false; HT.sel = {}; HT.pin = ''; renderMap(); }
 // กดค้างแล้วลาก = เลือกเป็นกรอบสี่เหลี่ยม (ช่วงช่อง × ช่วงชั้น ในชั้นวางเดียวกัน) · ถ้าช่องแรกถูกเลือกอยู่ = ลากเพื่อยกเลิกเลือก
 // มือถือ: ต้องกดค้าง ~0.35 วิ ก่อนลาก (ถ้าลากทันที = เลื่อนจอตามปกติ) · เมาส์: กดแล้วลากได้เลย
 var HTD = { on: false, timer: 0, start: null, add: true, base: null, x: 0, y: 0, endAt: 0, last: '' };
-function htParse(code) { var m = /^([A-Z]+-\d+)-(\d+)([A-Z])$/.exec(code || ''); return m ? { rack: m[1], bay: Number(m[2]), lv: m[3] } : null; }
+function htParse(code) { var m = /^([A-Z]+-\d+|[A-Z]+)-(\d+)([A-Z]?)$/.exec(code || ''); return m ? { rack: m[1], bay: Number(m[2]), lv: m[3] } : null; }
 function htCellAt(x, y) { var el = document.elementFromPoint(x, y); el = el && el.closest ? el.closest('.cell.ht[data-cell]') : null; return el ? el.getAttribute('data-cell') : ''; }
 function htDragApply(cur) {
   if (!cur || cur === HTD.last) return; HTD.last = cur;
@@ -4567,9 +4569,9 @@ function renderMapGrid() {
     levels.sort();
     var rUsed = 0, rAll = 0;
     var rows = levels.map(function (lv) {
-      return '<tr><th class="lv"' + (HT.mode && htOk() ? ' data-htlv="1" title="เลือกทั้งแถว"' : '') + '>' + lv + '</th>' + bays.map(function (b) {
+      return '<tr><th class="lv"' + (HT.mode && htOk() ? ' data-htlv="1" title="เลือกทั้งแถว"' : '') + '>' + (lv || '·') + '</th>' + bays.map(function (b) {
         if (racks[rk][b].indexOf(lv) < 0) return '<td></td>';
-        var code = zone + '-' + rk + '-' + b + lv, i = info(code);
+        var code = mapCode(zone, rk, b, lv), i = info(code);
         rAll++; if (i.n) rUsed++;
         if (HT.mode && htOk()) return '<td><button class="cell ht' + (HT.sel[code] ? ' ht-sel' : '') + (HT.cells[code] ? ' ht-has' : '') + '" data-cell="' + code + '" title="' + code + (HT.cells[code] ? ' · สูง ' + HT.cells[code] + ' ซม.' : ' · ยังไม่ใส่ความสูง') + (whOf(code) ? ' · คลัง ' + esc(whOf(code)) : '') + '">' + (HT.cells[code] ? '<span class="ht-v' + (String(HT.cells[code]).length > 3 ? ' ht-sm' : '') + '">' + HT.cells[code] + '</span>' : '') + whCellBar(code) + '</button></td>';
         if (KDV) return kdCellHtml(code, kdx);
@@ -4589,8 +4591,8 @@ function renderMapGrid() {
           (fc ? (fc.n > 1 ? fc.n : '') + (fc.rank <= 20 && !find.locMode ? '<i class="fifo-badge' + (fc.rank === 1 ? ' first' : '') + '">' + fc.rank + '</i>' : '') : (show > 1 ? show : '')) + whCellBar(code) + '</button></td>';
       }).join('') + '</tr>';
     }).join('');
-    var rCodes = []; bays.forEach(function (b) { racks[rk][b].forEach(function (lv) { rCodes.push(zone + '-' + rk + '-' + b + lv); }); });
-    return '<div class="rack" data-rack="' + esc(zone + '-' + rk) + '"><div class="rack-head"><b>' + esc(zone + '-' + rk) + whRackTags(rCodes) + '</b><span class="muted small">' + rUsed + ' / ' + rAll + '</span></div>' +
+    var rCodes = []; bays.forEach(function (b) { racks[rk][b].forEach(function (lv) { rCodes.push(mapCode(zone, rk, b, lv)); }); });
+    return '<div class="rack" data-rack="' + esc(zone + (rk ? '-' + rk : '')) + '"><div class="rack-head"><b>' + esc(zone + (rk ? '-' + rk : '')) + whRackTags(rCodes) + '</b><span class="muted small">' + rUsed + ' / ' + rAll + '</span></div>' +
       '<div class="rack-scroll"><table class="rack-grid"><thead><tr><th></th>' +
       bays.map(function (b) { return '<th>' + Number(b) + '</th>'; }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
   }).join('');
@@ -8360,7 +8362,7 @@ function kdPassHistHtml(loc) {
     '</tbody></table></div>' +
     '<div class="actions">' + (closers.length > 1 ? '<button type="button" class="btn small" data-reopen="' + esc(loc) + '">🔓 เปิดครั้งที่ ' + (closers.length - 1) + ' กลับ (ยกเลิกการปิด)</button>' : '') +
       (order.length ? '<button type="button" class="btn small" data-admmove="' + esc(loc) + '">↪ ย้ายรายการไปช่องอื่น (แอดมิน)</button>' : '') +
-      (/^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/.test(loc) ? '<button type="button" class="btn small" data-xfer="' + esc(loc) + '">📥 โอนยอดช่องนี้เข้าผัง (แอดมิน)</button>' : '') + '</div>' +
+      (/^[A-Z]{2}-\d{2}(?:-\d{2}[A-Z]?)?$/.test(loc) ? '<button type="button" class="btn small" data-xfer="' + esc(loc) + '">📥 โอนยอดช่องนี้เข้าผัง (แอดมิน)</button>' : '') + '</div>' +
     '</div>';
 }
 // แอดมินโอนผลนับสต๊อกเข้าผัง (ชีต Scans) · loc ว่าง = ทุกช่องที่มีการนับในรอบนี้
