@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1122'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1152'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -484,6 +484,8 @@ function focusScan() {
 
 function renderLoc() {
   var el = $('locCard'); if (!el) return;
+  // กอง/พาเลท (TAG-) และงาน Public (PUB-) เป็นช่องเสมือนของการนับสต๊อกเท่านั้น → หน้าสแกนปกติไม่ใช้ต่อ (กันข้อมูลนับโผล่ / บันทึกของเข้าป้ายกอง)
+  if (S.view === 'scan' && !isStockScan() && isVirtLoc(S.location)) { S.location = ''; store('pda_loc', ''); }
   var mv = S.moveMode && !isStockScan();
   el.innerHTML = S.location
     ? '<div class="loc-label">' + (mv ? '📍 ปลายทาง (ย้ายไปที่)' : 'Location ปัจจุบัน') + '</div><div class="loc-code">' + esc(S.location) + '</div>' +
@@ -8564,7 +8566,7 @@ function kdDoneApply() {
 function renderKdLoc0() {
   if ($('stockPassBadge')) $('stockPassBadge').textContent = kdPassText(kdCurrentPass(S.location));
   var el = $('kdLoc'); if (!el) return;
-  if (!S.location) { el.innerHTML = ''; return; }
+  if (!S.location || (!isStockScan() && isVirtLoc(S.location))) { el.innerHTML = ''; return; }
   if (!KD.checkedAt && !KD.loading) kdCheck();
   if (S.backTo === 'stock' && $('kdBackStock')) { // ปุ่มมีอยู่แล้ว → อัปเดตข้อความรอบให้ตรงสถานะล่าสุด (เช่น คนก่อนหน้ากดนับเสร็จไปแล้ว)
     $('kdBackStock').textContent = isVirtLoc(S.location) ? '✔ สแกนครบ' + (isTagLoc(S.location) ? 'กอง' : 'งาน') + 'นี้ นับเสร็จ (' + virtName(S.location).replace(/^\S+ /, '') + ' · ' + kdPassText(kdCurrentPass(S.location)) + ')' : '✔ สแกนครบ นับช่องนี้เสร็จ (' + S.location + ' · ' + kdPassText(kdCurrentPass(S.location)) + ')';
