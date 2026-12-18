@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1941'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-2000'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2346,9 +2346,11 @@ function readHistFilter() {
 // ดึงทุกรายการตามตัวกรอง (ไม่จำกัด 300 แถวเหมือนหน้าจอ) แล้วสร้างไฟล์ .xlsx ในเบราว์เซอร์ด้วย SheetJS
 var XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 var XLSX_COLS = [
-  ['scanned_at', 'วันเวลาสแกน', 19], ['work_date', 'วันทำงาน', 11], ['shift', 'กะ', 6], ['location', 'Location', 12], ['part_code', 'รหัสสินค้า', 16], ['bom_name', 'Child Item Name', 32], ['bom_spec', 'Specification', 16], ['bom_org', 'Issuing Organization', 40], ['bom_wh', 'Default Issuing Warehouse', 40], ['lot_no', 'Lot', 13],
+  ['scanned_at', 'วันเวลาสแกน', 19], ['work_date', 'วันทำงาน', 11], ['shift', 'กะ', 6], ['location', 'Location', 12], ['mv_type', 'การย้าย', 10], ['mv_from', 'ย้ายจาก', 12], ['part_code', 'รหัสสินค้า', 16], ['bom_name', 'Child Item Name', 32], ['bom_spec', 'Specification', 16], ['bom_org', 'Issuing Organization', 40], ['bom_wh', 'Default Issuing Warehouse', 40], ['lot_no', 'Lot', 13],
   ['qty', 'จำนวน', 9], ['unit', 'หน่วย', 7], ['pkg_ref', 'Package', 10], ['scanned_by', 'ผู้สแกน', 14], ['device', 'เครื่อง', 10],
-  ['status', 'สถานะ', 9], ['photos', 'จำนวนรูป', 8], ['location_original', 'Location เดิม', 12], ['qty_original', 'ยอดเดิม', 9],
+  ['status', 'สถานะ', 9], ['photos', 'จำนวนรูป', 8],
+  ['mv_wh_from', 'คลังต้นทาง', 22], ['mv_wh_to', 'คลังปลายทาง', 22], ['mv_wh_part', 'คลังของพาร์ท', 22], ['mv_wh_ok', 'ปลายทางตรงคลังพาร์ท', 12], ['mv_src', 'ที่มาของต้นทาง', 18], ['mv_by', 'ย้ายโดย', 14], ['mv_at', 'วันเวลาย้าย', 19], ['mv_note', 'เหตุผลย้าย', 20],
+  ['qty_original', 'ยอดเดิม', 9],
   ['edited_by', 'แก้ไขล่าสุดโดย', 14], ['edited_at', 'แก้ไขล่าสุดเมื่อ', 19], ['edit_note', 'เหตุผลแก้ไข', 20], ['note', 'หมายเหตุ', 24],
   ['deleted_by', 'ลบโดย', 12], ['deleted_at', 'ลบเมื่อ', 19], ['delete_reason', 'เหตุผลลบ', 16],
   ['out_by', 'เอาออกโดย', 12], ['out_at', 'เอาออกเมื่อ', 19], ['out_reason', 'เหตุผลเอาออก', 20], ['out_qty', 'จำนวนที่เอาออก', 10], ['out_job', 'Job order', 18], ['qr_raw', 'QR', 40], ['scan_id', 'scan_id', 38]
@@ -2369,16 +2371,24 @@ function exportExcel() {
     d.rows = d.rows.filter(function (r) { return !isTestUser(r.scanned_by); });
     var skipped = all - d.rows.length;
     if (!d.rows.length) { done(); toast(skipped ? 'มีแต่ข้อมูลทดสอบ (' + skipped + ' รายการ) — ไม่ได้ส่งออก' : 'ไม่มีข้อมูลตามตัวกรอง', 3000); return; }
+    // ข้อมูลการย้าย (ย้ายในแอป · ต้นทางตาม Kingdee · ต้นทางจากหมายเหตุ) รวมไว้ในชีตรายการเลย — กรองคอลัมน์ "การย้าย" เพื่อดูเฉพาะที่ย้าย
+    var SRC_TEXT = { app: 'ย้ายในแอป', kd: 'ต้นทางตาม Kingdee', note: 'ต้นทางจากหมายเหตุ', manual: 'ต้นทางเลือกเอง' }, nMove = 0;
     var rows = d.rows.slice().reverse().map(function (r) { // เก่า → ใหม่
-      var o = {};
+      var o = {}, mv = histMove(r), mx = {};
+      if (mv) {
+        nMove++;
+        var wf = whOf(String(mv.from).toUpperCase()), wt = whOf(String(mv.to).toUpperCase()), pw = whOfPart(r.part_code);
+        mx = { mv_type: wf && wt && wf !== wt ? 'ย้ายคลัง' : 'ย้ายช่อง', mv_from: mv.from, mv_wh_from: wf ? kdPubWhShort(wf) : '', mv_wh_to: wt ? kdPubWhShort(wt) : '',
+          mv_wh_part: pw ? kdPubWhShort(pw) : '', mv_wh_ok: pw && wt ? (pw === wt ? 'ตรง' : 'ผิดคลัง') : '', mv_src: SRC_TEXT[mv.kd ? 'kd' : mv.src || 'app'],
+          mv_by: mv.by || '', mv_at: mv.at || '', mv_note: mv.note || '' };
+      }
       XLSX_COLS.forEach(function (c) {
-        var k = c[0], v = r[k];
+        var k = c[0], v = k.indexOf('mv_') === 0 ? mx[k] : r[k];
         if (k === 'status') v = r.status === 'deleted' ? 'ลบแล้ว' : r.status === 'out' ? 'เอาออกแล้ว' : 'ใช้งาน';
         if (k === 'photos') v = (r.photos || []).length;
         if (k === 'work_date') v = shiftOf(r.scanned_at).date;
         if (k.indexOf('bom_') === 0) { var bi = bomInfo(r.part_code) || {}; v = bi[k.slice(4)] || ''; }
         if (k === 'shift') v = SHIFT_TEXT[shiftOf(r.scanned_at).shift] || '';
-        if (k === 'location_original' && v === r.location) v = '';
         o[c[1]] = v === undefined || v === null ? '' : v;
       });
       return o;
@@ -2407,31 +2417,13 @@ function exportExcel() {
     ws2['!cols'] = [{ wch: 16 }, { wch: 32 }, { wch: 16 }, { wch: 40 }, { wch: 40 }, { wch: 11 }, { wch: 10 }, { wch: 7 }, { wch: 14 }, { wch: 60 }];
     XLSX.utils.book_append_sheet(wb, ws2, 'สรุปตามพาร์ท');
 
-    // ประวัติการย้าย Location (ย้ายในแอป · ต้นทางตาม Kingdee · ต้นทางจากหมายเหตุ) — คลังตามที่กำหนดให้ช่องตอนนี้
-    var SRC_TEXT = { app: 'ย้ายในแอป', kd: 'ต้นทางตาม Kingdee', note: 'ต้นทางจากหมายเหตุ', manual: 'ต้นทางเลือกเอง' };
-    var mrows = [];
-    d.rows.slice().reverse().forEach(function (r) {
-      var mv = histMove(r); if (!mv) return;
-      var wf = whOf(String(mv.from).toUpperCase()), wt = whOf(String(mv.to).toUpperCase()), pw = whOfPart(r.part_code), bi = bomInfo(r.part_code) || {};
-      mrows.push({ 'วันเวลาย้าย': mv.at || '', 'รหัสสินค้า': r.part_code, 'Child Item Name': bi.name || partNameSpec(r.part_code)[0] || '', 'Lot': r.lot_no || '',
-        'จำนวน': r.qty, 'หน่วย': r.unit, 'ต้นทาง': mv.from, 'คลังต้นทาง': wf ? kdPubWhShort(wf) : '', 'ปลายทาง': mv.to, 'คลังปลายทาง': wt ? kdPubWhShort(wt) : '',
-        'ประเภท': wf && wt && wf !== wt ? 'ย้ายคลัง' : 'ย้ายช่อง', 'คลังของพาร์ท': pw ? kdPubWhShort(pw) : '',
-        'ปลายทางตรงคลังพาร์ท': pw && wt ? (pw === wt ? 'ตรง' : 'ผิดคลัง') : '', 'ที่มาของต้นทาง': SRC_TEXT[mv.kd ? 'kd' : mv.src || 'app'],
-        'ย้ายโดย': mv.by || '', 'เหตุผล': mv.note || '', 'หมายเหตุ': r.note || '',
-        'สถานะ': r.status === 'deleted' ? 'ลบแล้ว' : r.status === 'out' ? 'เอาออกแล้ว' : 'ใช้งาน', 'scan_id': r.scan_id });
-    });
-    var ws3 = XLSX.utils.json_to_sheet(mrows.length ? mrows : [{ 'วันเวลาย้าย': '(ไม่มีการย้ายในช่วงนี้)' }]);
-    ws3['!cols'] = [19, 16, 32, 13, 9, 7, 12, 22, 12, 22, 10, 22, 12, 18, 14, 20, 30, 10, 38].map(function (w) { return { wch: w }; });
-    if (mrows.length) ws3['!autofilter'] = { ref: ws3['!ref'] };
-    XLSX.utils.book_append_sheet(wb, ws3, 'ประวัติการย้าย');
-
     var now = new Date();
     var range = f.dateFrom || f.dateTo ? (f.dateFrom || '…').replace(/-/g, '') + (f.dateTo && f.dateTo !== f.dateFrom ? '-' + f.dateTo.replace(/-/g, '') : '') : 'ทั้งหมด';
     var name = 'PDA-Scan_' + range + (f.shift ? '_กะ' + SHIFT_TEXT[f.shift] : '') + (f.location ? '_' + f.location : '') +
       '_' + now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) + '-' + pad(now.getHours()) + pad(now.getMinutes()) + '.xlsx';
     XLSX.writeFile(wb, name);
     done();
-    toast('ดาวน์โหลด ' + d.rows.length + ' รายการ' + (mrows.length ? ' · ย้าย ' + mrows.length + ' รายการ (ชีต ประวัติการย้าย)' : '') + (skipped ? ' · ไม่รวมข้อมูลทดสอบ ' + skipped + ' รายการ' : '') + (all < d.total ? ' (ตัดที่ 20,000 แถว)' : ''), 3500);
+    toast('ดาวน์โหลด ' + d.rows.length + ' รายการ' + (nMove ? ' · ย้าย ' + nMove + ' รายการ (กรองคอลัมน์ การย้าย)' : '') + (skipped ? ' · ไม่รวมข้อมูลทดสอบ ' + skipped + ' รายการ' : '') + (all < d.total ? ' (ตัดที่ 20,000 แถว)' : ''), 3500);
   }, function (err) { done(); toast(err.message === 'load failed' ? 'โหลดตัวสร้าง Excel ไม่ได้ (ต้องต่ออินเทอร์เน็ต)' : err.message, 3500); });
 }
 
