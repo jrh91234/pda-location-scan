@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1453'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1524'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6002,6 +6002,36 @@ function stockAllItems() {
   var ad = (KD.count && KD.count.adopt) || {};
   return all.filter(function (it) { var a = ad[it.loc]; return it.pass === (a && a[0] ? a[0] : (maxPass[it.loc] || 1)); }); // แอดมินยึดครั้งไหน ใช้ครั้งนั้น
 }
+// ===== โหมด blind (นับสต๊อก): คนนับเห็นเฉพาะยอดที่ตัวเองสแกนในครั้งปัจจุบันของแต่ละช่อง — ไม่เห็นยอดของคนอื่น / ครั้งก่อน · แอดมินเห็นทั้งหมด =====
+function stkBlind() { return !adminOn() && !KD.viewRound; }
+function stkMine(it) { return !!S.user && String(it.by || '').trim().toLowerCase() === String(S.user).trim().toLowerCase(); }
+function stkMineItems(loc) { var p = kdCurrentPass(loc); return stockAllRawItems().filter(function (it) { return it.loc === loc && (it.pass || 1) === p && stkMine(it) && !isTestUser(it.by); }); }
+var BLIND_NOTE = '<div class="msg small blind-note">🙈 <b>โหมด blind</b> — แสดงเฉพาะยอดที่<b>คุณ</b>นับครั้งนี้ · ยอดของคนอื่นเห็นได้เฉพาะแอดมิน</div>';
+// กอง / งาน Public แบบ blind: รายการของฉันในครั้งปัจจุบัน (รูปแบบเดียวกับ tagCompute / pubCompute)
+function stkMineAgg(loc) { var a = stkMineItems(loc); return a.length ? { loc: loc, n: a.length, items: a } : null; }
+// ช่องในผังแบบ blind: ยอด Kingdee เหมือนเดิม · "นับได้" = เฉพาะของฉันในครั้งปัจจุบัน
+function kdBinMine(loc) {
+  var b0 = kdCompute().bins[loc], lot = KD.mode === 'lot', A = {}, K = {};
+  (b0 ? b0.keys : []).forEach(function (y) { if (y.k) K[y.key] = y.k; });
+  stkMineItems(loc).forEach(function (it) {
+    var x = lot ? it.part + '|' + it.lot : it.part;
+    var e = A[x] || (A[x] = { part: it.part, lot: lot ? it.lot : '', q: 0, unit: it.unit || '', n: 0, noQty: 0, pending: 0, lots: {} });
+    var q = kdNum(it.qty); if (q == null) e.noQty++; else e.q += q;
+    e.n++; if (it.pending) e.pending++; e.lots[it.lot] = 1;
+    if (it.by) { e.by = it.by; e.bys = [it.by]; }
+    if (it.at) { if (!e.at || it.at > e.at) e.at = it.at; if (!e.at0 || it.at < e.at0) e.at0 = it.at; }
+  });
+  var keys = [], nd = 0;
+  Object.keys(K).concat(Object.keys(A)).forEach(function (x) {
+    if (keys.some(function (y) { return y.key === x; })) return;
+    var ke = K[x] || null, ae = A[x] || null;
+    var unitBad = !!(ke && ae && ae.unit && ke.unit && ae.unit.toUpperCase() !== ke.unit.toUpperCase());
+    var eq = !!(ke && ae && !ae.noQty && !unitBad && kdQtyEq(ke.q, ae.q)); if (!eq) nd++;
+    keys.push({ key: x, part: (ke || ae).part, lot: (ke || ae).lot, k: ke, a: ae, eq: eq, unitBad: unitBad });
+  });
+  keys.sort(function (p, q) { return p.eq - q.eq || (p.part < q.part ? -1 : p.part > q.part ? 1 : p.lot < q.lot ? -1 : 1); });
+  return { loc: loc, st: Object.keys(A).length ? (nd ? 'diff' : 'match') : 'todo', keys: keys, nk: Object.keys(K).length, na: Object.keys(A).length, nd: nd };
+}
 // ===== Public area: ป้ายเลขงาน (PUB-<เลขงาน>) สแกน/พิมพ์ → ใช้เป็นช่องเสมือน นับรายการแล้วจับคู่กับยอด Public ของ Kingdee =====
 function isPubLoc(c) { return /^PUB-/.test(String(c || '').toUpperCase()); }
 // ===== กอง / พาเลท: ป้ายเลข + QR (TAG-<เลข>) แปะที่ของที่ไม่มีช่อง → ใช้เป็นช่องเสมือน (ไม่เทียบยอด Kingdee) =====
@@ -6620,6 +6650,7 @@ function stkDashRowHtml(e, i) {
 }
 function renderStockDash() {
   var main = $('main'); if (!main) return;
+  if (stkBlind()) { SDB.on = false; renderMap(); return; } // โหมด blind: เฉพาะแอดมิน
   var v = stkDashCompute(), rows = stkDashRows(v), c = v.cnt, done = c.all - c.todo;
   var hadFocus = document.activeElement && document.activeElement.id === 'sdbQ';
   var chips = [['all', 'ทั้งหมด', c.all], ['todo', '○ ยังไม่นับ', c.todo], ['bad', '⚠ Diff (ขาด+เกิน)', c.short + c.over], ['short', '🔻 ขาด', c.short], ['over', '🔺 เกิน', c.over], ['ok', '✅ ตรง', c.ok]];
@@ -6682,11 +6713,11 @@ function pubPairText(part, lot) {
 }
 function renderStockPub() {
   var el = $('stkPubCard'); if (!el) return;
-  var x = pubCompute(), jobs = Object.keys(x.jobs).sort(), open = store('pda_stk_pub') === '1'; // ค่าเริ่มต้น = หุบ
+  var x = pubCompute(), jobs = Object.keys(x.jobs).sort(), open = store('pda_stk_pub') === '1', BLD = stkBlind(); // ค่าเริ่มต้น = หุบ
   var cnt = { ok: 0, diff: 0, todo: 0, extra: 0 }; x.rows.forEach(function (r) { cnt[r.st]++; });
   var rows = x.rows.slice().sort(function (a, b) { var o = { diff: 0, extra: 1, todo: 2, ok: 3 }; return o[a.st] - o[b.st] || (a.key < b.key ? -1 : 1); });
   var lim = KD.pubAll ? 999 : 30;
-  el.innerHTML = '<div class="find-box stk-pubbox"><button type="button" class="kd-loc-head" id="stkPubT"><span>📥 <b>Public area</b> — นับตามเลขงาน · Kingdee ' + KD.pub.length + ' รายการ · ✅ ' + cnt.ok + ' · ⚠ ' + cnt.diff + ' · ○ ' + cnt.todo + (cnt.extra ? ' · ➕ ' + cnt.extra : '') + '</span><span>' + (open ? '▲' : '▼') + '</span></button>' +
+  el.innerHTML = '<div class="find-box stk-pubbox"><button type="button" class="kd-loc-head" id="stkPubT"><span>📥 <b>Public area</b> — นับตามเลขงาน · Kingdee ' + KD.pub.length + ' รายการ' + (BLD ? '' : ' · ✅ ' + cnt.ok + ' · ⚠ ' + cnt.diff + ' · ○ ' + cnt.todo + (cnt.extra ? ' · ➕ ' + cnt.extra : '')) + '</span><span>' + (open ? '▲' : '▼') + '</span></button>' +
     (open ? '<div class="small muted">สแกน QR ป้ายงาน หรือพิมพ์เลขงาน แล้วสแกน/ใส่จำนวนของในงานนั้น — ระบบบันทึกเข้าเลขงานนั้นและจับคู่กับยอด Public ของ Kingdee ให้</div>' +
       '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="pubJob" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="สแกน / พิมพ์ เลขงาน"></div>' +
       '<button class="btn primary" id="pubGo">นับงานนี้</button><button class="btn" id="pubCam" title="สแกนด้วยกล้อง">📸</button></div>' +
@@ -6694,8 +6725,10 @@ function renderStockPub() {
         var ps = kdCurrentPass(j), mk = (KD.count && KD.count.marks || {})[j];
         return '<button type="button" class="find-zone" data-pubjob="' + esc(j) + '">' + esc(j.replace(/^PUB-/, '')) + ' (' + x.jobs[j].n + ')' + (mk ? ' ✔ รอบ ' + (ps - 1) + ' เสร็จ' : ' · ยังไม่กดเสร็จ') + '</button>';
       }).join('') + '</div>' : '') +
-      (rows.length ? '<table class="kd-table"><thead><tr><th>รหัส · Lot</th><th class="num">Kingdee</th><th class="num">นับได้</th><th></th></tr></thead><tbody>' + rows.slice(0, lim).map(function (r) {
+      (rows.length ? '<table class="kd-table"><thead><tr><th>รหัส · Lot</th><th class="num">Kingdee</th>' + (BLD ? '' : '<th class="num">นับได้</th><th></th>') + '</tr></thead><tbody>' + rows.slice(0, lim).map(function (r) {
         var e = r.k || r.a, pairs = r.a ? Object.keys(r.a.jobs).join(', ') : '';
+        if (BLD) return r.k ? '<tr><td><b>' + esc(e.part) + '</b>' + (e.lot ? '<br><span class="small">Lot ' + esc(e.lot) + '</span>' : '') + (r.k.name ? '<br><span class="small muted">' + esc(r.k.name) + '</span>' : '') + '</td>' +
+          '<td class="num">' + kdFmt(r.k.q) + ' <span class="small muted">' + esc(r.k.unit) + '</span></td></tr>' : ''; // โหมด blind: ไม่แสดงยอดนับ / สถานะ / รายการที่คนอื่นนับเกิน
         return '<tr class="' + (r.st === 'ok' ? 'ok' : 'bad') + '"><td><b>' + esc(e.part) + '</b>' + (e.lot ? '<br><span class="small">Lot ' + esc(e.lot) + '</span>' : '') +
           (r.k && r.k.name ? '<br><span class="small muted">' + esc(r.k.name) + '</span>' : '') + (pairs ? '<br><span class="small muted">' + esc(pairs) + '</span>' : '') + '</td>' +
           '<td class="num">' + (r.k ? kdFmt(r.k.q) + ' <span class="small muted">' + esc(r.k.unit) + '</span>' : '—') + '</td>' +
@@ -6907,7 +6940,8 @@ function stockTopHtml() {
   return '<div id="kdSnap" class="small muted kd-snap"></div><div id="kdStale"></div>' +
     '<div id="kdRound" class="kd-round"></div>' +
     '<div class="small muted stock-how stk-help">ขั้นตอน: <b>1</b> แตะช่อง (หรือสแกน QR ช่อง / สแกน-พิมพ์ชื่อพาร์ทในช่องค้นหา) แล้วสแกนของได้เลย (บันทึกลงชีท <code>CountScans</code> แยกต่างหาก ไม่กระทบยอดเก่า) → <b>2</b> กด "✔ สแกนครบ นับช่องนี้เสร็จ" → <b>3</b> ช่องที่ไม่ตรงไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' +
-    '<button type="button" class="btn stk-dash-btn" id="stkDashBtn">📊 Dashboard — ยอดรวมต่อพาร์ท (Kingdee vs นับได้)</button>' +
+    (stkBlind() ? '<div class="msg small blind-note">🙈 <b>โหมด blind</b> — คนนับเห็นเฉพาะยอดที่ตัวเองนับ · Dashboard / รายงาน / ยอดของคนอื่น เห็นได้เฉพาะแอดมิน (กด 🔒 ที่หัวแอป)</div>'
+      : '<button type="button" class="btn stk-dash-btn" id="stkDashBtn">📊 Dashboard — ยอดรวมต่อพาร์ท (Kingdee vs นับได้)</button>') +
     '<button type="button" class="btn primary stk-pick" id="stkPick">📍 เลือก Location ที่จะนับ' + (S.location ? ' <span class="muted small">(ล่าสุด ' + esc(S.location) + ')</span>' : '') + '</button>' +
     '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="kdfQ" class="field" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="สแกน / พิมพ์ รหัส · Lot · ชื่อพาร์ท · Spec · ช่อง" value="' + esc(KDF.q) + '">' +
       '<div id="kdfSug" class="ac-list hidden" role="listbox"></div></div>' +
@@ -7101,8 +7135,8 @@ function renderKdRound() {
       (r.end && !KD.viewRound ? '<div class="msg ok small kd-ended">🏁 <b>จบรอบนับแล้ว</b> ' + esc(fmtWhen(r.end)) + (r.endBy ? ' · โดย ' + esc(r.endBy) : '') + ' — สแกนนับ / กดนับเสร็จเพิ่มไม่ได้ (ยังทำใบปรับยอด / โอนยอดเข้าผังได้)</div>' : '')
     : '<span class="muted">ยังไม่ได้ตั้งรอบนับ — เทียบกับของทั้งหมดในแอปตอนนี้</span>') +
     (function () { // ปุ่มจัดเป็นกลุ่ม (ไม่รก): รอบนับ · หลังจบรอบ · รายงาน · กอง/พาเลท · การแสดงผล
-      var STK = S.view === 'stock';
-      function g(label, btns) { btns = btns.filter(Boolean); return btns.length ? '<div class="kd-bgrp"><span class="kd-bgl">' + label + '</span><div class="kd-bgb">' + btns.join('') + '</div></div>' : ''; }
+      var STK = S.view === 'stock', BLD = STK && stkBlind(); // โหมด blind: ปุ่มที่เห็นยอดรวม (Excel / รายงาน / ใบปรับยอด / รอบเก่า) เฉพาะแอดมิน
+      function g(label, btns) { if (BLD && /^(รอบนับ|รายงาน|หลังนับ)$/.test(label)) return ''; btns = btns.filter(Boolean); return btns.length ? '<div class="kd-bgrp"><span class="kd-bgl">' + label + '</span><div class="kd-bgb">' + btns.join('') + '</div></div>' : ''; }
       return '<div class="kd-bgrps">' +
         g('รอบนับ', [KD.viewRound ? '' : '<button class="btn small" id="kdRoundBtn">' + (r ? 'เริ่มรอบใหม่' : '▶ เริ่มรอบนับ') + '</button>',
           STK && r && !KD.viewRound ? '<button class="btn small' + (r.end ? '' : ' kd-endbtn') + '" id="kdRoundEnd">' + (r.end ? '↩ เปิดรอบอีกครั้ง' : '🏁 จบรอบนับ') + '</button>' : '',
@@ -7117,7 +7151,7 @@ function renderKdRound() {
         '</div>';
     })();
   if ($('kdRoundBtn')) $('kdRoundBtn').onclick = openKdRound;
-  $('kdRoundsHist').onclick = openCountRounds;
+  if ($('kdRoundsHist')) $('kdRoundsHist').onclick = openCountRounds;
   if ($('kdRoundEnd')) $('kdRoundEnd').onclick = function () { openKdRoundEnd(!!r.end); };
   if ($('kdAdjust')) $('kdAdjust').onclick = openStockAdjust;
   if ($('kdXferAll')) $('kdXferAll').onclick = function () { kdTransferToMap(''); };
@@ -7128,8 +7162,8 @@ function renderKdRound() {
     store('pda_stk_tag', '1'); renderStockTags();
     var c = $('stkTagCard'); if (c) { c.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(function () { if ($('tagNo')) $('tagNo').focus(); }, 400); }
   };
-  $('kdBaseBtn').onclick = openKdBase;
-  $('kdExportStock').onclick = openExportStockPick;
+  if ($('kdBaseBtn')) $('kdBaseBtn').onclick = openKdBase;
+  if ($('kdExportStock')) $('kdExportStock').onclick = openExportStockPick;
   if ($('stkHelpBtn')) stkHelpInit();
   if ($('stkAccBtn')) $('stkAccBtn').onclick = kdAccuracyModal;
   if ($('stkTvBtn')) $('stkTvBtn').onclick = function () { store('pda_stk_tv', '1'); stkTvApply(); kdRefreshViews(); };
@@ -7681,7 +7715,7 @@ function kdCellHtml(code, x) {
   var txt = !b ? '' : b.st === 'todo' ? (b.nk > 1 ? b.nk : '') : b.st === 'diff' ? b.nd : b.st === 'extra' ? (b.na > 1 ? b.na : '') : '';
   if (stk && b) txt = rd ? rd : b.na ? '…' : '';
   if (kdColor() === 'age') txt = ag ? ag.days : '';
-  return '<td><button class="' + cls + '" data-cell="' + code + '" title="' + code + (ag ? ' · อยู่ช่องนี้ ' + kdAgeText(ag) : '') + (b ? ' · ' + kdLabel(b) + ' · Kingdee ' + b.nk + ' รายการ · นับได้ ' + b.na + ' รายการ' : '') + (cw ? ' · คลัง ' + esc(cw) : '') + (wm ? ' · ⚠ มีของคลัง ' + esc(Object.keys(wm.got).join(', ')) : '') + '">' + txt + whCellBar(code) + '</button></td>';
+  return '<td><button class="' + cls + '" data-cell="' + code + '" title="' + code + (ag ? ' · อยู่ช่องนี้ ' + kdAgeText(ag) : '') + (b ? ' · ' + kdLabel(b) + ' · Kingdee ' + b.nk + ' รายการ' + (stk && stkBlind() ? '' : ' · นับได้ ' + b.na + ' รายการ') : '') + (cw ? ' · คลัง ' + esc(cw) : '') + (wm ? ' · ⚠ มีของคลัง ' + esc(Object.keys(wm.got).join(', ')) : '') + '">' + txt + whCellBar(code) + '</button></td>';
 }
 // รายการช่องที่ต้องดู (กรองตามสถานะ)
 function renderKdList(x) {
@@ -8192,7 +8226,7 @@ function openKdCellModal(code) {
       (b && b.last ? '<br><span class="muted">เคลื่อนไหวล่าสุดในแอป ' + esc(agoText(b.last)) + '</span>' : '') + '</p>' +
     (whOf(code) ? '<p class="small">🏭 คลังของช่อง <span class="wh-tag" style="background:' + whColor(whOf(code)) + '">' + esc(whShort(whOf(code))) + '</span> ' + esc(whOf(code)) +
       (whMis()[code] ? '<br><span class="err-text">⚠ Kingdee มีของคลังอื่นอยู่ในช่องนี้: ' + esc(Object.keys(whMis()[code].got).map(whShort).join(', ')) + '</span>' : '') + '</p>' : '') +
-    '<div class="kd-scroll">' + kdTableHtml(b) +
+    (STV && stkBlind() ? BLIND_NOTE : '') + '<div class="kd-scroll">' + kdTableHtml(STV && stkBlind() ? kdBinMine(code) : b) +
       (function () {
         if (STV) return ''; // หน้านับสต๊อก: ไม่แสดงความเคลื่อนไหว Kingdee / ประวัติรับเข้า-จ่ายออก
         return '<div id="kdHist" class="kd-hist"><div class="sec-title small"><span>📥📤 ประวัติรับเข้า / จ่ายออก (แอป + Kingdee)</span></div><div class="small muted">กำลังโหลด…</div></div>';
@@ -8640,7 +8674,7 @@ function kdRecsHtml(c, key) {
   return '<details class="kd-recs" data-rk="' + esc(key || '') + '"' + (op ? ' open' : '') + '><summary class="small' + (dup ? ' kd-dup' : ' muted') + '">' + (dup ? '⚠ อาจบันทึกซ้ำ ' + dup + ' รายการ · ' : '') + 'ดูทีละรายการ (' + rs.length + ' ครั้ง)</summary>' + lines + '</details>';
 }
 function kdPassHistHtml(loc) {
-  if (!loc) return '';
+  if (!loc || stkBlind()) return ''; // โหมด blind: ยอดแต่ละครั้ง / ชื่อคนนับ เห็นเฉพาะแอดมิน
   var cnt = KD.count || {}, closers = [], m1 = (cnt.marks || {})[loc], m2 = (cnt.marks2 || {})[loc];
   if (m1) closers[1] = m1;
   if (Array.isArray(m2)) m2.forEach(function (m, i) { closers[i + 2] = m; });
@@ -8977,8 +9011,8 @@ function renderKdLoc0() {
     if (others.length) openNote.innerHTML = '⚠️ <b>' + esc(others.join(', ')) + '</b> สแกน' + esc(kdPassText(curPass)) + 'ช่องนี้ไว้แล้ว แต่<b>ยังไม่ได้กดปิด</b> "นับช่องนี้เสร็จ" — ระบบจึงยังเป็น' + esc(kdPassText(curPass)) + ' (ยังไม่ใช่ครั้งถัดไป) ถ้านับครบแล้ว ให้กดปุ่มสีน้ำเงินด้านบนเพื่อปิดครั้งนี้ก่อน จึงจะเริ่มครั้งต่อไปได้';
   } else if (openNote) openNote.style.display = 'none';
   if (isTagLoc(S.location)) { // กอง/พาเลท: ไม่มียอด Kingdee ให้เทียบ → แสดงรายการที่นับในกองนี้
-    var tg = tagCompute()[S.location];
-    el.innerHTML = '<div class="kd-loc"><div class="kd-loc-head"><span>🏷️ <b>กอง ' + esc(tagNo(S.location)) + '</b> · นับแล้ว <b>' + (tg ? tg.n : 0) + '</b> รายการ</span></div>' +
+    var tg = stkBlind() ? stkMineAgg(S.location) : tagCompute()[S.location];
+    el.innerHTML = (stkBlind() ? BLIND_NOTE : '') + '<div class="kd-loc"><div class="kd-loc-head"><span>🏷️ <b>กอง ' + esc(tagNo(S.location)) + '</b> · ' + (stkBlind() ? 'คุณนับแล้ว' : 'นับแล้ว') + ' <b>' + (tg ? tg.n : 0) + '</b> รายการ</span></div>' +
       (tg ? '<table class="kd-table"><thead><tr><th>รหัส · Lot</th><th class="num">จำนวน</th></tr></thead><tbody>' + tg.items.map(function (it) {
         var bi = bomInfo(it.part) || {};
         return '<tr><td><b>' + esc(it.part) + '</b>' + (bi.spec ? '<br><span class="small">' + esc(bi.spec) + '</span>' : '') + (it.lot ? '<br><span class="small">Lot ' + esc(it.lot) + '</span>' : '') + '</td><td class="num">' + (it.qty === '' ? '—' : kdFmt(kdNum(it.qty))) + ' <span class="small muted">' + esc(it.unit || '') + '</span></td></tr>';
@@ -8986,22 +9020,23 @@ function renderKdLoc0() {
     return;
   }
   if (isPubLoc(S.location)) {
-    var px = pubCompute(), jb = px.jobs[S.location], pr = {};
-    el.innerHTML = '<div class="kd-loc"><div class="kd-loc-head"><span>📥 <b>Public area · งาน ' + esc(S.location.replace(/^PUB-/, '')) + '</b> · นับแล้ว <b>' + (jb ? jb.n : 0) + '</b> รายการ</span></div>' +
+    var px = pubCompute(), BL = stkBlind(), jb = BL ? stkMineAgg(S.location) : px.jobs[S.location], pr = {};
+    el.innerHTML = (BL ? BLIND_NOTE : '') + '<div class="kd-loc"><div class="kd-loc-head"><span>📥 <b>Public area · งาน ' + esc(S.location.replace(/^PUB-/, '')) + '</b> · ' + (BL ? 'คุณนับแล้ว' : 'นับแล้ว') + ' <b>' + (jb ? jb.n : 0) + '</b> รายการ</span></div>' +
       (jb ? '<table class="kd-table"><thead><tr><th>รหัส · Lot</th><th class="num">นับในงานนี้</th><th class="num">Kingdee Public</th></tr></thead><tbody>' + jb.items.map(function (it) {
         var r = px.rows.filter(function (y) { return y.key === pubKey(it.part, it.lot); })[0];
-        return '<tr class="' + (r && r.st === 'ok' ? 'ok' : 'bad') + '"><td><b>' + esc(it.part) + '</b>' + (it.lot ? '<br><span class="small">Lot ' + esc(it.lot) + '</span>' : '') + '</td><td class="num">' + (it.qty === '' ? '—' : kdFmt(kdNum(it.qty))) + '</td>' +
-          '<td class="num">' + (r && r.k ? kdFmt(r.k.q) + ' ' + PUB_ST[r.st][0] : '—') + '</td></tr>';
+        return '<tr class="' + (BL ? '' : r && r.st === 'ok' ? 'ok' : 'bad') + '"><td><b>' + esc(it.part) + '</b>' + (it.lot ? '<br><span class="small">Lot ' + esc(it.lot) + '</span>' : '') + '</td><td class="num">' + (it.qty === '' ? '—' : kdFmt(kdNum(it.qty))) + '</td>' +
+          '<td class="num">' + (r && r.k ? kdFmt(r.k.q) + (BL ? '' : ' ' + PUB_ST[r.st][0]) : '—') + '</td></tr>';
       }).join('') + '</tbody></table>' : '<div class="muted small">ยังไม่มีรายการในงานนี้ — สแกนของหรือพิมพ์ชื่อพาร์ทได้เลย</div>') + '</div>';
     return;
   }
   if (!KD.rows.length) { el.innerHTML = ''; return; }
   if (Date.now() - KDM.loadedAt > 15 * 60000 && !KDM.loading) loadKdMoves(); // รู้ว่ายอด Kingdee ค้างหรือไม่
-  var b = kdCompute().bins[S.location], open = store('pda_kd_scan') !== '0';
+  var BLD = S.backTo === 'stock' && stkBlind();
+  var b = BLD ? kdBinMine(S.location) : kdCompute().bins[S.location], open = store('pda_kd_scan') !== '0';
   var histH = S.backTo === 'stock' ? kdPassHistHtml(S.location) : '';
-  if (!b || !b.nk) { el.innerHTML = '<div class="kd-loc muted small">Kingdee: ไม่มีของในช่องนี้</div>' + histH; return; }
+  if (!b || !b.nk) { el.innerHTML = '<div class="kd-loc muted small">Kingdee: ไม่มีของในช่องนี้</div>' + (BLD && b && b.na ? BLIND_NOTE + '<div class="kd-loc">' + kdTableHtml(b, true) + '</div>' : '') + histH; return; }
   var found = b.keys.filter(function (y) { return y.k && y.a; }).length;
-  el.innerHTML = '<div class="kd-loc"><button type="button" class="kd-loc-head" id="kdLocT"><span>📦 Kingdee: ช่องนี้มี <b>' + b.nk + '</b> รายการ · สแกนเจอ <b>' + found + '</b>' +
+  el.innerHTML = (BLD ? BLIND_NOTE : '') + '<div class="kd-loc"><button type="button" class="kd-loc-head" id="kdLocT"><span>📦 Kingdee: ช่องนี้มี <b>' + b.nk + '</b> รายการ · สแกนเจอ <b>' + found + '</b>' +
       (found === b.nk && b.nd === 0 ? ' ✅ ครบ' : '') + kdStaleHtml(true) + '</span><span>' + (open ? '▲' : '▼') + '</span></button>' +
     (open ? kdTableHtml(b, true) : '') + '</div>' + histH;
   $('kdLocT').onclick = function () { store('pda_kd_scan', open ? '0' : '1'); renderKdLoc(); };
@@ -9755,8 +9790,9 @@ function kdfCountHits(text, partOk, lot, isQr) {
     return words.every(function (w) { return hay.indexOf(w) >= 0; });
   }
   var by = {}, KDF_HAS_KEY = !!(KDF.parts || KDF.part || lot);
-  stockAllItems().forEach(function (it) {
-    if (isTestUser(it.by)) return;
+  var BLD = stkBlind();
+  (BLD ? stockAllRawItems() : stockAllItems()).forEach(function (it) {
+    if (isTestUser(it.by) || (BLD && (!stkMine(it) || (it.pass || 1) !== kdCurrentPass(it.loc)))) return; // โหมด blind: เฉพาะที่ฉันนับครั้งปัจจุบัน
     var ok = (partOk(it.part) && (!lot || String(it.lot).toUpperCase() === String(lot).toUpperCase()) && KDF_HAS_KEY) || txtOk(it);
     if (!ok) return;
     var e = by[it.loc] || (by[it.loc] = { loc: it.loc, items: [], parts: {}, pass: it.pass });
@@ -9772,7 +9808,7 @@ function kdfCountHtml() {
   var all = [], bins = 0, tags = 0, parts = {};
   L.forEach(function (e) { all = all.concat(e.items); if (isTagLoc(e.loc)) tags++; else bins++; Object.keys(e.parts).forEach(function (k) { parts[k] = 1; }); });
   var pk = Object.keys(parts), multi = pk.length > 1, lim = KDF.cntAll ? 999 : 12;
-  return '<div class="kdf-cnt"><div class="find-total">🧮 นับแล้วรอบนี้ รวม <b>' + esc(findQtyText(all)) + '</b></div>' +
+  return '<div class="kdf-cnt"><div class="find-total">🧮 ' + (stkBlind() ? 'คุณนับแล้ว (ครั้งปัจจุบัน)' : 'นับแล้วรอบนี้') + ' รวม <b>' + esc(findQtyText(all)) + '</b></div>' +
     '<div class="small muted">' + all.length + ' รายการ · ' + (bins ? 'ในคลัง ' + bins + ' ช่อง' : '') + (bins && tags ? ' · ' : '') + (tags ? 'กอง/พาเลท ' + tags + ' กอง' : '') + (multi ? ' · ' + pk.length + ' รหัส' : '') + ' (ใช้ยอดการนับครั้งล่าสุด/ที่ยึดของแต่ละช่อง)</div>' +
     '<div class="find-list">' + L.slice(0, lim).map(function (e) {
       var tag = isTagLoc(e.loc), lots = {};

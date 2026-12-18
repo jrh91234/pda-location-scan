@@ -1396,3 +1396,5 @@ body.tv-mode .map-zone-dock { display: none !important; }
 }
 @media (max-width: 700px) { .sdb-t { font-size: 12px; } .sdb-t td.sdb-part, .sdb-t th.sdb-part, .sdb-name { max-width: 115px; } .sdb .sdb-scroll { border-radius: 8px; } }
 .cell.kd-nocnt { opacity: .3; background: repeating-linear-gradient(45deg, #eef0f4, #eef0f4 4px, #dfe3ea 4px, #dfe3ea 8px) !important; }
+/* โหมด blind (นับสต๊อก): คนนับเห็นเฉพาะยอดของตัวเอง */
+.blind-note { background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; margin: 6px 0; }
