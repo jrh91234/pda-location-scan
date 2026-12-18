@@ -180,6 +180,8 @@
     try { m.fitBounds(GEO.preview.getBounds().extend([sv.lat, sv.lng]), { padding: [12, 12] }); } catch (e) {}
   }
   window.openGeoSettings = function () {
+    if (!adminOn()) { adminAsk(function () { openGeoSettings(); }); return; } // เฉพาะแอดมิน
+    adminTouch();
     var sv = GEO.saved || storeJson('pda_geo_saved');
     var c = sv || storeJson('pda_geo_last') || { lat: '', lng: '', r: 300 };
     openModal('<h3>📍 พื้นที่ใช้งาน (GPS)</h3>' +
