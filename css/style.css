@@ -1351,3 +1351,4 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .sdb-t { table-layout: auto !important; }
 .sdb-t .sdb-no { width: 40px !important; min-width: 0 !important; text-align: right; color: var(--muted); white-space: nowrap; padding-right: 8px; }
 .sdb-t th:nth-child(2) { width: 46%; }
+.sdb-prog { margin: 8px 0 12px; } .sdb-sec { margin: 12px 0 2px; font-weight: 700; font-size: 16px; }

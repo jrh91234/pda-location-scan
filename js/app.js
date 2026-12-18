@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1302'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1307'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6603,6 +6603,8 @@ function renderStockDash() {
     '<div class="sdb-head"><button type="button" class="btn" id="sdbBack">← กลับผังนับสต๊อก</button><h2>📊 Dashboard นับสต๊อก</h2></div>' +
     '<div class="small muted">ยอด Kingdee ' + esc(kdSnapText() || '-') + ' · รวมทุก Lot ทุกช่อง และ Public area ทุกคลัง' + (r ? ' · รอบนับเริ่ม ' + esc(r.start || '') : ' · ยังไม่ได้เปิดรอบนับ') +
       ' · ยอดนับได้บวกเพิ่มทุกครั้งที่สแกน (ช่องที่นับซ้ำใช้ยอดครั้งล่าสุด)</div>' +
+    '<div class="sdb-sec">📍 ความคืบหน้าต่อช่อง</div><div class="map-sum sdb-prog">' + stkProgHtml(kdCompute()).html + '</div>' +
+    '<div class="sdb-sec">📦 ยอดรวมต่อพาร์ท</div>' +
     '<div class="stats sdb-stats"><div><b>' + c.all.toLocaleString('en-US') + '</b><span>พาร์ทใน Kingdee + นับเจอ</span></div>' +
       '<div><b>' + done.toLocaleString('en-US') + '</b><span>นับแล้ว (' + (c.all ? Math.round(done / c.all * 100) : 0) + '%)</span></div>' +
       '<div><b class="sdb-ok">' + c.ok.toLocaleString('en-US') + '</b><span>ตรง</span></div>' +
@@ -7417,10 +7419,18 @@ function renderKdSummary(x) {
       (!KD.rows.length && !KD.loading ? ' <span class="err-text">· ยังไม่มียอด Kingdee</span>' : '');
     renderKdList(x); return;
   }
+  renderStockPub(); renderStockTags();
+  var pg = stkProgHtml(x);
+  el.innerHTML = pg.html;
+  renderTvPanel(x, pg.nOk);
+  renderKdList(x);
+}
+// การ์ดความคืบหน้านับสต๊อก (ใช้ทั้งผังนับสต๊อกและ Dashboard) → { html, nOk }
+function stkProgHtml(x) {
+  var s = x.sum;
   var nDone = 0, nProg = 0;
   Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.sc) return; if (b.marked) nDone++; else if (b.na) nProg++; });
   var dPct = s.kBins ? Math.round(nDone / s.kBins * 100) : 0;
-  renderStockPub(); renderStockTags();
   var nOk = 0;
   Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (b.sc && b.marked && b.st === 'match') nOk++; }); // นับเสร็จและตรง Kingdee (รวมช่องว่างที่ยืนยันแล้ว) = จบ
   var okPct = s.kBins ? Math.round(nOk / s.kBins * 100) : 0;
@@ -7445,7 +7455,7 @@ function renderKdSummary(x) {
   Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.sc) return; if (b.marked) { tMark.push(mp(b.marked[0])); tAllM.push(mp(b.marked[0])); } (b.marked2 || []).forEach(function (m) { tAllM.push(mp(m[0])); }); });
   var etaHtml = '<div class="stk-eta small">' + etaText(etaCalc(tMark, s.kBins - nDone), 'รอบที่ 1 ครบทุกช่อง') +
     (s.recount ? '<br>' + etaText(etaCalc(tAllM, s.kBins - nDone + s.recount), 'รวมนับซ้ำที่ค้าง ' + s.recount + ' ช่อง') : '') + '<br>' + etaWorkHtml() + '</div>';
-  el.innerHTML = '<div class="stk-big"><div class="stk-pct">' + dPct + '<small>%</small></div><div class="stk-pct-t"><b>คืบหน้าการนับสต๊อก</b><br>นับเสร็จ ' + nDone.toLocaleString() + ' / ' + s.kBins.toLocaleString() + ' ช่อง<br><span class="muted small">ตรง' + (kdBase() === 'first' ? 'รอบแรก' : ' Kingdee') + ' (จบ) ' + nOk.toLocaleString() + ' ช่อง · ' + okPct + '%</span></div></div>' +
+  var html = '<div class="stk-big"><div class="stk-pct">' + dPct + '<small>%</small></div><div class="stk-pct-t"><b>คืบหน้าการนับสต๊อก</b><br>นับเสร็จ ' + nDone.toLocaleString() + ' / ' + s.kBins.toLocaleString() + ' ช่อง<br><span class="muted small">ตรง' + (kdBase() === 'first' ? 'รอบแรก' : ' Kingdee') + ' (จบ) ' + nOk.toLocaleString() + ' ช่อง · ' + okPct + '%</span></div></div>' +
     etaHtml +
     '<div class="stk-rd-row"><div class="small muted">ความคืบหน้าแยกตามรอบ — รอบที่ 1 เทียบกับทุกช่องในโกดัง · รอบที่ 2 ขึ้นไป เทียบกับเฉพาะช่องที่รอบก่อนหน้ายังไม่ตรงกัน (ต้องนับรอบนั้น)</div>' + rdHtml + '</div>' +
     '<div class="stk-prog"><div class="stk-bar"><i class="done" style="width:' + (s.kBins ? nDone * 100 / s.kBins : 0) + '%"></i><i class="prog" style="width:' + (s.kBins ? nProg * 100 / s.kBins : 0) + '%"></i></div>' +
@@ -7455,8 +7465,7 @@ function renderKdSummary(x) {
     (s.recount || s.fixed ? '<br>นับซ้ำ: 🔁 ยังต้องนับซ้ำ <b>' + s.recount + '</b> ช่อง · 🟢 นับซ้ำจนตรงแล้ว <b>' + s.fixed + '</b> ช่อง' : '') +
     (MAP.err ? ' <span class="err-text">(อัปเดตผังไม่ได้: ' + esc(MAP.err) + ')</span>' : '') +
     (!KD.rows.length && !KD.loading ? ' <span class="err-text">· ยังไม่มียอด Kingdee</span>' : '');
-  renderTvPanel(x, nOk);
-  renderKdList(x);
+  return { html: html, nOk: nOk };
 }
 // เลือกคลัง (Warehouse ของ Kingdee) บนผัง: ช่องที่ไม่มีของจากคลังที่เลือกจะจางลง
 var KDW = { wh: store('pda_kd_wh') || '', sig: '', locs: {}, list: [] };
