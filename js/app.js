@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1632'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1635'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6105,6 +6105,25 @@ function tagCompute() {
   });
   return tags;
 }
+// แอดมิน: รอบนี้ใช้ป้ายกองของรอบก่อนต่อหรือไม่ (เลือกตอนเริ่มรอบ · เปลี่ยนภายหลังได้ที่นี่ ถ้ารอบนี้ยังไม่ได้พิมพ์ป้ายเอง)
+function tagPrevBarHtml() {
+  var r = KD.count && KD.count.round, t = KD.tagRanges;
+  if (!r || !adminOn() || !t || t.rk !== tagRoundBase() || (t.ranges || []).length) return '';
+  var on = r.tagPrev !== false, pk = tagPrevKey();
+  return '<div class="small tag-prevbar">🏷️ ป้ายกองรอบก่อน: ' + (on ? (pk ? '<b>ใช้ต่ออยู่</b> (ชุด ' + esc(tagRoundText(pk)) + ')' : 'ใช้ต่อ (ไม่มีชุดก่อนหน้า)') : '<b>ไม่ใช้</b> — เริ่มผังกองว่าง') +
+    ' <button type="button" class="btn small" id="tagPrevTgl" data-on="' + (on ? '0' : '1') + '">' + (on ? '🚫 ไม่ใช้ป้ายรอบก่อน' : '↩ กลับมาใช้ป้ายรอบก่อน') + '</button></div>';
+}
+function tagPrevToggle(on) {
+  if (!S.user) { openUserModal(); return; }
+  confirmModal(on ? '↩ กลับมาใช้ป้ายกองรอบก่อน?' : '🚫 ไม่ใช้ป้ายกองรอบก่อน?',
+    on ? 'ผังกองจะแสดงป้ายชุดรอบก่อน (สถานะ Active · แผนก) อีกครั้ง' : 'ผังกองของรอบนี้จะเริ่มว่าง (ป้าย สถานะ Active และแผนกของรอบก่อนไม่ติดมา) · ยอดที่นับกองของรอบนี้ไปแล้วไม่หาย',
+    on ? 'ใช้ป้ายรอบก่อน' : 'ไม่ใช้', function () {
+      api('setRoundTagPrev', on, S.user, ADMIN_PIN).then(function (d) {
+        setKdCount(d); KD.tagRanges = null; KD.tagActive = null; KD.tagDepts = null;
+        renderStockTags(); kdRefreshViews(); toast(on ? 'ใช้ป้ายกองรอบก่อนแล้ว' : 'ไม่ใช้ป้ายกองรอบก่อนแล้ว');
+      }, function (err) { toast(err.message, 3500); });
+    });
+}
 // ผังกอง/พาเลท: ช่องสี่เหลี่ยมต่อป้ายเลขที่ออกไว้ในรอบนี้ (+ ป้ายที่นับแล้วแต่ไม่อยู่ในทะเบียน) · สี = ยังไม่นับ / กำลังนับ / นับเสร็จ
 function tagDeptMapNow() { var rk = tagRoundKey(); return (KD.tagDepts && KD.tagDepts.rk === rk && KD.tagDepts.map) || {}; }
 function tagGridHtml(tags, open) {
@@ -6333,6 +6352,7 @@ function renderStockTags() {
   var tags = tagCompute(), list = Object.keys(tags).sort(), open = store('pda_stk_tag') === '1';
   el.innerHTML = '<div class="find-box stk-pubbox"><button type="button" class="kd-loc-head" id="stkTagT"><span>🏷️ <b>กอง / พาเลท</b> — นับตามป้ายเลข · นับแล้ว ' + list.length + ' กอง</span><span>' + (open ? '▲' : '▼') + '</span></button>' + (open && !KD.viewRound && tagRoundKey() ? '<div class="tag-selbar" id="tagSelBar"></div>' : '') + tagGridHtml(tags, open) +
     (open && !KD.viewRound ? '<div class="small muted">ของที่ไม่มีช่องบนชั้นวาง: แปะป้ายเลข + QR ที่กอง/พาเลท แล้วสแกนป้าย (หรือพิมพ์เลข) → สแกน/ใส่จำนวนของในกองนั้น · ใช้กติการอบนับและคนละคนเหมือนช่องปกติ</div>' +
+      tagPrevBarHtml() +
       '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="tagNo" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="สแกน / พิมพ์ เลขกอง"></div>' +
       '<button class="btn primary" id="tagGo">นับกองนี้</button><button class="btn" id="tagCam" title="สแกนด้วยกล้อง">📸</button></div>' +
       '<div class="kd-loc"><div class="small"><b>🏷 สแกนตอนแปะป้าย (Active)</b> — สแกนป้ายหนึ่งครั้งตอนแปะ เพื่อให้รู้ว่าเลขนี้ถูกใช้แล้วแต่ยังไม่ได้นับ <span class="muted">(ไม่ใช่การนับ)</span></div>' +
@@ -6341,6 +6361,7 @@ function renderStockTags() {
       '<div class="actions"><button type="button" class="btn small" id="tagPrint">🖨️ พิมพ์ป้ายเลข + QR</button></div>' +
       '' : '') + '</div>';
   $('stkTagT').onclick = function () { store('pda_stk_tag', open ? '0' : '1'); renderStockTags(); };
+  if ($('tagPrevTgl')) $('tagPrevTgl').onclick = function () { tagPrevToggle(this.getAttribute('data-on') === '1'); };
   Array.prototype.forEach.call(el.querySelectorAll('[data-tdf]'), function (b) { b.onclick = function () { KD.tagDeptF = b.getAttribute('data-tdf'); renderStockTags(); }; });
   if (open && !KD.viewRound && $('tagGrid')) tagSelWire(el); else Array.prototype.forEach.call(el.querySelectorAll('[data-tagno]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-tagno')); }; });
   if (!open || KD.viewRound) return;
@@ -7338,6 +7359,8 @@ function openKdRound() {
     '<p class="small">ช่องที่มีการสแกน / ย้าย / กด "นับเสร็จ" <b>ตั้งแต่เวลานี้</b> จะนับเป็นของรอบนี้ ช่องอื่นแสดงเป็น "ยังไม่นับ" · ทุกเครื่องเห็นรอบเดียวกัน</p>' +
     '<label>ชื่อรอบ (ไม่บังคับ)</label><input id="kdrName" class="field" placeholder="เช่น นับใหญ่ ธ.ค. 69">' +
     '<label>เริ่มนับตั้งแต่</label><input id="kdrStart" class="field" type="datetime-local" value="' + v + '">' +
+    '<label class="kdr-chk"><input type="checkbox" id="kdrTagPrev" checked> 🏷️ ใช้ป้ายกอง/พาเลทของรอบก่อนต่อ</label>' +
+    '<p class="small muted">ติ๊ก = ป้ายที่ยังแปะอยู่ใช้นับรอบนี้ได้เลย (เลขป้าย · สถานะ Active · แผนก ติดมาจนกว่าจะพิมพ์ป้ายของรอบนี้) · ไม่ติ๊ก = เริ่มรอบนี้ด้วยผังกองว่าง ต้องพิมพ์ป้ายใหม่</p>' +
     '<label>🔒 รหัสแอดมิน</label><input id="kdrPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมินเพื่อเริ่มรอบ">' +
     '<div class="actions"><button class="btn primary" id="kdrOk">เริ่มรอบนับ</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
   $('mCancel').onclick = closeModal;
@@ -7345,8 +7368,8 @@ function openKdRound() {
     if ($('kdrPin').value.trim() !== ADMIN_PIN) { beep(false); toast('รหัสแอดมินไม่ถูกต้อง', 2500); $('kdrPin').value = ''; $('kdrPin').focus(); return; }
     var st = $('kdrStart').value.replace('T', ' ');
     this.disabled = true;
-    api('setCountRound', { start: st, name: $('kdrName').value }, S.user).then(function (d) {
-      setKdCount(d);
+    api('setCountRound', { start: st, name: $('kdrName').value, tagPrev: $('kdrTagPrev').checked ? 1 : 0 }, S.user).then(function (d) {
+      setKdCount(d); KD.tagRanges = null; KD.tagActive = null; KD.tagDepts = null; // โหลดทะเบียนป้ายของรอบใหม่
       closeModal(); toast('เริ่มรอบนับแล้ว'); kdRefreshViews();
     }, function (err) { toast(err.message, 3000); $('kdrOk').disabled = false; });
   };
