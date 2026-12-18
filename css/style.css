@@ -1303,3 +1303,18 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .geo-lg-p { border: 2px dashed #f97316; }
 .geo-lg-me { background: #16a34a; border: 2px solid #fff; box-shadow: 0 0 0 1px #16a34a; }
 .pchip.pchip-err { border-color: #f87171; background: #fef2f2; color: #991b1b; }
+/* 🏢 เลือกหลายกอง → กำหนดแผนก */
+.tag-selbar { margin: 6px 0; }
+.tag-selbox { border: 1px solid #93c5fd; background: #eff6ff; border-radius: 10px; padding: 6px 8px; }
+.tag-selbtns { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.tag-seg { display: inline-flex; border: 1px solid #93c5fd; border-radius: 999px; overflow: hidden; }
+.tag-seg .tag-chip { border: 0; border-radius: 0; margin: 0; }
+.tag-chip { border: 1px solid var(--line, #d6dbe3); background: #fff; color: #374151; border-radius: 999px; padding: 4px 10px; font-size: 13px; margin: 2px 2px 2px 0; }
+.tag-chip.on { background: #2563eb; border-color: #2563eb; color: #fff; }
+.tag-dfil { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 4px 0 6px; }
+.tag-grid .tag-t { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; position: relative; }
+.tag-t .tag-dp { font-style: normal; font-size: 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 3px; border-radius: 4px; background: rgba(0,0,0,.08); margin-top: 1px; }
+.tag-grid.tag-selmode .tag-t { opacity: .75; }
+.tag-grid.tag-selmode .tag-t.tag-sel { opacity: 1; outline: 3px solid #f59e0b; outline-offset: -1px; box-shadow: 0 0 0 2px #fff inset; }
+.tag-grid.tag-selmode .tag-t.tag-sel::after { content: '✓'; position: absolute; top: 1px; right: 4px; font-size: 12px; font-weight: 800; color: #b45309; }
+.tag-dlist { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }

@@ -25,7 +25,7 @@ const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outSca
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   getGeofence: getGeofence, setGeofence: setGeofence,
   getUserList: getUserList, userLogin: userLogin, adminListUsers: adminListUsers, adminSaveUser: adminSaveUser, adminDeleteUser: adminDeleteUser, adminSetUsersRequired: adminSetUsersRequired, adminImportUsers: adminImportUsers, adminUserStats: adminUserStats,
-  issueTagLabels: issueTagLabels, getTagLabels: getTagLabels, getHeights: getHeights, setHeights: setHeights,
+  issueTagLabels: issueTagLabels, getTagLabels: getTagLabels, setTagDepts: setTagDepts, getHeights: getHeights, setHeights: setHeights,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
   scrapCreate: scrapCreate, scrapList: scrapList, scrapGet: scrapGet, scrapUpdate: scrapUpdate, scrapSetStatus: scrapSetStatus,
   scrapDelete: scrapDelete, scrapTimeline: scrapTimeline, scrapShipMany: scrapShipMany, scrapDepartments: scrapDepartments, scrapAddDepartment: scrapAddDepartment };
@@ -1378,7 +1378,40 @@ function getTagActive(roundKey) {
   if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
   const act = tagActMap_(roundKey), pk = tagRows_(roundKey).length ? '' : tagPrevKey_(roundKey);
   if (pk) { const pa = tagActMap_(pk); Object.keys(pa).forEach(function (l) { act[l] = pa[l]; }); } // ป้ายชุดรอบก่อนที่ยังใช้อยู่
-  return { round_key: roundKey, active: act };
+  return { round_key: roundKey, active: act, depts: tagDeptMap_([roundKey, pk]) };
+}
+// ===== แผนกของกอง/พาเลท (เลือกหลายกองในผังแล้วกำหนดแผนก) · แถวล่าสุดชนะ · dept ว่าง = ล้าง =====
+const TAGDEPT_SHEET = 'TagDept';
+const TAGDEPT_HEADERS = ['at', 'location', 'department', 'by'];
+function tagDeptMap_(keys) {
+  const sh = book_().getSheetByName(TAGDEPT_SHEET), out = {};
+  if (!sh || sh.getLastRow() < 2) return out;
+  const pres = (keys || []).filter(String).map(function (k) { return 'TAG-' + k + '-'; });
+  sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(function (r) {
+    const loc = String(r[1] || '').toUpperCase(), d = String(r[2] == null ? '' : r[2]).trim().replace(/^'/, '');
+    if (!pres.some(function (p) { return loc.indexOf(p) === 0; })) return;
+    if (d) out[loc] = d; else delete out[loc];
+  });
+  return out;
+}
+function setTagDepts(roundKey, locs, dept, by) {
+  roundKey = clean_(roundKey, 20); by = clean_(by, 60); dept = clean_(dept, 80);
+  if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
+  if (!by) throw new Error('กรุณาระบุชื่อ');
+  if (/^[=+\-@]/.test(dept)) dept = "'" + dept;
+  const list = (Array.isArray(locs) ? locs : [locs]).map(function (l) { return clean_(l, 40).toUpperCase(); })
+    .filter(function (l) { return /^TAG-\d{10}-[A-Z0-9][A-Z0-9_-]{0,12}$/.test(l); }).slice(0, 3000);
+  if (!list.length) throw new Error('ยังไม่ได้เลือกกอง');
+  const now = fmt_(new Date());
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const ss = book_();
+    let sh = ss.getSheetByName(TAGDEPT_SHEET);
+    if (!sh) { sh = ss.insertSheet(TAGDEPT_SHEET); sh.getRange(1, 1, sh.getMaxRows(), 4).setNumberFormat('@'); sh.getRange(1, 1, 1, 4).setValues([TAGDEPT_HEADERS]); sh.setFrozenRows(1); }
+    sh.getRange(sh.getLastRow() + 1, 1, list.length, 4).setValues(list.map(function (l) { return [now, l, dept, by]; }));
+  } finally { lock.releaseLock(); }
+  const pk = tagRows_(roundKey).length ? '' : tagPrevKey_(roundKey);
+  return { depts: tagDeptMap_([roundKey, pk]) };
 }
 /** สแกนป้ายตอนแปะ → จดว่า Active (ซ้ำได้ ไม่เขียนทับ) */
 function activateTag(roundKey, loc, by, photoSid, note) {
