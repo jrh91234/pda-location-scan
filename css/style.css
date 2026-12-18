@@ -1398,3 +1398,5 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .cell.kd-nocnt { opacity: .3; background: repeating-linear-gradient(45deg, #eef0f4, #eef0f4 4px, #dfe3ea 4px, #dfe3ea 8px) !important; }
 /* โหมด blind (นับสต๊อก): คนนับเห็นเฉพาะยอดของตัวเอง */
 .blind-note { background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; margin: 6px 0; }
+.whm-seg { display: inline-flex; margin: 4px 0; }
+.whm-seg button { padding: 5px 9px; }
