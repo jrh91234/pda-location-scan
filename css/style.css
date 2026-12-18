@@ -1400,3 +1400,6 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .blind-note { background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; margin: 6px 0; }
 .whm-seg { display: inline-flex; margin: 4px 0; }
 .whm-seg button { padding: 5px 9px; }
+.kdr-chk { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-weight: 600; }
+.kdr-chk input { width: 20px; height: 20px; }
+.tag-prevbar { margin: 6px 0; padding: 6px 8px; background: #fff7e6; border: 1px solid #f5d38a; border-radius: 8px; }

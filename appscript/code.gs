@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, endCountRound: endCountRound, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   getGeofence: getGeofence, setGeofence: setGeofence,
   getUserList: getUserList, userLogin: userLogin, adminListUsers: adminListUsers, adminSaveUser: adminSaveUser, adminDeleteUser: adminDeleteUser, adminSetUsersRequired: adminSetUsersRequired, adminImportUsers: adminImportUsers, adminUserStats: adminUserStats,
@@ -1335,11 +1335,27 @@ function tagPrevKey_(roundKey) {
   if (n > 0) sh.getRange(2, 2, n, 1).getValues().forEach(function (r) { const k = String(r[0]); if (/^\d{10}$/.test(k) && k < roundKey && k > lk) lk = k; });
   return lk;
 }
+/** ชุดป้ายรอบก่อนที่รอบนี้ใช้ต่อ: รอบนี้มีป้ายเองแล้ว → ไม่ใช้ · แอดมินเลือกตอนเริ่มรอบว่า "ไม่ใช้ป้ายรอบก่อน" (round.tagPrev === false) → ไม่ใช้ */
+function tagPrevFor_(roundKey) {
+  if (tagRows_(roundKey).length) return '';
+  const r = countRound_(), m = r && String(r.start || '').match(/^\d\d(\d\d)-(\d\d)-(\d\d) (\d\d):(\d\d)/);
+  if (m && m.slice(1).join('') === roundKey && r.tagPrev === false) return '';
+  return tagPrevKey_(roundKey);
+}
+/** แอดมินเปลี่ยนว่ารอบนับปัจจุบันใช้ป้ายกองของรอบก่อนต่อหรือไม่ */
+function setRoundTagPrev(on, by, pin) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  const round = countRound_();
+  if (!round || !round.start) throw new Error('ยังไม่ได้ตั้งรอบนับ');
+  round.tagPrev = !!on; round.tagPrevBy = clean_(by, 60); round.tagPrevAt = fmt_(new Date());
+  PropertiesService.getScriptProperties().setProperty('COUNT_ROUND', JSON.stringify(round));
+  return getCountState();
+}
 /** ดูว่ารอบนี้สร้างป้ายเลขไหนไปแล้วบ้าง · รอบนี้ยังไม่เคยสร้างป้าย → ใช้ชุดป้ายของรอบก่อน (prev_*) ไปก่อน · สร้างป้ายของรอบนี้แล้ว → แสดงเฉพาะรอบนี้ */
 function getTagLabels(roundKey) {
   roundKey = clean_(roundKey, 20);
   if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
-  const own = tagRows_(roundKey), pk = own.length ? '' : tagPrevKey_(roundKey);
+  const own = tagRows_(roundKey), pk = tagPrevFor_(roundKey);
   return { round_key: roundKey, label_key: roundKey, ranges: own, prev_key: pk, prev_ranges: pk ? tagRows_(pk) : [] };
 }
 const TAG_MAX_BATCH = 2000; // ต่อครั้ง (สร้างเพิ่มกี่ครั้งก็ได้ เลขต่อกันไป)
@@ -1378,7 +1394,7 @@ function tagActMap_(roundKey) {
 function getTagActive(roundKey) {
   roundKey = clean_(roundKey, 20);
   if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
-  const act = tagActMap_(roundKey), pk = tagRows_(roundKey).length ? '' : tagPrevKey_(roundKey);
+  const act = tagActMap_(roundKey), pk = tagPrevFor_(roundKey);
   if (pk) { const pa = tagActMap_(pk); Object.keys(pa).forEach(function (l) { act[l] = pa[l]; }); } // ป้ายชุดรอบก่อนที่ยังใช้อยู่
   return { round_key: roundKey, active: act, depts: tagDeptMap_([roundKey, pk]) };
 }
@@ -1412,7 +1428,7 @@ function setTagDepts(roundKey, locs, dept, by) {
     if (!sh) { sh = ss.insertSheet(TAGDEPT_SHEET); sh.getRange(1, 1, sh.getMaxRows(), 4).setNumberFormat('@'); sh.getRange(1, 1, 1, 4).setValues([TAGDEPT_HEADERS]); sh.setFrozenRows(1); }
     sh.getRange(sh.getLastRow() + 1, 1, list.length, 4).setValues(list.map(function (l) { return [now, l, dept, by]; }));
   } finally { lock.releaseLock(); }
-  const pk = tagRows_(roundKey).length ? '' : tagPrevKey_(roundKey);
+  const pk = tagPrevFor_(roundKey);
   return { depts: tagDeptMap_([roundKey, pk]) };
 }
 /** สแกนป้ายตอนแปะ → จดว่า Active (ซ้ำได้ ไม่เขียนทับ) */
@@ -1546,6 +1562,7 @@ function setCountRound(opt, by) {
   const start = clean_(opt.start, 16) || fmt_(new Date()).slice(0, 16);
   if (!/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(start)) throw new Error('รูปแบบเวลาไม่ถูกต้อง');
   const round = { start: start + ':00', name: clean_(opt.name, 60), by: clean_(by, 60), at: fmt_(new Date()) };
+  if (opt.tagPrev === false || opt.tagPrev === 0 || opt.tagPrev === '0') round.tagPrev = false; // ไม่ใช้ป้ายกองของรอบก่อน (ค่าเริ่มต้น = ใช้ต่อ)
   PropertiesService.getScriptProperties().setProperty('COUNT_ROUND', JSON.stringify(round));
   return getCountState();
 }
