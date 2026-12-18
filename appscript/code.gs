@@ -1562,7 +1562,7 @@ function setCountRound(opt, by) {
   const start = clean_(opt.start, 16) || fmt_(new Date()).slice(0, 16);
   if (!/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(start)) throw new Error('รูปแบบเวลาไม่ถูกต้อง');
   const round = { start: start + ':00', name: clean_(opt.name, 60), by: clean_(by, 60), at: fmt_(new Date()) };
-  if (opt.tagPrev === false || opt.tagPrev === 0 || opt.tagPrev === '0') round.tagPrev = false; // ไม่ใช้ป้ายกองของรอบก่อน (ค่าเริ่มต้น = ใช้ต่อ)
+  round.tagPrev = opt.tagPrev === true || opt.tagPrev === 1 || opt.tagPrev === '1'; // ใช้ป้ายกองของรอบก่อนต่อเฉพาะเมื่อแอดมินติ๊กเลือก (ค่าเริ่มต้น = ไม่ใช้)
   PropertiesService.getScriptProperties().setProperty('COUNT_ROUND', JSON.stringify(round));
   return getCountState();
 }

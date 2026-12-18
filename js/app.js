@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1705'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1915'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7359,7 +7359,7 @@ function openKdRound() {
     '<p class="small">ช่องที่มีการสแกน / ย้าย / กด "นับเสร็จ" <b>ตั้งแต่เวลานี้</b> จะนับเป็นของรอบนี้ ช่องอื่นแสดงเป็น "ยังไม่นับ" · ทุกเครื่องเห็นรอบเดียวกัน</p>' +
     '<label>ชื่อรอบ (ไม่บังคับ)</label><input id="kdrName" class="field" placeholder="เช่น นับใหญ่ ธ.ค. 69">' +
     '<label>เริ่มนับตั้งแต่</label><input id="kdrStart" class="field" type="datetime-local" value="' + v + '">' +
-    '<label class="kdr-chk"><input type="checkbox" id="kdrTagPrev" checked> 🏷️ ใช้ป้ายกอง/พาเลทของรอบก่อนต่อ</label>' +
+    '<label class="kdr-chk"><input type="checkbox" id="kdrTagPrev"> 🏷️ ใช้ป้ายกอง/พาเลทของรอบก่อนต่อ</label>' +
     '<p class="small muted">ติ๊ก = ป้ายที่ยังแปะอยู่ใช้นับรอบนี้ได้เลย (เลขป้าย · สถานะ Active · แผนก ติดมาจนกว่าจะพิมพ์ป้ายของรอบนี้) · ไม่ติ๊ก = เริ่มรอบนี้ด้วยผังกองว่าง ต้องพิมพ์ป้ายใหม่</p>' +
     '<label>🔒 รหัสแอดมิน</label><input id="kdrPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมินเพื่อเริ่มรอบ">' +
     '<div class="actions"><button class="btn primary" id="kdrOk">เริ่มรอบนับ</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
