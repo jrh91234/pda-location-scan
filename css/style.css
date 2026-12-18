@@ -1344,3 +1344,7 @@ body.tv-mode .map-zone-dock { display: none !important; }
   .sdb-t td, .sdb-t th { white-space: normal !important; } .sdb-t .sdb-bar { min-width: 40px; }
   .sdb-bar2 #sdbQ { flex-basis: 100%; }
 }
+.sdb-skip { margin: 0 0 8px; }
+.sdb-skip-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 12px; margin: 6px 0; }
+.sdb-skip-i { display: flex; align-items: center; gap: 6px; padding: 4px 2px; cursor: pointer; font-size: 14px; }
+.sdb-skip-i input { width: 18px; height: 18px; }

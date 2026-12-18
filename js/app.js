@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1256'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1258'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3609,9 +3609,9 @@ if (MAP_WIDE_MQ) {
 }
 
 // ===== ความสูงช่อง / พาร์ท (ซม.) — แอดมินใส่ · เลือกทีละหลายช่องบนผัง · เตือนตอนเก็บของสูงเกินช่อง · หาช่องว่างที่สูงพอ =====
-var HT = { cells: {}, parts: {}, packs: {}, whs: {}, sel: {}, mode: false, at: 0 };
-(function () { try { var h = JSON.parse(store('pda_heights') || 'null'); if (h) { HT.cells = h.cells || {}; HT.parts = h.parts || {}; HT.packs = h.packs || {}; HT.whs = h.whs || {}; window.LOC_HIDDEN = h.hide || {}; locHideApply.sig = Object.keys(window.LOC_HIDDEN).sort().join(','); window.LOCATIONS = (window.LOCATIONS_ALL || window.LOCATIONS || []).filter(function (c) { return !locLocked(c); }); Object.keys(LOCATION_SET).forEach(function (k) { delete LOCATION_SET[k]; }); window.LOCATIONS.forEach(function (c) { LOCATION_SET[c] = true; }); } } catch (e) { /* ไม่มีแคช */ } })();
-function htApply(d) { HT.cells = (d && d.cells) || {}; HT.parts = (d && d.parts) || {}; HT.packs = (d && d.packs) || {}; HT.whs = (d && d.whs) || {}; whCanonAll(); whMis.key = null; HT.at = Date.now(); store('pda_heights', JSON.stringify({ cells: HT.cells, parts: HT.parts, packs: HT.packs, whs: HT.whs, hide: (d && d.hide) || {} })); locHideApply((d && d.hide) || {}); if (S.view === 'parts') renderPartSetList(); }
+var HT = { cells: {}, parts: {}, packs: {}, whs: {}, skip: {}, sel: {}, mode: false, at: 0 };
+(function () { try { var h = JSON.parse(store('pda_heights') || 'null'); if (h) { HT.cells = h.cells || {}; HT.parts = h.parts || {}; HT.packs = h.packs || {}; HT.whs = h.whs || {}; HT.skip = h.skip || {}; window.LOC_HIDDEN = h.hide || {}; locHideApply.sig = Object.keys(window.LOC_HIDDEN).sort().join(','); window.LOCATIONS = (window.LOCATIONS_ALL || window.LOCATIONS || []).filter(function (c) { return !locLocked(c); }); Object.keys(LOCATION_SET).forEach(function (k) { delete LOCATION_SET[k]; }); window.LOCATIONS.forEach(function (c) { LOCATION_SET[c] = true; }); } } catch (e) { /* ไม่มีแคช */ } })();
+function htApply(d) { HT.cells = (d && d.cells) || {}; HT.parts = (d && d.parts) || {}; HT.packs = (d && d.packs) || {}; HT.whs = (d && d.whs) || {}; HT.skip = (d && d.skip) || {}; whCanonAll(); whMis.key = null; HT.at = Date.now(); store('pda_heights', JSON.stringify({ cells: HT.cells, parts: HT.parts, packs: HT.packs, whs: HT.whs, skip: HT.skip, hide: (d && d.hide) || {} })); locHideApply((d && d.hide) || {}); if (S.view === 'parts') renderPartSetList(); }
 // Location ที่แอดมินลบ → ใช้กลไก "ช่องไม่มีจริงแล้ว" (locLocked): หายจากผัง / ตัวเลือกช่อง / ตัวหาร · สแกนป้ายช่องนั้นจะแจ้งว่าเลือกไม่ได้
 function locHideApply(h) {
   var sig = Object.keys(h).sort().join(',');
@@ -6473,6 +6473,7 @@ function pubKey(part, lot) { return String(part || '').toUpperCase() + '|' + Str
 function pubCompute() {
   var K = {}, A = {}, jobs = {};
   KD.pub.forEach(function (r) {
+    if (whSkipped(r[7])) return;
     var k = pubKey(r[1], r[2]), e = K[k] || (K[k] = { part: r[1], lot: r[2], q: 0, unit: r[4], name: r[5], wh: r[7] });
     e.q += Number(r[3]) || 0;
   });
@@ -6491,13 +6492,57 @@ function pubCompute() {
   });
   return { K: K, A: A, jobs: jobs, rows: rows };
 }
+// ===== คลังที่ไม่ต้องนับสต๊อก (แอดมินเลือก · เก็บในชีต Heights kind 'skip' ใช้ร่วมทุกเครื่อง) =====
+// ผล: ไม่นับยอด Kingdee ของคลังนั้นใน Dashboard / ผังนับสต๊อก / Public area · ช่องที่มีแต่ของคลังนั้นไม่ต้องนับ
+function whSkipKey(w) { var c = whCk(w); return c ? c[0] : String(w || '').trim().toUpperCase().slice(0, 60); }
+function whSkipped(w) { return !!w && !!(HT.skip || {})[whSkipKey(w)]; }
+function whSkipSig() { return Object.keys(HT.skip || {}).sort().join(','); }
+var WSK = { open: false, sel: null };
+function whSkipList() {
+  var o = {}; whNames().forEach(function (w) { o[w] = 1; });
+  KD.pub.concat(KD.pubX || []).forEach(function (r) { if (r[7]) o[r[7]] = 1; });
+  return Object.keys(o).sort(function (a, b) { return whCkNum(a) - whCkNum(b) || (kdPubWhShort(a) < kdPubWhShort(b) ? -1 : 1); });
+}
+function whSkipBoxHtml() {
+  var n = Object.keys(HT.skip || {}).length, names = whSkipList().filter(whSkipped).map(kdPubWhShort);
+  var head = '<summary>🚫 <b>คลังที่ไม่ต้องนับ</b> ' + (n ? '<b>' + n + '</b> คลัง: ' + esc(names.join(', ')) : '<span class="muted">— นับทุกคลัง</span>') + '</summary>';
+  if (!WSK.open) return '<details class="kdp sdb-skip" id="wskD">' + head + '</details>';
+  var parts = {}; KD.rows.concat(KD.pub, KD.pubX || []).forEach(function (r) { var w = r[7]; if (!w) return; (parts[w] = parts[w] || {})[r[1]] = 1; });
+  var sel = WSK.sel || (WSK.sel = {}); if (!WSK.init) { whSkipList().forEach(function (w) { sel[w] = whSkipped(w); }); WSK.init = true; }
+  return '<details class="kdp sdb-skip" id="wskD" open>' + head +
+    '<div class="small muted">ติ๊กคลังที่<b>ไม่ต้องนับ</b> → ยอด Kingdee ของคลังนั้นจะไม่นำมาคิดใน Dashboard / ผังนับสต๊อก / Public area และช่องที่มีแต่ของคลังนั้นจะไม่ต้องนับ · ใช้ร่วมกันทุกเครื่อง (ต้องเข้าโหมดแอดมิน 🔒)</div>' +
+    '<div class="sdb-skip-list">' + whSkipList().map(function (w) {
+      var np = parts[w] ? Object.keys(parts[w]).length : 0;
+      return '<label class="sdb-skip-i"><input type="checkbox" data-wsk="' + esc(w) + '"' + (sel[w] ? ' checked' : '') + '> ' + esc(whIcon(w) + ' ' + kdPubWhShort(w)) + ' <span class="small muted">' + (np ? np + ' พาร์ท' : 'ไม่มีของ') + '</span></label>';
+    }).join('') + '</div>' +
+    '<div class="actions"><button type="button" class="btn primary small" id="wskSave">💾 บันทึก</button><button type="button" class="btn small" id="wskReset">คืนค่า</button></div></details>';
+}
+function bindWhSkipBox() {
+  var d = $('wskD'); if (!d) return;
+  d.addEventListener('toggle', function () { if (WSK.open !== d.open) { WSK.open = d.open; WSK.init = false; WSK.sel = null; renderStockDash(); } });
+  Array.prototype.forEach.call(d.querySelectorAll('[data-wsk]'), function (b) { b.onchange = function () { WSK.sel[b.getAttribute('data-wsk')] = b.checked; }; });
+  if ($('wskReset')) $('wskReset').onclick = function () { WSK.init = false; WSK.sel = null; renderStockDash(); };
+  if ($('wskSave')) $('wskSave').onclick = function () {
+    var pin = adminOn() ? ADMIN_PIN : ''; if (!pin) { toast('ต้องเข้าโหมดแอดมินก่อน (🔒 ที่หัวแอป)', 3000); return; } adminTouch();
+    var add = [], rem = [];
+    Object.keys(WSK.sel || {}).forEach(function (w) { var k = whSkipKey(w), on = !!WSK.sel[w], was = !!(HT.skip || {})[k]; if (on && !was && add.indexOf(k) < 0) add.push(k); if (!on && was && rem.indexOf(k) < 0) rem.push(k); });
+    if (!add.length && !rem.length) { toast('ไม่มีอะไรเปลี่ยน'); return; }
+    var b = this; b.disabled = true;
+    (add.length ? api('setHeights', 'skip', add, 1, S.user || '', pin) : Promise.resolve(null)).then(function (d1) {
+      return rem.length ? api('setHeights', 'skip', rem, '', S.user || '', pin) : d1;
+    }).then(function (d2) {
+      htApply(d2); kdCompute.key = null; WSK.init = false; WSK.sel = null; beep(true);
+      toast('บันทึกคลังที่ไม่ต้องนับแล้ว (' + Object.keys(HT.skip || {}).length + ' คลัง)', 3000); renderStockDash();
+    }, function (err) { b.disabled = false; beep(false); toast(err.message, 3500); });
+  };
+}
 // ===== Dashboard นับสต๊อก: ยอดรวมต่อพาร์ท (รวมทุก Lot · ทุกช่อง · Public area ทุกคลัง) เทียบกับยอดที่นับได้ในรอบนี้ =====
 // นับได้ = รวมทุกช่อง + งาน Public (PUB-) + กอง (TAG-) · ช่องที่นับซ้ำใช้ยอดครั้งล่าสุดของช่องนั้น (ไม่บวกซ้ำ)
 var SDB = { on: false, f: store('pda_sdb_f') || 'all', q: '', n: 60, sort: store('pda_sdb_sort') || 'diff' };
 var SDB_ST = { todo: ['○', 'ยังไม่นับ'], short: ['🔻', 'ขาด'], over: ['🔺', 'เกิน'], ok: ['✅', 'ตรง'] };
 function stkDashCompute() {
   var items = stockAllItems(), xs = KD.pub.concat(KD.pubX || []);
-  var key = [KD.rows.length, xs.length, KD.snapshotAt, KD.countItemsSig, KD.countItemsLoadedAt, items.length, S.countRecent.length, JSON.stringify((KD.count && KD.count.adopt) || {})].join('|');
+  var key = [KD.rows.length, xs.length, KD.snapshotAt, KD.countItemsSig, KD.countItemsLoadedAt, items.length, S.countRecent.length, JSON.stringify((KD.count && KD.count.adopt) || {}), whSkipSig()].join('|');
   if (stkDashCompute.key === key && stkDashCompute.v) return stkDashCompute.v;
   var P = {};
   function g(part) {
@@ -6506,12 +6551,12 @@ function stkDashCompute() {
   }
   function meta(e, r) { if (!e.name) e.name = r[5] || ''; if (!e.spec) e.spec = r[6] || ''; if (!e.unit) e.unit = r[4] || ''; if (r[7]) e.whs[r[7]] = 1; }
   KD.rows.forEach(function (r) {
-    if (r[0] === 'Public area' || !LOCATION_SET[r[0]]) return;
+    if (r[0] === 'Public area' || !LOCATION_SET[r[0]] || whSkipped(r[7])) return;
     var e = g(r[1]); if (!e) return; e.kLoc += Number(r[3]) || 0; e.locs[r[0]] = 1; meta(e, r);
   });
-  xs.forEach(function (r) { var e = g(r[1]); if (!e) return; e.kPub += Number(r[3]) || 0; meta(e, r); });
+  xs.forEach(function (r) { if (whSkipped(r[7])) return; var e = g(r[1]); if (!e) return; e.kPub += Number(r[3]) || 0; meta(e, r); });
   items.forEach(function (it) {
-    if (isTestUser(it.by)) return;
+    if (isTestUser(it.by) || whSkipped(whOf(it.loc))) return; // ช่องที่กำหนดเป็นคลังที่ไม่ต้องนับ
     var q = kdNum(it.qty), e = g(it.part); if (q == null || !e) return;
     if (isPubLoc(it.loc)) e.aPub += q; else if (isTagLoc(it.loc)) e.aTag += q; else e.aLoc += q;
     e.n++; if (!isVirtLoc(it.loc)) e.clocs[it.loc] = 1; if (!e.unit) e.unit = it.unit || '';
@@ -6564,7 +6609,7 @@ function renderStockDash() {
       '<div><b class="sdb-short">' + c.short.toLocaleString('en-US') + '</b><span>ขาด</span></div>' +
       '<div><b class="sdb-over">' + c.over.toLocaleString('en-US') + '</b><span>เกิน</span></div>' +
       '<div><b class="muted">' + c.todo.toLocaleString('en-US') + '</b><span>ยังไม่นับ</span></div></div>' +
-    '<div class="sdb-bar sdb-bar-big"><i style="width:' + (c.all ? done / c.all * 100 : 0) + '%"></i></div>' +
+    '<div class="sdb-bar sdb-bar-big"><i style="width:' + (c.all ? done / c.all * 100 : 0) + '%"></i></div>' + whSkipBoxHtml() +
     '<div class="kdp-chips">' + chips.map(function (x) { return '<button type="button" class="kda-chip' + (SDB.f === x[0] ? ' on' : '') + '" data-sdbf="' + x[0] + '">' + x[1] + ' ' + x[2].toLocaleString('en-US') + '</button>'; }).join('') + '</div>' +
     '<div class="kdp-bar sdb-bar2"><input id="sdbQ" class="field" placeholder="กรอง รหัส · ชื่อ · Spec · คลัง" value="' + esc(SDB.q) + '" autocomplete="off">' +
       '<select id="sdbSort" class="field sdb-sort"><option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option></select>' +
@@ -6579,6 +6624,7 @@ function renderStockDash() {
   $('sdbSort').onchange = function () { SDB.sort = this.value; store('pda_sdb_sort', SDB.sort); SDB.n = 60; renderStockDash(); };
   if ($('sdbMore')) $('sdbMore').onclick = function () { SDB.n += 200; renderStockDash(); };
   $('sdbXlsx').onclick = function () { exportStockDash(rows); };
+  bindWhSkipBox();
   var q = $('sdbQ'), tm = 0;
   q.addEventListener('input', function () { clearTimeout(tm); tm = setTimeout(function () { SDB.q = q.value; SDB.n = 60; renderStockDash(); }, 300); });
   if (hadFocus) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
@@ -6660,11 +6706,12 @@ function kdCompute() {
   var stockMode = S.view === 'stock' || isStockScan();
   var items = (stockMode ? stockAllItems() : mapAllItems()).filter(function (it) { return !isTestUser(it.by); });
   var cnt = S.view === 'kd' ? {} : KD.count || {}, round = cnt.round, marks = cnt.marks || {}, marks2 = cnt.marks2 || {}; // แท็บ Kingdee = เทียบยอดล้วน ไม่สนรอบนับ
-  var key = [stockMode ? 'S' : 'K', KD.rows.length, KD.snapshotAt, KD.mode, stockMode ? KD.countItemsSig : MAP.itemsSig, items.length, JSON.stringify([round, marks, marks2, kdBase(), cnt.adopt || {}]), stockMode ? KD.countItemsLoadedAt : MAP.loadedAt].join('|');
+  var key = [stockMode ? 'S' : 'K', KD.rows.length, KD.snapshotAt, KD.mode, stockMode ? KD.countItemsSig : MAP.itemsSig, items.length, JSON.stringify([round, marks, marks2, kdBase(), cnt.adopt || {}]), stockMode ? whSkipSig() : '', stockMode ? KD.countItemsLoadedAt : MAP.loadedAt].join('|');
   if (kdCompute.key === key && kdCompute.v) return kdCompute.v;
   var lot = KD.mode === 'lot', K = {}, A = {};
   function kk(part, l) { return lot ? part + '|' + l : part; }
   KD.rows.forEach(function (r) {
+    if (stockMode && whSkipped(r[7])) return; // คลังที่แอดมินตั้งว่าไม่ต้องนับ
     if (r[0] !== 'Public area' && !LOCATION_SET[r[0]]) return; // ยอดที่เก็บไว้ในเครื่องจากก่อนตัดช่อง (เช่นชั้น C–F) → ไม่นับ
     var b = K[r[0]] || (K[r[0]] = {}), x = kk(r[1], r[2]);
     var e = b[x] || (b[x] = { part: r[1], lot: lot ? r[2] : '', q: 0, unit: r[4], name: r[5], spec: r[6], wh: r[7], lots: {} });
