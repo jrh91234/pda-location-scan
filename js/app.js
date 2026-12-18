@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1312'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1355'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6597,16 +6597,26 @@ function stkDashRows(v) {
     : SDB.sort === 'k' ? function (a, b) { return b.k - a.k || (a.part < b.part ? -1 : 1); }
     : function (a, b) { return (a.n ? 0 : 1) - (b.n ? 0 : 1) || Math.abs(b.n ? b.diff : b.k) - Math.abs(a.n ? a.diff : a.k) || (a.part < b.part ? -1 : 1); }); // นับแล้วขึ้นก่อน (Diff มากสุด) แล้วค่อยยังไม่นับ
 }
+function sdbCompact() { return !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches); }
 function stkDashRowHtml(e, i) {
+  var z = function (n) { return n ? kdFmt(n) : '<span class="sdb-z">–</span>'; };
+  if (sdbCompact()) return '<tr class="sdbr-' + e.st + '"><td class="sdb-no">' + (i + 1) + '</td>' +
+    '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + (e.name ? '<div class="sdb-name">' + esc(e.name) + '</div>' : '') + '</td>' +
+    '<td class="num sdb-tot">' + kdFmt(e.k) + '</td><td class="num sdb-tot">' + (e.n ? kdFmt(e.a) : '<span class="sdb-z">–</span>') + '</td>' +
+    '<td class="num sdb-diff">' + (e.n ? '<b>' + (e.diff > 0 ? '+' : '') + kdFmt(e.diff) + '</b>' : '<span class="sdb-z">–</span>') + '<div class="sdb-unit">' + esc(e.unit) + ' ' + SDB_ST[e.st][0] + '</div></td></tr>';
+  var whs = Object.keys(e.whs), wc = whs.map(function (w) { var c = whCk(w); return c ? c[0] : kdPubWhShort(w); });
   var pct = e.k > 0 ? Math.min(100, Math.round(e.a / e.k * 100)) : (e.a ? 100 : 0);
-  var dcls = e.st === 'ok' ? 'sdb-ok' : e.st === 'short' ? 'sdb-short' : e.st === 'over' ? 'sdb-over' : 'muted';
-  var whs = Object.keys(e.whs).map(kdPubWhShort).join(', ');
-  return '<tr class="sdbr-' + e.st + '"><td class="sdb-no">' + (i + 1) + '</td><td><b>' + esc(e.part) + '</b> ' + SDB_ST[e.st][0] + (e.name ? '<br><span class="small">' + esc(e.name) + (e.spec ? ' <span class="kd-spec">' + esc(e.spec) + '</span>' : '') + '</span>' : '') +
-      (whs ? '<br><span class="small muted">' + esc(whs) + '</span>' : '') + '</td>' +
-    '<td class="num"><b>' + kdFmt(e.k) + '</b><br><span class="small muted">ช่อง ' + kdFmt(e.kLoc) + (e.kPub ? ' · Public ' + kdFmt(e.kPub) : '') + '</span></td>' +
-    '<td class="num"><b>' + (e.n ? kdFmt(e.a) : '—') + '</b>' + (e.n ? '<br><span class="small muted">ช่อง ' + kdFmt(e.aLoc) + (e.aPub ? ' · Public ' + kdFmt(e.aPub) : '') + (e.aTag ? ' · กอง ' + kdFmt(e.aTag) : '') + '</span>' : '') +
-      '<span class="sdb-bar"><i style="width:' + pct + '%"></i></span><span class="small muted">' + Object.keys(e.clocs).length + '/' + Object.keys(e.locs).length + ' ช่อง</span></td>' +
-    '<td class="num ' + dcls + '"><b>' + (e.n ? (e.diff > 0 ? '+' : '') + kdFmt(e.diff) : '—') + '</b><br><span class="small muted">' + esc(e.unit) + '</span></td></tr>';
+  var nk = Object.keys(e.locs).length, nc = Object.keys(e.clocs).length;
+  return '<tr class="sdbr-' + e.st + '"><td class="sdb-no">' + (i + 1) + '</td>' +
+    '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + (e.name ? '<div class="sdb-name" title="' + esc(e.name + (e.spec ? ' · ' + e.spec : '')) + '">' + esc(e.name) + (e.spec ? ' <span class="kd-spec">' + esc(e.spec) + '</span>' : '') + '</div>' : '') + '</td>' +
+    '<td class="sdb-wh" title="' + esc(whs.map(kdPubWhShort).join('\n')) + '">' + esc(wc.slice(0, 2).join(', ')) + (wc.length > 2 ? ' <span class="muted">+' + (wc.length - 2) + '</span>' : '') + '</td>' +
+    '<td class="num sdb-k">' + z(e.kLoc) + '</td><td class="num sdb-k">' + z(e.kPub) + '</td><td class="num sdb-k sdb-tot">' + kdFmt(e.k) + '</td>' +
+    '<td class="num sdb-a">' + (e.n ? z(e.aLoc) : '') + '</td><td class="num sdb-a">' + (e.n ? z(e.aPub) : '') + '</td><td class="num sdb-a">' + (e.n ? z(e.aTag) : '') + '</td>' +
+    '<td class="num sdb-a sdb-tot">' + (e.n ? kdFmt(e.a) : '<span class="sdb-z">–</span>') + '</td>' +
+    '<td class="num sdb-diff">' + (e.n ? '<b>' + (e.diff > 0 ? '+' : '') + kdFmt(e.diff) + '</b>' : '<span class="sdb-z">–</span>') + '</td>' +
+    '<td class="sdb-unit">' + esc(e.unit) + '</td>' +
+    '<td class="sdb-pc"><span class="sdb-bar"><i style="width:' + pct + '%"></i></span><span class="small muted">' + (e.n || nk ? nc + '/' + nk + ' ช่อง' : '') + '</span></td>' +
+    '<td><span class="sdb-pill sdb-pill-' + e.st + '">' + SDB_ST[e.st][1] + '</span></td></tr>';
 }
 function renderStockDash() {
   var main = $('main'); if (!main) return;
@@ -6632,7 +6642,9 @@ function renderStockDash() {
       '<select id="sdbSort" class="field sdb-sort"><option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option></select>' +
       '<button type="button" class="btn small" id="sdbXlsx">⬇ Excel</button></div>' +
     '<div class="small muted">' + rows.length.toLocaleString('en-US') + ' พาร์ท · Diff = นับได้ − Kingdee</div>' +
-    (rows.length ? '<div class="sdb-scroll"><table class="kd-table sdb-t"><thead><tr><th class="sdb-no">#</th><th>พาร์ท</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' +
+    (rows.length ? '<div class="sdb-scroll"><table class="sdb-t"><thead>' + (sdbCompact() ? '<tr class="sdb-h1"><th class="sdb-no">#</th><th class="sdb-part">รหัส / ชื่อ</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' :
+      '<tr class="sdb-h1"><th rowspan="2" class="sdb-no">#</th><th rowspan="2" class="sdb-part">รหัส / ชื่อ</th><th rowspan="2">คลัง</th><th colspan="3" class="sdb-k">Kingdee</th><th colspan="4" class="sdb-a">นับได้</th><th rowspan="2" class="num">Diff</th><th rowspan="2">หน่วย</th><th rowspan="2">ช่องที่นับ</th><th rowspan="2">สถานะ</th></tr>' +
+      '<tr class="sdb-h2"><th class="num sdb-k">ในช่อง</th><th class="num sdb-k">Public</th><th class="num sdb-k sdb-tot">รวม</th><th class="num sdb-a">ในช่อง</th><th class="num sdb-a">Public</th><th class="num sdb-a">กอง</th><th class="num sdb-a sdb-tot">รวม</th></tr></thead><tbody>') +
       rows.slice(0, SDB.n).map(stkDashRowHtml).join('') + '</tbody></table></div>' : '<div class="muted small center pad">ไม่มีรายการ</div>') +
     (rows.length > SDB.n ? '<button type="button" class="btn small" id="sdbMore">ดูเพิ่ม (เหลือ ' + (rows.length - SDB.n).toLocaleString('en-US') + ')</button>' : '') +
   '</section>';
