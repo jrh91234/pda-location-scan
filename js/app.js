@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-0943'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1107'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -9027,11 +9027,57 @@ function exportStockCount() {
     ws2['!cols'] = [12, 10, 14, 14, 10, 8, 14, 16, 16, 28, 10].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws2, 'รายการสแกนทั้งหมด');
     pubSheets.forEach(function (ps) { XLSX.utils.book_append_sheet(wb, ps[0], ps[1]); });
-    var tagRows = raw.filter(function (it) { return isTagLoc(it.loc); }).sort(function (a, b) { return a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : (a.pass - b.pass) || (a.at < b.at ? -1 : 1); }).map(function (it) {
+    // 🏷 กอง/พาเลท: จัดเรียงแบบเดียวกับชีต "ผลนับสต๊อก" (หนึ่งแถวต่อ กอง + รหัส(+Lot) · คอลัมน์นับครั้งที่ 1, 2, … พร้อมคนนับ)
+    var tdm = tagDeptMapNow(), cm0 = KD.count || {}, tg = {}, tMax = 1;
+    raw.forEach(function (it) {
+      if (!isTagLoc(it.loc)) return;
+      var g = tg[it.loc] || (tg[it.loc] = { keys: {}, pp: {} }), k = kk(it.part, it.lot), p = it.pass || 1, q = kdNum(it.qty);
+      if (p > tMax) tMax = p;
+      var y = g.keys[k] || (g.keys[k] = { part: it.part, lots: {}, unit: it.unit || '', pm: {} });
+      if (it.lot) y.lots[it.lot] = 1;
+      var e = y.pm[p] || (y.pm[p] = { q: 0, hasQty: false, by: {}, qs: [], fs: [], n: 0 });
+      e.n++; if (q != null) { e.q += q; e.hasQty = true; if (it.f) e.fs.push(it.f); else e.qs.push(q); } if (it.by) e.by[it.by] = 1;
+      var pq = g.pp[p] || (g.pp[p] = {}); if (q != null) pq[k] = (pq[k] || 0) + q;
+    });
+    function tagSame(x1, y1) { x1 = x1 || {}; y1 = y1 || {}; return Object.keys(x1).concat(Object.keys(y1)).every(function (k) { return kdQtyEq(x1[k] || 0, y1[k] || 0) || (!x1[k] && !y1[k]); }); }
+    var tagRows = [];
+    Object.keys(tg).sort(function (a1, b1) { var x1 = tagNo(a1), y1 = tagNo(b1); return x1.length - y1.length || (x1 < y1 ? -1 : x1 > y1 ? 1 : 0); }).forEach(function (loc) {
+      var g = tg[loc], mk = (cm0.marks || {})[loc], m2 = (cm0.marks2 || {})[loc], rd = mk ? 1 + (Array.isArray(m2) ? m2.length : 0) : 0, ad = (cm0.adopt || {})[loc], mp = 0, st, okm = false;
+      Object.keys(g.pp).forEach(function (p) { if (Number(p) > mp) mp = Number(p); });
+      if (ad && ad[0]) st = '📌 แอดมินตัดสิน (ยึดครั้งที่ ' + ad[0] + ')';
+      else if (rd && rd >= mp) { for (var pq = 1; pq < rd; pq++) if (tagSame(g.pp[pq], g.pp[rd])) okm = true; st = okm ? 'ตรง (จบ) · นับ ' + rd + ' ครั้ง' : rd === 1 ? 'นับครั้งที่ 1 แล้ว — ต้องนับซ้ำ' : 'ครั้งที่ ' + rd + ' ยังไม่ตรง — ต้องนับซ้ำ'; }
+      else st = 'กำลังนับ ครั้งที่ ' + Math.max(mp, rd + 1);
+      var useP = ad && ad[0] ? Number(ad[0]) : rd || mp;
+      Object.keys(g.keys).sort().forEach(function (k) {
+        var y = g.keys[k], info = bomInfo(y.part) || {}, fin = y.pm[useP];
+        var row = {
+          'เลขกอง': tagNo(loc), 'แผนก': tdm[loc] || '', 'รอบป้าย': tagRoundText(tagKeyOf(loc)) || '(ป้ายเก่า)', 'สถานะกอง': st,
+          'หมายเหตุ (การตัดสินใจ)': ad && ad[0] ? 'ยอดนี้อ้างอิงจากการตัดสินใจของแอดมิน: ยึดยอดครั้งที่ ' + ad[0] + ' · ตัดสินใจโดย ' + (ad[2] || '-') + (ad[1] ? ' · ' + String(ad[1]).slice(0, 16) : '') : '',
+          'รหัสสินค้า': y.part, 'ชื่อ': info.name || '', 'Spec': info.spec || '', 'Lot': Object.keys(y.lots).join(', '),
+          'ยอดนับ (สรุป)': fin && fin.hasQty ? fin.q : '', 'หน่วย': y.unit
+        };
+        for (var p = 1; p <= tMax; p++) {
+          var pe = y.pm[p], markBy = p === 1 ? (mk ? mk[1] : '') : (Array.isArray(m2) && m2[p - 2] ? m2[p - 2][1] : ''), names = pe ? Object.keys(pe.by) : [];
+          if (markBy && names.indexOf(markBy) < 0) names.push(markBy + ' (กดเสร็จ)');
+          row['นับครั้งที่ ' + p + ' (จำนวน)'] = pe && pe.hasQty ? pe.q : '';
+          row['นับครั้งที่ ' + p + ' (รายการที่สแกน)'] = pe ? pe.n : '';
+          row['นับครั้งที่ ' + p + ' (วิธีคำนวณ)'] = pe ? passFormula(pe) : '';
+          row['นับครั้งที่ ' + p + ' (คนนับ)'] = names.join(', ');
+        }
+        tagRows.push(row);
+      });
+    });
+    if (tagRows.length) {
+      var wtg = XLSX.utils.json_to_sheet(tagRows), ctg = [10, 14, 14, 26, 30, 16, 28, 18, 14, 12, 8];
+      for (var tp = 1; tp <= tMax; tp++) ctg.push(14, 12, 18, 18);
+      wtg['!cols'] = ctg.map(function (w) { return { wch: w }; });
+      XLSX.utils.book_append_sheet(wb, wtg, 'กอง-พาเลท');
+    }
+    var tagScanRows = raw.filter(function (it) { return isTagLoc(it.loc); }).sort(function (a, b) { return a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : (a.pass - b.pass) || (a.at < b.at ? -1 : 1); }).map(function (it) {
       var bi = bomInfo(it.part) || {};
       return { 'เลขกอง': tagNo(it.loc), 'รอบป้าย': tagRoundText((it.loc.match(/^TAG-(\d{10})-/) || [])[1]) || '(ป้ายเก่า)', 'ครั้งที่นับ': it.pass || 1, 'รหัสสินค้า': it.part, 'ชื่อ': bi.name || '', 'Spec': bi.spec || '', 'Lot': it.lot, 'จำนวน': it.qty, 'หน่วย': it.unit, 'คนนับ': it.by, 'เวลานับ': it.at, 'หมายเหตุ (การตัดสินใจ)': (function () { var ad = ((KD.count && KD.count.adopt) || {})[it.loc]; return ad ? (ad[0] === (it.pass || 1) ? '📌 ' : '') + 'ยอดอ้างอิงจากการตัดสินใจของแอดมิน: ยึดครั้งที่ ' + ad[0] + ' · ตัดสินใจโดย ' + (ad[2] || '-') : ''; })() };
     });
-    if (tagRows.length) { var wt = XLSX.utils.json_to_sheet(tagRows); wt['!cols'] = [10, 16, 10, 16, 28, 18, 14, 10, 8, 16, 18, 50].map(function (w) { return { wch: w }; }); XLSX.utils.book_append_sheet(wb, wt, 'กอง-พาเลท'); }
+    if (tagScanRows.length) { var wt = XLSX.utils.json_to_sheet(tagScanRows); wt['!cols'] = [10, 16, 10, 16, 28, 18, 14, 10, 8, 16, 18, 50].map(function (w) { return { wch: w }; }); XLSX.utils.book_append_sheet(wb, wt, 'กอง-พาเลท (รายการสแกน)'); }
 
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
       ['ยอด Kingdee ณ', kdSnapText()],
