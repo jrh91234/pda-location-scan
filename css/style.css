@@ -1395,3 +1395,4 @@ body.tv-mode .map-zone-dock { display: none !important; }
   .sdb-t .sdb-pill { padding: 2px 5px; font-size: 11px; }
 }
 @media (max-width: 700px) { .sdb-t { font-size: 12px; } .sdb-t td.sdb-part, .sdb-t th.sdb-part, .sdb-name { max-width: 115px; } .sdb .sdb-scroll { border-radius: 8px; } }
+.cell.kd-nocnt { opacity: .3; background: repeating-linear-gradient(45deg, #eef0f4, #eef0f4 4px, #dfe3ea 4px, #dfe3ea 8px) !important; }

@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1355'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1453'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3624,9 +3624,9 @@ if (MAP_WIDE_MQ) {
 }
 
 // ===== ความสูงช่อง / พาร์ท (ซม.) — แอดมินใส่ · เลือกทีละหลายช่องบนผัง · เตือนตอนเก็บของสูงเกินช่อง · หาช่องว่างที่สูงพอ =====
-var HT = { cells: {}, parts: {}, packs: {}, whs: {}, skip: {}, sel: {}, mode: false, at: 0 };
-(function () { try { var h = JSON.parse(store('pda_heights') || 'null'); if (h) { HT.cells = h.cells || {}; HT.parts = h.parts || {}; HT.packs = h.packs || {}; HT.whs = h.whs || {}; HT.skip = h.skip || {}; window.LOC_HIDDEN = h.hide || {}; locHideApply.sig = Object.keys(window.LOC_HIDDEN).sort().join(','); window.LOCATIONS = (window.LOCATIONS_ALL || window.LOCATIONS || []).filter(function (c) { return !locLocked(c); }); Object.keys(LOCATION_SET).forEach(function (k) { delete LOCATION_SET[k]; }); window.LOCATIONS.forEach(function (c) { LOCATION_SET[c] = true; }); } } catch (e) { /* ไม่มีแคช */ } })();
-function htApply(d) { HT.cells = (d && d.cells) || {}; HT.parts = (d && d.parts) || {}; HT.packs = (d && d.packs) || {}; HT.whs = (d && d.whs) || {}; HT.skip = (d && d.skip) || {}; whCanonAll(); whMis.key = null; HT.at = Date.now(); store('pda_heights', JSON.stringify({ cells: HT.cells, parts: HT.parts, packs: HT.packs, whs: HT.whs, skip: HT.skip, hide: (d && d.hide) || {} })); locHideApply((d && d.hide) || {}); if (S.view === 'parts') renderPartSetList(); }
+var HT = { cells: {}, parts: {}, packs: {}, whs: {}, skip: {}, nocnt: {}, sel: {}, mode: false, at: 0 };
+(function () { try { var h = JSON.parse(store('pda_heights') || 'null'); if (h) { HT.cells = h.cells || {}; HT.parts = h.parts || {}; HT.packs = h.packs || {}; HT.whs = h.whs || {}; HT.skip = h.skip || {}; HT.nocnt = h.nocnt || {}; window.LOC_HIDDEN = h.hide || {}; locHideApply.sig = Object.keys(window.LOC_HIDDEN).sort().join(','); window.LOCATIONS = (window.LOCATIONS_ALL || window.LOCATIONS || []).filter(function (c) { return !locLocked(c); }); Object.keys(LOCATION_SET).forEach(function (k) { delete LOCATION_SET[k]; }); window.LOCATIONS.forEach(function (c) { LOCATION_SET[c] = true; }); } } catch (e) { /* ไม่มีแคช */ } })();
+function htApply(d) { HT.cells = (d && d.cells) || {}; HT.parts = (d && d.parts) || {}; HT.packs = (d && d.packs) || {}; HT.whs = (d && d.whs) || {}; HT.skip = (d && d.skip) || {}; HT.nocnt = (d && d.nocnt) || {}; whCanonAll(); whMis.key = null; HT.at = Date.now(); store('pda_heights', JSON.stringify({ cells: HT.cells, parts: HT.parts, packs: HT.packs, whs: HT.whs, skip: HT.skip, nocnt: HT.nocnt, hide: (d && d.hide) || {} })); locHideApply((d && d.hide) || {}); if (S.view === 'parts') renderPartSetList(); }
 // Location ที่แอดมินลบ → ใช้กลไก "ช่องไม่มีจริงแล้ว" (locLocked): หายจากผัง / ตัวเลือกช่อง / ตัวหาร · สแกนป้ายช่องนั้นจะแจ้งว่าเลือกไม่ได้
 function locHideApply(h) {
   var sig = Object.keys(h).sort().join(',');
@@ -6557,7 +6557,7 @@ var SDB = { on: false, f: store('pda_sdb_f') || 'all', q: '', n: 60, sort: store
 var SDB_ST = { todo: ['○', 'ยังไม่นับ'], short: ['🔻', 'ขาด'], over: ['🔺', 'เกิน'], ok: ['✅', 'ตรง'] };
 function stkDashCompute() {
   var items = stockAllItems(), xs = KD.pub.concat(KD.pubX || []);
-  var key = [KD.rows.length, xs.length, KD.snapshotAt, KD.countItemsSig, KD.countItemsLoadedAt, items.length, S.countRecent.length, JSON.stringify((KD.count && KD.count.adopt) || {}), whSkipSig()].join('|');
+  var key = [KD.rows.length, xs.length, KD.snapshotAt, KD.countItemsSig, KD.countItemsLoadedAt, items.length, S.countRecent.length, JSON.stringify((KD.count && KD.count.adopt) || {}), whSkipSig(), nocntSig()].join('|');
   if (stkDashCompute.key === key && stkDashCompute.v) return stkDashCompute.v;
   var P = {};
   function g(part) {
@@ -6566,12 +6566,12 @@ function stkDashCompute() {
   }
   function meta(e, r) { if (!e.name) e.name = r[5] || ''; if (!e.spec) e.spec = r[6] || ''; if (!e.unit) e.unit = r[4] || ''; if (r[7]) e.whs[r[7]] = 1; }
   KD.rows.forEach(function (r) {
-    if (r[0] === 'Public area' || !LOCATION_SET[r[0]] || whSkipped(r[7])) return;
+    if (r[0] === 'Public area' || !LOCATION_SET[r[0]] || whSkipped(r[7]) || locNoCount(r[0])) return;
     var e = g(r[1]); if (!e) return; e.kLoc += Number(r[3]) || 0; e.locs[r[0]] = 1; meta(e, r);
   });
   xs.forEach(function (r) { if (whSkipped(r[7])) return; var e = g(r[1]); if (!e) return; e.kPub += Number(r[3]) || 0; meta(e, r); });
   items.forEach(function (it) {
-    if (isTestUser(it.by) || whSkipped(whOf(it.loc))) return; // ช่องที่กำหนดเป็นคลังที่ไม่ต้องนับ
+    if (isTestUser(it.by) || whSkipped(whOf(it.loc)) || locNoCount(it.loc)) return; // ช่องที่กำหนดเป็นคลังที่ไม่ต้องนับ
     var q = kdNum(it.qty), e = g(it.part); if (q == null || !e) return;
     if (isPubLoc(it.loc)) e.aPub += q; else if (isTagLoc(it.loc)) e.aTag += q; else e.aLoc += q;
     e.n++; if (!isVirtLoc(it.loc)) e.clocs[it.loc] = 1; if (!e.unit) e.unit = it.unit || '';
@@ -6628,7 +6628,7 @@ function renderStockDash() {
     '<div class="sdb-head"><button type="button" class="btn" id="sdbBack">← กลับผังนับสต๊อก</button><h2>📊 Dashboard นับสต๊อก</h2></div>' +
     '<div class="small muted">ยอด Kingdee ' + esc(kdSnapText() || '-') + ' · รวมทุก Lot ทุกช่อง และ Public area ทุกคลัง' + (r ? ' · รอบนับเริ่ม ' + esc(r.start || '') : ' · ยังไม่ได้เปิดรอบนับ') +
       ' · ยอดนับได้บวกเพิ่มทุกครั้งที่สแกน (ช่องที่นับซ้ำใช้ยอดครั้งล่าสุด)</div>' +
-    '<div class="sdb-sec">📍 ความคืบหน้าต่อช่อง</div><div class="map-sum sdb-prog">' + stkProgHtml(kdCompute()).html + '</div>' +
+    '<div class="sdb-sec">📍 ความคืบหน้าต่อช่อง</div>' + noCntBoxHtml() + '<div class="map-sum sdb-prog">' + stkProgHtml(kdCompute()).html + '</div>' +
     '<div class="sdb-sec">📦 ยอดรวมต่อพาร์ท</div>' +
     '<div class="stats sdb-stats"><div><b>' + c.all.toLocaleString('en-US') + '</b><span>พาร์ทใน Kingdee + นับเจอ</span></div>' +
       '<div><b>' + done.toLocaleString('en-US') + '</b><span>นับแล้ว (' + (c.all ? Math.round(done / c.all * 100) : 0) + '%)</span></div>' +
@@ -6653,7 +6653,7 @@ function renderStockDash() {
   $('sdbSort').onchange = function () { SDB.sort = this.value; store('pda_sdb_sort', SDB.sort); SDB.n = 60; renderStockDash(); };
   if ($('sdbMore')) $('sdbMore').onclick = function () { SDB.n += 200; renderStockDash(); };
   $('sdbXlsx').onclick = function () { exportStockDash(rows); };
-  bindWhSkipBox();
+  bindWhSkipBox(); bindNoCntBox();
   var q = $('sdbQ'), tm = 0;
   q.addEventListener('input', function () { clearTimeout(tm); tm = setTimeout(function () { SDB.q = q.value; SDB.n = 60; renderStockDash(); }, 300); });
   if (hadFocus) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
@@ -6735,7 +6735,7 @@ function kdCompute() {
   var stockMode = S.view === 'stock' || isStockScan();
   var items = (stockMode ? stockAllItems() : mapAllItems()).filter(function (it) { return !isTestUser(it.by); });
   var cnt = S.view === 'kd' ? {} : KD.count || {}, round = cnt.round, marks = cnt.marks || {}, marks2 = cnt.marks2 || {}; // แท็บ Kingdee = เทียบยอดล้วน ไม่สนรอบนับ
-  var key = [stockMode ? 'S' : 'K', KD.rows.length, KD.snapshotAt, KD.mode, stockMode ? KD.countItemsSig : MAP.itemsSig, items.length, JSON.stringify([round, marks, marks2, kdBase(), cnt.adopt || {}]), stockMode ? whSkipSig() : '', stockMode ? KD.countItemsLoadedAt : MAP.loadedAt].join('|');
+  var key = [stockMode ? 'S' : 'K', KD.rows.length, KD.snapshotAt, KD.mode, stockMode ? KD.countItemsSig : MAP.itemsSig, items.length, JSON.stringify([round, marks, marks2, kdBase(), cnt.adopt || {}]), stockMode ? whSkipSig() + '|' + nocntSig() : '', stockMode ? KD.countItemsLoadedAt : MAP.loadedAt].join('|');
   if (kdCompute.key === key && kdCompute.v) return kdCompute.v;
   var lot = KD.mode === 'lot', K = {}, A = {};
   function kk(part, l) { return lot ? part + '|' + l : part; }
@@ -6765,7 +6765,7 @@ function kdCompute() {
   // นับสต๊อก: ต้องนับทุกช่องจริง (รวมช่องที่ Kingdee ไม่มีของ เพราะอาจมีของวางอยู่) · แท็บ Kingdee: เฉพาะช่องที่ Kingdee มีของ
   var allLocs = stockMode ? (window.LOCATIONS || []) : [];
   Object.keys(K).concat(Object.keys(A), allLocs).forEach(function (loc) {
-    if (out[loc] || isVirtLoc(loc)) return; // ป้ายงาน Public ไม่ใช่ช่องชั้นวาง — ไม่ปนในสถิติผัง
+    if (out[loc] || isVirtLoc(loc) || (stockMode && locNoCount(loc))) return; // ช่องที่ตั้งว่าไม่ต้องนับ · ป้ายงาน Public ไม่ใช่ช่องชั้นวาง — ไม่ปนในสถิติผัง
     var k = K[loc] || {}, a = A[loc] || {}, keys = [], nd = 0;
     Object.keys(k).concat(Object.keys(a)).forEach(function (x) {
       if (keys.some(function (y) { return y.key === x; })) return;
@@ -7452,17 +7452,87 @@ function renderKdSummary(x) {
   renderTvPanel(x, pg.nOk);
   renderKdList(x);
 }
+// กอง/พาเลท (ป้าย TAG-) ที่ Active แล้วหรือเริ่มนับแล้ว → นับรวมในความคืบหน้า (กติกาเดียวกับผังกอง/พาเลท)
+function tagProgStats() {
+  var out = { n: 0, done: 0, ok: 0, bad: 0, prog: 0, todo: 0, list: [] }, rk = tagRoundKey(); if (!rk) return out;
+  var pk = tagPrevKey(), marks = (KD.count && KD.count.marks) || {}, marks2 = (KD.count && KD.count.marks2) || {}, adopt = (KD.count && KD.count.adopt) || {};
+  var act0 = (KD.tagActive && KD.tagActive.rk === rk && KD.tagActive.map) || {}, locs = {}, tags = tagCompute(), PP = {}, lotMode = KD.mode === 'lot';
+  Object.keys(act0).forEach(function (l) { var k = tagKeyOf(l); if (!k || k === rk || k === pk) locs[l] = 1; });
+  Object.keys(tags).forEach(function (l) { locs[l] = 1; });
+  stockAllRawItems().forEach(function (it) {
+    if (!isTagLoc(it.loc) || isTestUser(it.by)) return;
+    var q = kdNum(it.qty); if (q == null) return;
+    var a = PP[it.loc] || (PP[it.loc] = {}), b = a[it.pass] || (a[it.pass] = {}), k = lotMode ? it.part + '|' + it.lot : it.part;
+    b[k] = (b[k] || 0) + q;
+  });
+  function sameP(x, y) { x = x || {}; y = y || {}; return Object.keys(x).concat(Object.keys(y)).every(function (k) { return kdQtyEq(x[k] || 0, y[k] || 0) || (!x[k] && !y[k]); }); }
+  Object.keys(locs).forEach(function (l) {
+    var t = tags[l], m2 = marks2[l], rd = marks[l] ? 1 + (Array.isArray(m2) ? m2.length : 0) : 0, mp = 0, e = { loc: l, doneN: 0, need: 1 };
+    if (t) t.items.forEach(function (it) { if (it.pass > mp) mp = it.pass; });
+    out.n++;
+    if (adopt[l] && adopt[l][0]) { out.done++; out.ok++; e.doneN = Math.max(rd, 1); e.need = e.doneN; }
+    else if (rd && rd >= mp) {
+      var okm = false, pq; for (pq = 1; pq < rd; pq++) if (sameP((PP[l] || {})[pq], (PP[l] || {})[rd])) okm = true;
+      out.done++; e.doneN = rd; if (okm) { out.ok++; e.need = rd; } else { out.bad++; e.need = rd + 1; }
+    } else if (t && t.n) out.prog++;
+    else out.todo++;
+    out.list.push(e);
+  });
+  return out;
+}
+// ===== ช่องที่ไม่ต้องนับ (แอดมินเลือกใน Dashboard · เก็บในชีต Heights kind 'nocnt' ใช้ร่วมทุกเครื่อง) =====
+// key = โซน (CA) · แถว (CA-01) · ช่อง (CA-01-03A)
+function locRackKey(c) { var p = String(c || '').split('-'); return p.length >= 3 ? p[0] + '-' + p[1] : ''; }
+function locNoCount(c) { var m = HT.nocnt || {}; if (!c || !Object.keys(m).length) return false; return !!(m[c] || m[locRackKey(c)] || m[locZone(c)]); }
+function nocntSig() { return Object.keys(HT.nocnt || {}).sort().join(','); }
+function nNoCnt() { if (nNoCnt.sig === nocntSig() && nNoCnt.len === (window.LOCATIONS || []).length) return nNoCnt.v; nNoCnt.sig = nocntSig(); nNoCnt.len = (window.LOCATIONS || []).length; nNoCnt.v = (window.LOCATIONS || []).filter(locNoCount).length; return nNoCnt.v; }
+var NCB = { open: false, z: '' };
+function noCntBoxHtml() {
+  var m = HT.nocnt || {}, keys = Object.keys(m).sort(), n = nNoCnt();
+  var head = '<summary>🚫 <b>ช่องที่ไม่ต้องนับ</b> ' + (keys.length ? '<b>' + n.toLocaleString() + '</b> ช่อง: ' + esc(keys.slice(0, 12).join(', ')) + (keys.length > 12 ? ' …' : '') : '<span class="muted">— นับทุกช่อง</span>') + '</summary>';
+  if (!NCB.open) return '<details class="kdp sdb-skip" id="ncbD">' + head + '</details>';
+  var lay = mapLayout(), zones = Object.keys(lay).sort(), z = NCB.z && lay[NCB.z] ? NCB.z : zones[0]; NCB.z = z;
+  var cz = {}, cr = {}; (window.LOCATIONS || []).forEach(function (c) { var zz = locZone(c), r = locRackKey(c); cz[zz] = (cz[zz] || 0) + 1; if (r) cr[r] = (cr[r] || 0) + 1; });
+  var racks = Object.keys(cr).filter(function (r) { return locZone(r) === z; }).sort();
+  return '<details class="kdp sdb-skip" id="ncbD" open>' + head +
+    '<div class="small muted">ติ๊กโซน / แถว ที่<b>ไม่ต้องนับ</b> หรือพิมพ์รหัสช่องเอง → ไม่นำมาคิดในความคืบหน้า ผังนับสต๊อก และยอดรวมต่อพาร์ท · ใช้ร่วมกันทุกเครื่อง · แตะแล้วบันทึกทันที (ต้องเข้าโหมดแอดมิน 🔒)</div>' +
+    '<div class="kdp-chips">' + zones.map(function (zz) { var on = !!m[zz], part = !on && keys.some(function (k) { return k !== zz && locZone(k) === zz; });
+      return '<button type="button" class="kda-chip' + (zz === z ? ' on' : '') + '" data-ncz="' + esc(zz) + '">' + (on ? '🚫 ' : part ? '◐ ' : '') + esc(zz) + ' <span class="small">' + (cz[zz] || 0) + '</span></button>'; }).join('') + '</div>' +
+    '<label class="sdb-skip-i"><input type="checkbox" data-nck="' + esc(z) + '"' + (m[z] ? ' checked' : '') + '> <b>ทั้งโซน ' + esc(z) + '</b> <span class="small muted">' + (cz[z] || 0) + ' ช่อง</span></label>' +
+    (racks.length ? '<div class="sdb-skip-list">' + racks.map(function (r) { return '<label class="sdb-skip-i"><input type="checkbox" data-nck="' + esc(r) + '"' + (m[r] || m[z] ? ' checked' : '') + (m[z] ? ' disabled' : '') + '> ' + esc(r) + ' <span class="small muted">' + cr[r] + ' ช่อง</span></label>'; }).join('') + '</div>' : '') +
+    '<div class="kdp-bar"><input id="ncbTxt" class="field" placeholder="พิมพ์รหัสช่อง / แถว / โซน คั่นด้วย , เช่น CA-01-03A, CB-02" autocomplete="off" autocapitalize="characters"><button type="button" class="btn small primary" id="ncbAdd">🚫 ไม่นับ</button><button type="button" class="btn small" id="ncbDel">✔ กลับมานับ</button></div>' +
+    (keys.length ? '<div class="small muted">ตั้งไว้: ' + keys.map(function (k) { return '<button type="button" class="kda-chip" data-ncdel="' + esc(k) + '" title="แตะเพื่อกลับมานับ">' + esc(k) + ' ✕</button>'; }).join(' ') + '</div>' : '') +
+  '</details>';
+}
+function noCntSave(keys, on, done) {
+  var pin = adminOn() ? ADMIN_PIN : ''; if (!pin) { toast('ต้องเข้าโหมดแอดมินก่อน (🔒 ที่หัวแอป)', 3000); if (done) done(false); return; } adminTouch();
+  keys = keys.map(function (k) { return String(k || '').trim().toUpperCase(); }).filter(String); if (!keys.length) { if (done) done(false); return; }
+  api('setHeights', 'nocnt', keys, on ? 1 : '', S.user || '', pin).then(function (d) {
+    htApply(d); kdCompute.key = null; beep(true); toast((on ? '🚫 ไม่นับ ' : '✔ กลับมานับ ') + keys.join(', '), 2500); if (done) done(true); renderStockDash();
+  }, function (err) { beep(false); toast(err.message, 3500); if (done) done(false); renderStockDash(); });
+}
+function bindNoCntBox() {
+  var d = $('ncbD'); if (!d) return;
+  d.addEventListener('toggle', function () { if (NCB.open !== d.open) { NCB.open = d.open; renderStockDash(); } });
+  Array.prototype.forEach.call(d.querySelectorAll('[data-ncz]'), function (b) { b.onclick = function () { NCB.z = b.getAttribute('data-ncz'); renderStockDash(); }; });
+  Array.prototype.forEach.call(d.querySelectorAll('[data-nck]'), function (b) { b.onchange = function () { b.disabled = true; noCntSave([b.getAttribute('data-nck')], b.checked); }; });
+  Array.prototype.forEach.call(d.querySelectorAll('[data-ncdel]'), function (b) { b.onclick = function () { noCntSave([b.getAttribute('data-ncdel')], false); }; });
+  function txt() { return ($('ncbTxt').value || '').split(/[,\s]+/).filter(String); }
+  if ($('ncbAdd')) $('ncbAdd').onclick = function () { var k = txt(); if (!k.length) { toast('พิมพ์รหัสช่องก่อน'); return; } noCntSave(k, true); };
+  if ($('ncbDel')) $('ncbDel').onclick = function () { var k = txt(); if (!k.length) { toast('พิมพ์รหัสช่องก่อน'); return; } noCntSave(k, false); };
+}
 // การ์ดความคืบหน้านับสต๊อก (ใช้ทั้งผังนับสต๊อกและ Dashboard) → { html, nOk }
 function stkProgHtml(x) {
-  var s = x.sum;
-  var nDone = 0, nProg = 0;
+  var s = x.sum, T = tagProgStats(), TOT = s.kBins + T.n; // รวมกอง/พาเลทที่ Active แล้ว (หรือเริ่มนับแล้ว)
+  var nDone = T.done, nProg = T.prog;
   Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.sc) return; if (b.marked) nDone++; else if (b.na) nProg++; });
-  var dPct = s.kBins ? Math.round(nDone / s.kBins * 100) : 0;
-  var nOk = 0;
+  var dPct = TOT ? Math.round(nDone / TOT * 100) : 0;
+  var nOk = T.ok;
   Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (b.sc && b.marked && b.st === 'match') nOk++; }); // นับเสร็จและตรง Kingdee (รวมช่องว่างที่ยืนยันแล้ว) = จบ
-  var okPct = s.kBins ? Math.round(nOk / s.kBins * 100) : 0;
+  var okPct = TOT ? Math.round(nOk / TOT * 100) : 0;
   // ความคืบหน้าแยกรอบ: รอบ 1 = ทุกช่องที่ Kingdee มีของ · รอบ k≥2 = เฉพาะช่องที่ต้องนับซ้ำถึงรอบนั้น (นับรอบก่อนหน้าแล้วไม่ตรง)
   var rdTot = {}, rdDone = {}, maxRd = 1;
+  T.list.forEach(function (t) { for (var k = 1; k <= t.doneN; k++) rdDone[k] = (rdDone[k] || 0) + 1; for (var k2 = 2; k2 <= t.need; k2++) rdTot[k2] = (rdTot[k2] || 0) + 1; if (t.need > maxRd) maxRd = t.need; });
   Object.keys(x.bins).forEach(function (c) {
     var b = x.bins[c]; if (!b.sc) return;
     var rc = b.marked2 ? b.marked2.length : 0, need = b.marked ? 1 + rc + (b.stage === 'recount' ? 1 : 0) : 1, doneN = b.marked ? 1 + rc : 0;
@@ -7472,7 +7542,7 @@ function stkProgHtml(x) {
   });
   var rdHtml = '';
   for (var ri = 1; ri <= maxRd; ri++) {
-    var rt = ri === 1 ? s.kBins : (rdTot[ri] || 0), rn = rdDone[ri] || 0, rp = rt ? Math.min(100, Math.round(rn * 100 / rt)) : 0; // รอบ 1 = ทุกช่อง · รอบ k≥2 = ช่องที่รอบก่อน ๆ ไม่ตรงกัน
+    var rt = ri === 1 ? TOT : (rdTot[ri] || 0), rn = rdDone[ri] || 0, rp = rt ? Math.min(100, Math.round(rn * 100 / rt)) : 0; // รอบ 1 = ทุกช่อง · รอบ k≥2 = ช่องที่รอบก่อน ๆ ไม่ตรงกัน
     rdHtml += '<div class="stk-rd-line"><span class="stk-rd-chip kd-rd' + Math.min(ri, 4) + '">รอบที่ ' + ri + '</span>' +
       '<div class="stk-rd-bar"><i class="kd-rd' + Math.min(ri, 4) + '" style="width:' + rp + '%"></i></div>' +
       '<span class="stk-rd-pct"><b>' + rp + '%</b> <span class="muted small">' + rn.toLocaleString() + '/' + rt.toLocaleString() + ' ช่อง</span></span></div>';
@@ -7480,15 +7550,17 @@ function stkProgHtml(x) {
   // ประมาณเวลาจบ: เวลาที่กด "นับเสร็จ" (รอบแรก) ของแต่ละช่อง → ความเร็ว ช่อง/ชม.
   var tMark = [], tAllM = [], mp = function (v) { return v ? Date.parse(String(v).replace(' ', 'T') + '+07:00') : 0; }, cntS = KD.count || {};
   Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.sc) return; if (b.marked) { tMark.push(mp(b.marked[0])); tAllM.push(mp(b.marked[0])); } (b.marked2 || []).forEach(function (m) { tAllM.push(mp(m[0])); }); });
-  var etaHtml = '<div class="stk-eta small">' + etaText(etaCalc(tMark, s.kBins - nDone), 'รอบที่ 1 ครบทุกช่อง') +
-    (s.recount ? '<br>' + etaText(etaCalc(tAllM, s.kBins - nDone + s.recount), 'รวมนับซ้ำที่ค้าง ' + s.recount + ' ช่อง') : '') + '<br>' + etaWorkHtml() + '</div>';
-  var html = '<div class="stk-big"><div class="stk-pct">' + dPct + '<small>%</small></div><div class="stk-pct-t"><b>คืบหน้าการนับสต๊อก</b><br>นับเสร็จ ' + nDone.toLocaleString() + ' / ' + s.kBins.toLocaleString() + ' ช่อง<br><span class="muted small">ตรง' + (kdBase() === 'first' ? 'รอบแรก' : ' Kingdee') + ' (จบ) ' + nOk.toLocaleString() + ' ช่อง · ' + okPct + '%</span></div></div>' +
+  var etaHtml = '<div class="stk-eta small">' + etaText(etaCalc(tMark, TOT - nDone), 'รอบที่ 1 ครบทุกช่อง') +
+    (s.recount ? '<br>' + etaText(etaCalc(tAllM, TOT - nDone + s.recount + T.bad), 'รวมนับซ้ำที่ค้าง ' + s.recount + ' ช่อง') : '') + '<br>' + etaWorkHtml() + '</div>';
+  var html = '<div class="stk-big"><div class="stk-pct">' + dPct + '<small>%</small></div><div class="stk-pct-t"><b>คืบหน้าการนับสต๊อก</b><br>นับเสร็จ ' + nDone.toLocaleString() + ' / ' + TOT.toLocaleString() + ' ช่อง' + (T.n ? ' <span class="muted small">(รวมกอง/พาเลท Active ' + T.n + ')</span>' : '') + '<br><span class="muted small">ตรง' + (kdBase() === 'first' ? 'รอบแรก' : ' Kingdee') + ' (จบ) ' + nOk.toLocaleString() + ' ช่อง · ' + okPct + '%</span></div></div>' +
     etaHtml +
     '<div class="stk-rd-row"><div class="small muted">ความคืบหน้าแยกตามรอบ — รอบที่ 1 เทียบกับทุกช่องในโกดัง · รอบที่ 2 ขึ้นไป เทียบกับเฉพาะช่องที่รอบก่อนหน้ายังไม่ตรงกัน (ต้องนับรอบนั้น)</div>' + rdHtml + '</div>' +
-    '<div class="stk-prog"><div class="stk-bar"><i class="done" style="width:' + (s.kBins ? nDone * 100 / s.kBins : 0) + '%"></i><i class="prog" style="width:' + (s.kBins ? nProg * 100 / s.kBins : 0) + '%"></i></div>' +
-      '<div class="stk-nums"><span>✔ นับเสร็จ <b>' + nDone.toLocaleString() + '</b> / ' + s.kBins.toLocaleString() + ' ช่อง (' + dPct + '%)</span><span class="stk-n-prog">กำลังนับ <b>' + nProg + '</b></span><span class="stk-n-todo">ยังไม่นับ <b>' + Math.max(0, s.kBins - nDone - nProg).toLocaleString() + '</b></span></div></div>' +
+    '<div class="stk-prog"><div class="stk-bar"><i class="done" style="width:' + (TOT ? nDone * 100 / TOT : 0) + '%"></i><i class="prog" style="width:' + (TOT ? nProg * 100 / TOT : 0) + '%"></i></div>' +
+      '<div class="stk-nums"><span>✔ นับเสร็จ <b>' + nDone.toLocaleString() + '</b> / ' + TOT.toLocaleString() + ' ช่อง (' + dPct + '%)</span><span class="stk-n-prog">กำลังนับ <b>' + nProg + '</b></span><span class="stk-n-todo">ยังไม่นับ <b>' + Math.max(0, TOT - nDone - nProg).toLocaleString() + '</b></span></div></div>' +
     'ช่องทั้งหมด <b>' + s.kBins.toLocaleString() + '</b> (Kingdee มีของ ' + s.kHave.toLocaleString() + ')' +
     ' · 🟢 ' + s.match + ' · 🟡 ' + s.diff + ' · 🔴 ' + s.missing + ' · 🟣 ' + s.extra + ' · ⚪ ' + s.todo +
+    (T.n ? '<br>กอง/พาเลท Active <b>' + T.n + '</b> · 🟢 ตรง(จบ) ' + T.ok + ' · 🔁 ต้องนับซ้ำ ' + T.bad + ' · 🔵 กำลังนับ ' + T.prog + ' · 🏷 ยังไม่นับ ' + T.todo : '') +
+    (nNoCnt() ? '<br>🚫 ไม่นับ <b>' + nNoCnt().toLocaleString() + '</b> ช่อง (ตั้งไว้ใน Dashboard)' : '') +
     (s.recount || s.fixed ? '<br>นับซ้ำ: 🔁 ยังต้องนับซ้ำ <b>' + s.recount + '</b> ช่อง · 🟢 นับซ้ำจนตรงแล้ว <b>' + s.fixed + '</b> ช่อง' : '') +
     (MAP.err ? ' <span class="err-text">(อัปเดตผังไม่ได้: ' + esc(MAP.err) + ')</span>' : '') +
     (!KD.rows.length && !KD.loading ? ' <span class="err-text">· ยังไม่มียอด Kingdee</span>' : '');
@@ -7597,6 +7669,7 @@ function kdCellHtml(code, x) {
     if (!rd) cls = 'cell ' + (b.na ? 'kd-prog' : 'kd-stk-todo');
     else cls = 'cell kd-rd ' + (b.st === 'match' ? 'kd-rd-ok' : 'kd-rd' + Math.min(rd, 4));
   }
+  if (S.view === 'stock' && locNoCount(code)) cls += ' kd-nocnt';
   var cw = whOf(code);
   if (KDW.wh && cw === KDW.wh) cls += ' wh-own';   // ช่องที่กำหนดเป็นคลังที่เลือก
   else if (KDW.wh && (cw ? cw !== KDW.wh : b && !((kdWhIndex().locs[code] || {})[KDW.wh]))) cls += ' wh-dim';
