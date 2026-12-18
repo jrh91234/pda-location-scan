@@ -7,7 +7,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # ชั้นจริงมีแค่ A และ B (C–F ในไฟล์ Kingdee ไม่มีอยู่จริง) → ตัดทิ้ง
 CODE = re.compile(r'^[A-Z]{2}-\d{2}-\d{2}[AB]$')
 # รหัสจาก tools/locations-extra.txt: CM มีชั้น C จริง · CN-01-01 ไม่มีชั้น · MB-01 / CL-01 ไม่มีแถว
-EXTRA = re.compile(r'^[A-Z]{2}-\d{2}(-\d{2}[A-Z]?)?$')
+EXTRA = re.compile(r'^([A-Z]{2}-\d{2}(-\d{2}[A-Z]?)?|[A-Z]\d{2})$')  # + A01 (โซนตัวเดียว ไม่มีขีด)
 wb = openpyxl.load_workbook(os.path.join(ROOT, 'Storage Bin-Import Template.xlsx'), read_only=True, data_only=True)
 codes, seen = [], set()
 # แถว 09 ของ CO/CP/CQ ไม่มีอยู่จริง → ตัดทิ้ง

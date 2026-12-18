@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1152'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1203'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -952,16 +952,16 @@ function draftSuggest(part) {
   } else if (same.length || need) { // ยังไม่กำหนดคลัง: ช่องว่างในโซนเดียวกับที่พาร์ทนี้อยู่ (หรือทั้งคลังถ้าไม่มี) ที่สูงพอ
     var map = (MAP.data && MAP.data.map) || {}, pend = mapPendingByLoc(), kdUse = {}, zs = {};
     (KD.rows || []).forEach(function (r) { kdUse[r[0]] = 1; });
-    same.forEach(function (c) { zs[c.split('-')[0]] = 1; });
+    same.forEach(function (c) { zs[locZone(c)] = 1; });
     empty = (window.LOCATIONS || []).filter(function (c) {
       var m = map[c]; if ((m && m.n) || pend[c] || kdUse[c] || !ok(c)) return false;
-      if (same.length && !zs[c.split('-')[0]]) return false;
+      if (same.length && !zs[locZone(c)]) return false;
       return !need || (HT.cells[c] && HT.cells[c] >= need);
     });
   }
   // ใกล้ช่องที่มีพาร์ทนี้: ชั้นวางเดียวกันก่อน → โซนเดียวกัน → อื่น ๆ
-  var near = same[0] || '', rk = near.split('-').slice(0, 2).join('-'), zn = near.split('-')[0];
-  function dist(c) { return !near ? 2 : c.indexOf(rk + '-') === 0 ? 0 : c.split('-')[0] === zn ? 1 : 2; }
+  var near = same[0] || '', rk = near.split('-').slice(0, 2).join('-'), zn = locZone(near);
+  function dist(c) { return !near ? 2 : c.indexOf(rk + '-') === 0 ? 0 : locZone(c) === zn ? 1 : 2; }
   empty.sort(function (a, b) { return dist(a) - dist(b) || (need && HT.cells[a] && HT.cells[b] ? HT.cells[a] - HT.cells[b] : 0) || (a < b ? -1 : 1); });
   return { same: same, have: have, empty: empty, w: wOn ? w : '', need: need, noFit: noFit };
 }
@@ -2731,7 +2731,7 @@ function openSettings() {
 var LOC_TREE = (function () {
   var tree = {};
   (window.LOCATIONS || []).forEach(function (code) {
-    var m = code.match(/^([A-Z0-9]+)-(\d+)-(.+)$/), m2 = !m && code.match(/^([A-Z0-9]+)-(\d+)$/); // MB-01 / CL-01 = โซนที่ไม่มีแถว
+    var m = code.match(/^([A-Z0-9]+)-(\d+)-(.+)$/), m2 = !m && (code.match(/^([A-Z0-9]+)-(\d+)$/) || code.match(/^([A-Z])(\d+)$/)); // MB-01 / CL-01 / A01 = โซนที่ไม่มีแถว
     var zone = m ? m[1] : m2 ? m2[1] : 'อื่นๆ', rack = m ? m[2] : '*';
     tree[zone] = tree[zone] || {};
     (tree[zone][rack] = tree[zone][rack] || []).push(code);
@@ -2743,7 +2743,7 @@ var LOC_TREE = (function () {
 function openLocationPicker(opts) {
   opts = opts && typeof opts.onPick === 'function' ? opts : null;
   var curLoc = opts ? (opts.current || '') : S.location;
-  var cur = (curLoc || '').match(/^([A-Z0-9]+)-(\d+)-/), cur2 = !cur && (curLoc || '').match(/^([A-Z0-9]+)-\d+$/);
+  var cur = (curLoc || '').match(/^([A-Z0-9]+)-(\d+)-/), cur2 = !cur && ((curLoc || '').match(/^([A-Z0-9]+)-\d+$/) || (curLoc || '').match(/^([A-Z])\d+$/));
   var zones = Object.keys(LOC_TREE);
   var st = { zone: cur ? cur[1] : cur2 ? cur2[1] : zones[0], rack: cur ? cur[2] : cur2 ? '*' : null, q: '' };
   openModal('<h3>' + esc(opts && opts.title || 'เลือก Location') + '</h3>' +
@@ -2775,7 +2775,7 @@ function openLocationPicker(opts) {
       var racks = Object.keys(LOC_TREE[st.zone] || {});
       html += '<div class="seg">' + racks.map(function (r) { return '<button data-rack="' + r + '" class="' + (r === st.rack ? 'active' : '') + '">' + st.zone + (r === '*' ? ' ทั้งหมด' : '-' + r) + '</button>'; }).join('') + '</div>';
       if (st.rack && LOC_TREE[st.zone][st.rack]) {
-        html += '<div class="grid">' + LOC_TREE[st.zone][st.rack].map(function (c) { return btn(c, c.split('-').slice(st.rack === '*' ? 1 : 2).join('-')); }).join('') + '</div>';
+        html += '<div class="grid">' + LOC_TREE[st.zone][st.rack].map(function (c) { return btn(c, st.rack === '*' ? c.slice(st.zone.length).replace(/^-/, '') : c.split('-').slice(2).join('-')); }).join('') + '</div>';
       } else html += '<div class="muted pad center">เลือกแถว (Rack)</div>';
     }
     body.innerHTML = html;
@@ -3577,14 +3577,18 @@ function agoText(at) {
   return fmtWhen(at);
 }
 
-function mapCode(zone, rk, b, lv) { return zone + (rk ? '-' + rk : '') + '-' + b + (lv || ''); }
+function locZone(c) { c = String(c || ''); var m = c.match(/^([A-Z])\d+$/); return m ? m[1] : c.split('-')[0]; } // A01 → A · CO-01-05A → CO
+function mapCode(zone, rk, b, lv) { return rk === '~' ? zone + b : zone + (rk ? '-' + rk : '') + '-' + b + (lv || ''); }
+function mapRackName(zone, rk) { return zone + (rk && rk !== '~' ? '-' + rk : ''); }
 function mapLayout() {
   // { CO: { '01': { '01': ['A','B'], ... } } }
   if (mapLayout.v) return mapLayout.v;
   var z = {};
   (window.LOCATIONS || []).forEach(function (code) {
     // CO-01-05A = โซน-แถว-ช่องชั้น · CN-01-05 = ไม่มีชั้น · MB-05 = โซนที่ไม่มีแถว (แถว '')
-    var m = String(code).match(/^([A-Z]+)-(?:(\d+)-)?(\d+)([A-Z]?)$/); if (!m) return;
+    var m = String(code).match(/^([A-Z]+)-(?:(\d+)-)?(\d+)([A-Z]?)$/), m1 = !m && String(code).match(/^([A-Z])(\d+)$/);
+    if (m1) m = [code, m1[1], '~', m1[2], '']; // A01 = โซน A ช่อง 01 (ไม่มีขีด · แถว '~')
+    if (!m) return;
     var rk = m[2] || '', rack = ((z[m[1]] = z[m[1]] || {})[rk] = z[m[1]][rk] || {});
     (rack[m[3]] = rack[m[3]] || []).push(m[4] || '');
   });
@@ -3634,7 +3638,7 @@ function htExit() { HT.mode = false; HT.sel = {}; HT.pin = ''; renderMap(); }
 // กดค้างแล้วลาก = เลือกเป็นกรอบสี่เหลี่ยม (ช่วงช่อง × ช่วงชั้น ในชั้นวางเดียวกัน) · ถ้าช่องแรกถูกเลือกอยู่ = ลากเพื่อยกเลิกเลือก
 // มือถือ: ต้องกดค้าง ~0.35 วิ ก่อนลาก (ถ้าลากทันที = เลื่อนจอตามปกติ) · เมาส์: กดแล้วลากได้เลย
 var HTD = { on: false, timer: 0, start: null, add: true, base: null, x: 0, y: 0, endAt: 0, last: '' };
-function htParse(code) { var m = /^([A-Z]+-\d+|[A-Z]+)-(\d+)([A-Z]?)$/.exec(code || ''); return m ? { rack: m[1], bay: Number(m[2]), lv: m[3] } : null; }
+function htParse(code) { var m = /^([A-Z]+-\d+|[A-Z]+)-(\d+)([A-Z]?)$/.exec(code || '') || /^([A-Z])(\d+)()$/.exec(code || ''); return m ? { rack: m[1], bay: Number(m[2]), lv: m[3] } : null; }
 function htCellAt(x, y) { var el = document.elementFromPoint(x, y); el = el && el.closest ? el.closest('.cell.ht[data-cell]') : null; return el ? el.getAttribute('data-cell') : ''; }
 function htDragApply(cur) {
   if (!cur || cur === HTD.last) return; HTD.last = cur;
@@ -4003,7 +4007,7 @@ function whMisModal() {
     '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
   Array.prototype.forEach.call($('modal').querySelectorAll('[data-whmc]'), function (b) {
-    b.onclick = function () { var c = b.getAttribute('data-whmc'); closeModal(); var z = c.split('-')[0]; if (isMapView() && !mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); } (isKdView() ? openKdCell : openMapCell)(c); };
+    b.onclick = function () { var c = b.getAttribute('data-whmc'); closeModal(); var z = locZone(c); if (isMapView() && !mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); } (isKdView() ? openKdCell : openMapCell)(c); };
   });
 }
 // ช่องว่างที่สูงพอ: ไม่มีของ · ความสูงช่อง ≥ ที่ต้องการ · เรียงจากพอดีที่สุด
@@ -4040,7 +4044,7 @@ function htFitModal(q) {
     bindHf();
   }
   function bindHf() {
-    Array.prototype.forEach.call($('hfOut').querySelectorAll('[data-hfc]'), function (b) { b.onclick = function () { var c = b.getAttribute('data-hfc'); closeModal(); var z = c.split('-')[0]; if (isMapView() && !mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); } (isKdView() ? openKdCell : openMapCell)(c); }; });
+    Array.prototype.forEach.call($('hfOut').querySelectorAll('[data-hfc]'), function (b) { b.onclick = function () { var c = b.getAttribute('data-hfc'); closeModal(); var z = locZone(c); if (isMapView() && !mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); } (isKdView() ? openKdCell : openMapCell)(c); }; });
   }
   $('hfGo').onclick = run;
   $('hfQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); run(); } });
@@ -4054,7 +4058,7 @@ function htFitModal(q) {
 }
 function renderMap() {
   var zones = Object.keys(mapLayout()).sort(); // เรียงโซนตามตัวอักษร (CA … CJ, CO, CP, CQ)
-  if (!MAP.zone || zones.indexOf(MAP.zone) < 0) MAP.zone = (S.location && zones.indexOf(S.location.split('-')[0]) >= 0) ? S.location.split('-')[0] : zones[0];
+  if (!MAP.zone || zones.indexOf(MAP.zone) < 0) MAP.zone = (S.location && zones.indexOf(locZone(S.location)) >= 0) ? locZone(S.location) : zones[0];
   store('pda_map_zone', MAP.zone);
   var KDV = isKdView(), STV = S.view === 'stock';
   if (!STV) document.body.classList.remove('tv-mode');
@@ -4278,7 +4282,7 @@ function mapFindGroup(hits) {
     c.items.sort(function (a, b) { return (a.at || '9') < (b.at || '9') ? -1 : 1; });
   });
   var zones = {};
-  list.forEach(function (c) { var z = c.loc.split('-')[0]; zones[z] = (zones[z] || 0) + c.n; });
+  list.forEach(function (c) { var z = locZone(c.loc); zones[z] = (zones[z] || 0) + c.n; });
   return { cells: cells, list: list, total: hits.length, zones: zones };
 }
 // รวมยอดตามหน่วย เช่น "1,250 EA" หรือ "1,250 EA + 3.5 kg" · กล่องที่ไม่มีจำนวน = นับแยก
@@ -4386,7 +4390,7 @@ document.addEventListener('keydown', function (e) {
 }, true);
 
 function mapGotoCell(code) {
-  var z = code.split('-')[0];
+  var z = locZone(code);
   if (!mapZoneShown(z)) { MAP.zone = z; renderMap(); }
   setTimeout(function () {
     var c = document.querySelector('[data-cell="' + code + '"]'); if (!c) return;
@@ -4423,7 +4427,7 @@ function bindMapSearch() {
     renderMapGrid();
     // ผลอยู่โซนอื่นทั้งหมด → สลับไปโซนแรกที่เจอ
     var f = mapFind();
-    if (f && f.list.length && !f.list.some(function (c) { return mapZoneShown(c.loc.split('-')[0]); })) { MAP.zone = f.list[0].loc.split('-')[0]; renderMap(); }
+    if (f && f.list.length && !f.list.some(function (c) { return mapZoneShown(locZone(c.loc)); })) { MAP.zone = locZone(f.list[0].loc); renderMap(); }
   }
   function show() {
     var list = mapSuggest(inp.value), q = inp.value.trim();
@@ -4520,7 +4524,7 @@ function mapMarkModal(kind) {
     '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
   Array.prototype.forEach.call($('modal').querySelectorAll('[data-mmc]'), function (b) {
-    b.onclick = function () { var c = b.getAttribute('data-mmc'); closeModal(); var z = c.split('-')[0]; if (!mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); } mapGotoCell(c); setTimeout(function () { openMapCell(c); }, 350); };
+    b.onclick = function () { var c = b.getAttribute('data-mmc'); closeModal(); var z = locZone(c); if (!mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); } mapGotoCell(c); setTimeout(function () { openMapCell(c); }, 350); };
   });
 }
 function renderMapGrid() {
@@ -4550,7 +4554,7 @@ function renderMapGrid() {
   var shown = mapShown();
   var all = 0, used = 0, usedToday = 0, zAll = 0, zUsed = 0, zToday = 0, nToday = 0, zN = 0;
   (window.LOCATIONS || []).forEach(function (c) {
-    var i = info(c), inZone = mapZoneShown(c.split('-')[0]);
+    var i = info(c), inZone = mapZoneShown(locZone(c));
     all++; if (i.n) used++; if (i.today) { usedToday++; nToday += i.today; }
     if (inZone) { zAll++; if (i.n) zUsed++; if (i.today) { zToday++; zN += i.today; } }
   });
@@ -4594,7 +4598,7 @@ function renderMapGrid() {
       }).join('') + '</tr>';
     }).join('');
     var rCodes = []; bays.forEach(function (b) { racks[rk][b].forEach(function (lv) { rCodes.push(mapCode(zone, rk, b, lv)); }); });
-    return '<div class="rack" data-rack="' + esc(zone + (rk ? '-' + rk : '')) + '"><div class="rack-head"><b>' + esc(zone + (rk ? '-' + rk : '')) + whRackTags(rCodes) + '</b><span class="muted small">' + rUsed + ' / ' + rAll + '</span></div>' +
+    return '<div class="rack" data-rack="' + esc(mapRackName(zone, rk)) + '"><div class="rack-head"><b>' + esc(mapRackName(zone, rk)) + whRackTags(rCodes) + '</b><span class="muted small">' + rUsed + ' / ' + rAll + '</span></div>' +
       '<div class="rack-scroll"><table class="rack-grid"><thead><tr><th></th>' +
       bays.map(function (b) { return '<th>' + Number(b) + '</th>'; }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
   }).join('');
@@ -4775,7 +4779,7 @@ function renderMapRecent() {
   Array.prototype.forEach.call(el.querySelectorAll('[data-goto]'), function (b) {
     b.onclick = function (ev) {
       ev.stopPropagation();
-      var code = b.getAttribute('data-goto'), z = code.split('-')[0];
+      var code = b.getAttribute('data-goto'), z = locZone(code);
       if (!mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); }
       openMapCell(code);
     };
@@ -4788,7 +4792,7 @@ var RP_SPEEDS = [1, 2, 5, 10];
 var RP_STEP_MS = 900; // 1x = 0.9 วินาทีต่อรายการ
 
 function rpLocOf(e) { return e.to || e.from; }
-function rpZoneOf(loc) { return String(loc || '').split('-')[0]; }
+function rpZoneOf(loc) { return locZone(loc || ''); }
 
 function renderRpPanel() {
   var el = $('rpPanel'); if (!el) return;
@@ -5238,7 +5242,7 @@ function openTimeline(scanId, back) {
       openUndoOutModal(r, again);
     };
     if ($('tlCell')) $('tlCell').onclick = function () {
-      var z = String(r.location).split('-')[0];
+      var z = locZone(r.location);
       if (isMapView() && !mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); }
       openMapCell(r.location);
     };
@@ -6765,14 +6769,14 @@ var KDCAP = { open: store('pda_kdcap_open') === '1', cpq: store('pda_kdcap_cpq')
 var KDCAP_ZONES = ['CO', 'CP', 'CQ'];
 function renderKdCap() {
   var el = $('kdCap'); if (!el) return;
-  var all = (window.LOCATIONS || []).filter(function (c) { return KDCAP.cpq || KDCAP_ZONES.indexOf(String(c).split('-')[0]) < 0; }), set = {}, kUse = {}, aUse = {};
+  var all = (window.LOCATIONS || []).filter(function (c) { return KDCAP.cpq || KDCAP_ZONES.indexOf(locZone(c)) < 0; }), set = {}, kUse = {}, aUse = {};
   all.forEach(function (c) { set[c] = 1; });
   KD.rows.forEach(function (r) { if (set[r[0]]) kUse[r[0]] = 1; });
   var appReady = !!(MAP.loadedAt || MAP.items.length);
   mapAllItems().forEach(function (it) { if (set[it.loc] && !isTestUser(it.by)) aUse[it.loc] = 1; });
   var zones = {}, tot = { n: 0, used: 0, k: 0, a: 0 }, whs = {}, mis = whAny() ? whMis() : {};
   all.forEach(function (c) {
-    var z = String(c).split('-')[0], o = zones[z] || (zones[z] = { n: 0, used: 0, k: 0, a: 0 }), k = !!kUse[c], a = !!aUse[c];
+    var z = locZone(c), o = zones[z] || (zones[z] = { n: 0, used: 0, k: 0, a: 0 }), k = !!kUse[c], a = !!aUse[c];
     // แยกตามคลัง (คลังที่แอดมินกำหนดให้ช่อง)
     var w = whOf(c), q = whs[w] || (whs[w] = { n: 0, used: 0, k: 0, a: 0, bad: 0 });
     q.n++; if (k) q.k++; if (a) q.a++; if (k || a) q.used++; if (mis[c]) q.bad++;
@@ -6823,7 +6827,7 @@ function kdWhPallets(set, rowOk) {
   KD.rows.forEach(function (r) {
     if (!set[r[0]] || (rowOk && !rowOk(r))) return;
     var w = r[7] || '(ไม่ระบุคลัง)', o = wh[w] || (wh[w] = { locs: {}, zones: {} });
-    if (!o.locs[r[0]]) { o.locs[r[0]] = 1; var z = String(r[0]).split('-')[0]; o.zones[z] = (o.zones[z] || 0) + 1; }
+    if (!o.locs[r[0]]) { o.locs[r[0]] = 1; var z = locZone(r[0]); o.zones[z] = (o.zones[z] || 0) + 1; }
   });
   return Object.keys(wh).map(function (w) { return { wh: w, n: Object.keys(wh[w].locs).length, zones: wh[w].zones }; }).sort(function (a, b) { return b.n - a.n; });
 }
@@ -7336,7 +7340,7 @@ function kdWhBarPalHtml(w) {
   var n = 0, zones = {};
   Object.keys(w.locs).forEach(function (loc) {
     if (w.wh && !w.locs[loc][w.wh]) return;
-    n++; var z = loc.split('-')[0]; zones[z] = (zones[z] || 0) + 1;
+    n++; var z = locZone(loc); zones[z] = (zones[z] || 0) + 1;
   });
   var np = w.wh ? (KD.pub || []).filter(function (r) { return r[7] === w.wh; }).length : (KD.pub || []).length;
   return '<div class="kd-whpal">📦 <b>' + n.toLocaleString('en-US') + '</b> พาเลท <span class="small muted">(1 ช่องที่มีของ = 1 พาเลท' + (w.wh ? '' : ' · ทุกคลัง') + ')</span>' +
@@ -7644,7 +7648,7 @@ function kdxRows(v) {
   var all = v.lines.map(function (l) { return Object.assign({ kind: l.hold || l.partial ? 'chk' : l.type }, l); })
     .concat(v.chk.map(function (c) { return Object.assign({ kind: 'chk', review: true }, c); }));
   return all.filter(function (r) {
-    if (KDX.zone && r.to.split('-')[0] !== KDX.zone) return false;
+    if (KDX.zone && locZone(r.to) !== KDX.zone) return false;
     if (!kdxDayOk(r.at)) return false;
     if (!q.length) return true;
     var hay = (r.part + ' ' + r.lot + ' ' + r.name + ' ' + r.spec + ' ' + r.to + ' ' + (r.from || '')).toUpperCase();
@@ -7682,7 +7686,7 @@ function renderKdXfer() {
   if (!KDX.open) { el.innerHTML = '<details class="kdp kdx" id="kdxD">' + head + '</details>'; bindKdXfer(); return; }
   var rows = kdxRows(v), cnt = { '': rows.length, pub: 0, bin: 0, chk: 0 }, zones = {};
   rows.forEach(function (r) { cnt[r.kind]++; });
-  v.lines.concat(v.chk).forEach(function (r) { var z = r.to.split('-')[0]; zones[z] = (zones[z] || 0) + 1; });
+  v.lines.concat(v.chk).forEach(function (r) { var z = locZone(r.to); zones[z] = (zones[z] || 0) + 1; });
   var shown = rows.filter(function (r) { return !KDX.t || r.kind === KDX.t; });
   function chip(attr, val, cur, label) { return '<button type="button" class="kda-chip' + (cur === val ? ' on' : '') + '" data-' + attr + '="' + esc(val) + '">' + label + '</button>'; }
   el.innerHTML = '<details class="kdp kdx" id="kdxD" open>' + head +
@@ -8364,7 +8368,7 @@ function kdPassHistHtml(loc) {
     '</tbody></table></div>' +
     '<div class="actions">' + (closers.length > 1 ? '<button type="button" class="btn small" data-reopen="' + esc(loc) + '">🔓 เปิดครั้งที่ ' + (closers.length - 1) + ' กลับ (ยกเลิกการปิด)</button>' : '') +
       (order.length ? '<button type="button" class="btn small" data-admmove="' + esc(loc) + '">↪ ย้ายรายการไปช่องอื่น (แอดมิน)</button>' : '') +
-      (/^[A-Z]{2}-\d{2}(?:-\d{2}[A-Z]?)?$/.test(loc) ? '<button type="button" class="btn small" data-xfer="' + esc(loc) + '">📥 โอนยอดช่องนี้เข้าผัง (แอดมิน)</button>' : '') + '</div>' +
+      (/^(?:[A-Z]{2}-\d{2}(?:-\d{2}[A-Z]?)?|[A-Z]\d{2})$/.test(loc) ? '<button type="button" class="btn small" data-xfer="' + esc(loc) + '">📥 โอนยอดช่องนี้เข้าผัง (แอดมิน)</button>' : '') + '</div>' +
     '</div>';
 }
 // แอดมินโอนผลนับสต๊อกเข้าผัง (ชีต Scans) · loc ว่าง = ทุกช่องที่มีการนับในรอบนี้
