@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-0757'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-0841'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5325,7 +5325,7 @@ function photoChip(scanId, row) {
   var ids = photosFor(scanId, row);
   if (!ids.length) return '';
   var pend = ids.filter(isPhotoPending).length;
-  return '<button class="pchip" data-photos="' + esc(scanId) + '">🖼 ' + ids.length + ' รูป' + (pend ? ' · รอส่ง ' + pend : '') + '</button>';
+  return '<button class="pchip' + (pend && S.photoErr ? ' pchip-err' : '') + '" data-photos="' + esc(scanId) + '">🖼 ' + ids.length + ' รูป' + (pend ? ' · รอส่ง ' + pend + (S.photoErr ? ' ⚠️' : '') : '') + '</button>';
 }
 
 function bindPhotoButtons(el, rowOf) {
@@ -5436,12 +5436,16 @@ function afterPhotoChange(scanId, row) {
 
 function flushPhotos(manual) {
   if (S.photoSyncing || !S.photoQueue.length || !apiUrl()) return;
-  var q = S.photoQueue[0];
-  // รอให้รายการสแกนขึ้นเซิร์ฟเวอร์ก่อน เพื่อให้ชื่อไฟล์มี Location / รหัสสินค้า
-  var rec = findRecent(q.scan_id);
-  if (rec && rec.status === 'pending') return;
-  if (manualPh.sid === q.scan_id && !rec) return; // รูปแนบหน้ากรอกเองที่ยังไม่กดบันทึก → รอก่อน
-  if (S.draft && S.draft.scan_id === q.scan_id && !rec) return; // รูปแนบรายการที่ยังไม่กดบันทึก → รอก่อน
+  // เลือกรูปแรกที่พร้อมส่ง (รูปที่ยังต้องรอ ไม่ขวางรูปอื่นในคิว — เช่น รูปพาเลท Scrap ไม่ต้องรอรายการสแกนที่ค้าง)
+  function waiting(q) {
+    var rec = findRecent(q.scan_id);
+    if (rec && rec.status === 'pending') return true; // รอให้รายการสแกนขึ้นเซิร์ฟเวอร์ก่อน เพื่อให้ชื่อไฟล์มี Location / รหัสสินค้า
+    if (manualPh.sid === q.scan_id && !rec) return true; // รูปแนบหน้ากรอกเองที่ยังไม่กดบันทึก → รอก่อน
+    if (S.draft && S.draft.scan_id === q.scan_id && !rec) return true; // รูปแนบรายการที่ยังไม่กดบันทึก → รอก่อน
+    return false;
+  }
+  var q = S.photoQueue.filter(function (x) { return !waiting(x); })[0];
+  if (!q) { if (manual) toast('รูปที่ค้างรอให้รายการสแกนของรูปนั้นส่งขึ้นระบบก่อน', 3000); return; }
   S.photoSyncing = true; renderSync();
   PhotoStore.get(q.photo_id).then(function (dataUrl) {
     if (!dataUrl) return { lost: true };
@@ -5454,15 +5458,22 @@ function flushPhotos(manual) {
     if (res && res.lost) {
       var r = findRecent(q.scan_id); if (r) { r.photos = (r.photos || []).filter(function (x) { return x !== q.photo_id; }); saveRecent(); }
     }
-    S.photoSyncing = false;
+    S.photoSyncing = false; S.photoErr = '';
     afterPhotoChange(q.scan_id, null);
     if (S.photoQueue.length) setTimeout(flushPhotos, 200);
   }, function (err) {
     S.photoSyncing = false;
     if (err.network) S.online = false;
     else if (err.busy) setTimeout(flushPhotos, 8000); // เซิร์ฟเวอร์ยุ่ง → ส่งรูปใหม่เองเงียบ ๆ
-    else setMsg('err', 'อัปโหลดรูปไม่สำเร็จ: ' + esc(err.message));
-    if (manual) toast(err.message);
+    else {
+      setMsg('err', 'อัปโหลดรูปไม่สำเร็จ: ' + esc(err.message));
+      // ส่งไม่ผ่าน → ย้ายรูปนี้ไปท้ายคิว (ไม่ขวางรูปอื่น) · แจ้งเหตุผลทุกหน้า (เช่นหน้า Scrap) ไม่เกินนาทีละครั้ง
+      S.photoQueue = S.photoQueue.filter(function (x) { return x.photo_id !== q.photo_id; }).concat([q]); storeJson('pda_photo_queue', S.photoQueue);
+      var em = String(err.message || '');
+      if (!manual && (em !== S.photoErr || Date.now() - (flushPhotos.errAt || 0) > 60000)) { flushPhotos.errAt = Date.now(); toast('🖼 ส่งรูปไม่สำเร็จ: ' + em, 5000); }
+      S.photoErr = em; afterPhotoChange(q.scan_id, null);
+    }
+    if (manual) toast('🖼 ส่งรูปไม่สำเร็จ: ' + err.message, 5000);
     refreshScanParts();
   });
 }
@@ -5481,6 +5492,8 @@ function openPhotos(scanId, row) {
   var ids = photosFor(scanId, row);
   openModal('<h3>รูปถ่าย' + (ids.length ? ' <span class="muted small">(' + ids.length + ' รูป)</span>' : '') + '</h3>' +
     '<div class="muted small">' + esc(r.part_code || r.qr_raw || '') + (r.location ? ' @ ' + esc(r.location) : '') + '</div>' +
+    (ids.some(isPhotoPending) ? '<div class="msg ' + (S.photoErr ? 'err' : 'warn') + ' small">' + (S.photoErr ? '⚠️ ส่งรูปไม่สำเร็จ: ' + esc(S.photoErr) : '⏳ รูปรอส่งขึ้นเซิร์ฟเวอร์ (ส่งเองอัตโนมัติ)') +
+      ' <button type="button" class="btn small" id="phRetry">📤 ส่งตอนนี้</button></div>' : '') +
     (ids.length ? '<div class="photo-grid">' + ids.map(function (id) {
       return '<div class="photo"><img data-pid="' + esc(id) + '" alt="">' +
         (isPhotoPending(id) ? '<span class="ptag">รอส่ง</span>' : '') +
@@ -5492,6 +5505,7 @@ function openPhotos(scanId, row) {
   if (redraw) m._openedAt = keepAt;
   m.onclick = function (e) { if (e.target === m) closePhotos(); };
   $('mCancel').onclick = closePhotos;
+  if ($('phRetry')) $('phRetry').onclick = function () { this.disabled = true; this.textContent = 'กำลังส่ง…'; S.photoErr = ''; flushPhotos(true); };
   $('pCam').onclick = function () { pickPhoto(scanId, true, row); };
   $('pGal').onclick = function () { pickPhoto(scanId, false, row); };
   Array.prototype.forEach.call(m.querySelectorAll('img[data-pid]'), function (img) {
