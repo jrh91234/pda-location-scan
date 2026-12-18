@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1527'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1632'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3990,17 +3990,41 @@ function whEmptyCells(w, need) {
     return !need || (HT.cells[c] && HT.cells[c] >= need);
   });
 }
-// ของผิดคลัง: ช่องที่กำหนดเป็นคลัง A แต่ Kingdee มีของของคลังอื่นอยู่ → { ช่อง: { want, got: {คลัง: [พาร์ท…]} } }
+// ของผิดคลัง: ช่องที่กำหนดเป็นคลัง A แต่มีของของคลังอื่นอยู่ → { ช่อง: { want, got: {คลัง: [พาร์ท…]}, kd: {คลัง: [พาร์ท…]}, app: {คลัง: [พาร์ท…]} } }
+// แหล่งที่เช็ค (เลือกได้ · จำในเครื่อง): kd = ยอด Kingdee (คลังตามแถว Kingdee) · app = รายการที่แอปสแกนในผัง (คลังของพาร์ท+Lot จาก Kingdee ไม่มีใช้คลังหลักของพาร์ท) · both = ทั้ง 2
+var WHM_SRC = { kd: '📦 Kingdee', app: '📱 แอปสแกน', both: 'ทั้ง 2' };
+function whMisSrc() { var v = whMisSrc.v || store('pda_whmis_src'); return WHM_SRC[v] ? v : 'both'; } // จำในหน่วยความจำด้วย (localStorage เต็มจากยอด Kingdee → บันทึกไม่ได้)
 function whMis() {
-  // จำผลตามตัวข้อมูล (KD.rows / HT.whs ถูกแทนทั้งก้อนเมื่อโหลดใหม่) — เรียกทุกช่องบนผัง ห้าม JSON.stringify ทุกครั้ง (เคยทำให้ iPhone ค้าง)
-  if (whMis.key !== null && whMis.rows === KD.rows && whMis.whs === HT.whs && whMis.snap === KD.snapshotAt) return whMis.v;
-  whMis.rows = KD.rows; whMis.whs = HT.whs; whMis.snap = KD.snapshotAt; var key = 1;
+  // จำผลตามตัวข้อมูล (KD.rows / HT.whs / MAP.items ถูกแทนทั้งก้อนเมื่อโหลดใหม่) — เรียกทุกช่องบนผัง ห้าม JSON.stringify ทุกครั้ง (เคยทำให้ iPhone ค้าง)
+  var src = whMisSrc(), nRec = S.recent.length;
+  if (whMis.key !== null && whMis.rows === KD.rows && whMis.whs === HT.whs && whMis.snap === KD.snapshotAt && whMis.src === src && whMis.items === MAP.items && whMis.nRec === nRec) return whMis.v;
+  whMis.rows = KD.rows; whMis.whs = HT.whs; whMis.snap = KD.snapshotAt; whMis.src = src; whMis.items = MAP.items; whMis.nRec = nRec; var key = 1;
   var out = {};
-  (KD.rows || []).forEach(function (r) {
+  function add(loc, want, wh, part, kind) {
+    var o = out[loc] || (out[loc] = { want: want, got: {}, kd: {}, app: {} });
+    [o.got, o[kind]].forEach(function (g) { var a = g[wh] || (g[wh] = []); if (a.indexOf(part) < 0) a.push(part); });
+  }
+  if (src !== 'app') (KD.rows || []).forEach(function (r) {
     var want = whOf(r[0]); if (!want || !r[7] || r[7] === want) return;
-    var o = out[r[0]] || (out[r[0]] = { want: want, got: {} });
-    (o.got[r[7]] = o.got[r[7]] || []).push(r[1]);
+    add(r[0], want, r[7], r[1], 'kd');
   });
+  if (src !== 'kd') {
+    // คลังของพาร์ทจาก Kingdee (สร้างดัชนีครั้งเดียว — whOfPart ทีละรายการช้าเกินไปเมื่อมีหลายพันรายการ)
+    var byPL = {}, byP = {};
+    (KD.rows || []).concat(KD.pub || [], KD.pubX || []).forEach(function (r) {
+      if (!r[7]) return; var pc = String(r[1]).toUpperCase(), pl = pc + '|' + String(r[2] || '');
+      (byPL[pl] = byPL[pl] || {})[r[7]] = ((byPL[pl] || {})[r[7]] || 0) + 1;
+      (byP[pc] = byP[pc] || {})[r[7]] = ((byP[pc] || {})[r[7]] || 0) + 1;
+    });
+    var top = function (m) { return m ? Object.keys(m).sort(function (a, b) { return m[b] - m[a]; })[0] : ''; };
+    mapAllItems().forEach(function (it) {
+      if (!it.loc || isTestUser(it.by)) return;
+      var want = whOf(it.loc); if (!want) return;
+      var pc = String(it.part).toUpperCase(), wh = top(byPL[pc + '|' + String(it.lot || '')]) || top(byP[pc]);
+      if (!wh || wh === want) return;
+      add(it.loc, want, wh, it.part, 'app');
+    });
+  }
   whMis.key = key; whMis.v = out; return out;
 }
 // เตือนตอนเก็บของ: ช่องนี้กำหนดเป็นคลังอื่น → บอกช่องว่างในคลังของพาร์ทนี้
@@ -4014,15 +4038,20 @@ function whWarnText(loc, part) {
 }
 // รายการของผิดคลัง (แตะเพื่อเปิดช่อง)
 function whMisModal() {
-  var mis = whMis(), cells = Object.keys(mis).sort();
-  openModal('<h3>⚠ ของผิดคลัง (' + cells.length + ' ช่อง)</h3><p class="small muted">ช่องที่กำหนดเป็นคลังหนึ่ง แต่ยอด Kingdee มีของของคลังอื่นอยู่</p>' +
+  var mis = whMis(), cells = Object.keys(mis).sort(), src = whMisSrc();
+  openModal('<h3>⚠ ของผิดคลัง (' + cells.length + ' ช่อง)</h3><p class="small muted">ช่องที่กำหนดเป็นคลังหนึ่ง แต่มีของของคลังอื่นอยู่</p>' +
+    '<div class="small">เช็คจาก: <span class="seg whm-seg">' + Object.keys(WHM_SRC).map(function (k) { return '<button type="button" data-whsrc="' + k + '" class="' + (k === src ? 'active' : '') + '">' + WHM_SRC[k] + '</button>'; }).join('') + '</span></div>' +
+    '<p class="small muted">📦 Kingdee = คลังตามยอด Kingdee ของช่อง · 📱 แอปสแกน = ของที่สแกนเก็บในแอป (คลังของพาร์ท + Lot ตาม Kingdee)</p>' +
     (cells.length ? '<div class="find-list">' + cells.map(function (c) {
       var o = mis[c];
       return '<button type="button" class="find-item" data-whmc="' + esc(c) + '"><span class="find-main"><span class="find-top"><span class="loc-pill">' + esc(c) + '</span> กำหนดเป็น <b>' + esc(whShort(o.want)) + '</b></span>' +
-        Object.keys(o.got).map(function (w) { return '<span class="find-sub">มีของคลัง <b>' + esc(whShort(w)) + '</b>: ' + esc(o.got[w].slice(0, 4).join(', ')) + (o.got[w].length > 4 ? ' …' : '') + '</span>'; }).join('') + '</span></button>';
+        ['kd', 'app'].map(function (kind) { return Object.keys(o[kind]).map(function (w) { return '<span class="find-sub">' + (kind === 'kd' ? '📦 Kingdee' : '📱 แอป') + ' มีของคลัง <b>' + esc(whShort(w)) + '</b>: ' + esc(o[kind][w].slice(0, 4).join(', ')) + (o[kind][w].length > 4 ? ' …' : '') + '</span>'; }).join(''); }).join('') + '</span></button>';
     }).join('') + '</div>' : '<div class="muted small center pad">ไม่มี</div>') +
     '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
+  Array.prototype.forEach.call($('modal').querySelectorAll('[data-whsrc]'), function (b) {
+    b.onclick = function () { whMisSrc.v = b.getAttribute('data-whsrc'); store('pda_whmis_src', whMisSrc.v); whMisModal(); if (isMapView()) renderMap(); };
+  });
   Array.prototype.forEach.call($('modal').querySelectorAll('[data-whmc]'), function (b) {
     b.onclick = function () { var c = b.getAttribute('data-whmc'); closeModal(); var z = locZone(c); if (isMapView() && !mapZoneShown(z) && mapLayout()[z]) { MAP.zone = z; renderMap(); } (isKdView() ? openKdCell : openMapCell)(c); };
   });
@@ -7628,7 +7657,7 @@ function kdWhBarHtml() {
     opts.map(function (x) { var n = (w.cells || {})[x] || 0;
       return '<option value="' + esc(x) + '"' + (w.wh === x ? ' selected' : '') + '>' + esc(kdPubWhShort(x)) + (kdPubWhShort(x) !== x ? ' — ' + esc(x) : '') + (n ? ' · ' + n + ' ช่อง' : ' (ไม่มีของ)') + '</option>'; }).join('') + '</select>' +
     kdWhBarPalHtml(w) + whBarAssignHtml(w.wh) +
-    (nMis ? '<button type="button" class="btn small warn" id="whMisBtn">⚠ ของผิดคลัง ' + nMis + ' ช่อง</button>' : '') +
+    (whAny() ? '<button type="button" class="btn small' + (nMis ? ' warn' : '') + '" id="whMisBtn">⚠ ของผิดคลัง ' + nMis + ' ช่อง <span class="small">(' + WHM_SRC[whMisSrc()] + ')</span></button>' : '') +
     (w.wh ? '<span class="small muted">อายุเฉลี่ยและสีนับเฉพาะคลังนี้</span>' : '') + ' <button type="button" class="btn small" id="kdMvRow">🛠 รวมแถว</button></div>';
 }
 // ช่องที่กำหนดเป็นคลังที่เลือก: ทั้งหมด / ว่าง (ไม่มีของทั้งในแอปและ Kingdee) · ไม่เลือกคลัง = สรุปทุกคลังที่กำหนดไว้
@@ -8228,7 +8257,7 @@ function openKdCellModal(code) {
       (b && b.marked2 ? b.marked2.map(function (m, i) { return '<br>✔ นับซ้ำครั้งที่ ' + (i + 1) + ' โดย <b>' + esc(m[1]) + '</b> · ' + esc(fmtWhen(m[0])); }).join('') : '') +
       (b && b.last ? '<br><span class="muted">เคลื่อนไหวล่าสุดในแอป ' + esc(agoText(b.last)) + '</span>' : '') + '</p>' +
     (whOf(code) ? '<p class="small">🏭 คลังของช่อง <span class="wh-tag" style="background:' + whColor(whOf(code)) + '">' + esc(whShort(whOf(code))) + '</span> ' + esc(whOf(code)) +
-      (whMis()[code] ? '<br><span class="err-text">⚠ Kingdee มีของคลังอื่นอยู่ในช่องนี้: ' + esc(Object.keys(whMis()[code].got).map(whShort).join(', ')) + '</span>' : '') + '</p>' : '') +
+      (whMis()[code] ? ['kd', 'app'].map(function (kind) { var g = whMis()[code][kind]; return Object.keys(g).length ? '<br><span class="err-text">⚠ ' + (kind === 'kd' ? 'Kingdee' : 'แอปสแกน') + ' มีของคลังอื่นอยู่ในช่องนี้: ' + esc(Object.keys(g).map(whShort).join(', ')) + '</span>' : ''; }).join('') : '') + '</p>' : '') +
     (STV && stkBlindLoc(code) ? BLIND_NOTE : '') + '<div class="kd-scroll">' + kdTableHtml(STV && stkBlindLoc(code) ? kdBinMine(code) : b) +
       (function () {
         if (STV) return ''; // หน้านับสต๊อก: ไม่แสดงความเคลื่อนไหว Kingdee / ประวัติรับเข้า-จ่ายออก
