@@ -1296,3 +1296,9 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .u-stat th, .u-stat td { border-bottom: 1px solid #e2e8f0; padding: 5px 6px; text-align: right; white-space: nowrap; }
 .u-stat th:first-child, .u-stat td:first-child { text-align: left; }
 .u-stat tfoot th { border-top: 2px solid #94a3b8; }
+.geo-map { position: relative; z-index: 0; }
+.geo-leg { margin-top: 2px; }
+.geo-lg { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; margin-right: 2px; }
+.geo-lg-r { background: rgba(59,130,246,.25); border: 2px solid #2563eb; }
+.geo-lg-p { border: 2px dashed #f97316; }
+.geo-lg-me { background: #16a34a; border: 2px solid #fff; box-shadow: 0 0 0 1px #16a34a; }
