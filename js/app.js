@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1223'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-0539'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3611,7 +3611,7 @@ if (MAP_WIDE_MQ) {
 // ===== ความสูงช่อง / พาร์ท (ซม.) — แอดมินใส่ · เลือกทีละหลายช่องบนผัง · เตือนตอนเก็บของสูงเกินช่อง · หาช่องว่างที่สูงพอ =====
 var HT = { cells: {}, parts: {}, packs: {}, whs: {}, sel: {}, mode: false, at: 0 };
 (function () { try { var h = JSON.parse(store('pda_heights') || 'null'); if (h) { HT.cells = h.cells || {}; HT.parts = h.parts || {}; HT.packs = h.packs || {}; HT.whs = h.whs || {}; window.LOC_HIDDEN = h.hide || {}; locHideApply.sig = Object.keys(window.LOC_HIDDEN).sort().join(','); window.LOCATIONS = (window.LOCATIONS_ALL || window.LOCATIONS || []).filter(function (c) { return !locLocked(c); }); Object.keys(LOCATION_SET).forEach(function (k) { delete LOCATION_SET[k]; }); window.LOCATIONS.forEach(function (c) { LOCATION_SET[c] = true; }); } } catch (e) { /* ไม่มีแคช */ } })();
-function htApply(d) { HT.cells = (d && d.cells) || {}; HT.parts = (d && d.parts) || {}; HT.packs = (d && d.packs) || {}; HT.whs = (d && d.whs) || {}; whMis.key = null; HT.at = Date.now(); store('pda_heights', JSON.stringify({ cells: HT.cells, parts: HT.parts, packs: HT.packs, whs: HT.whs, hide: (d && d.hide) || {} })); locHideApply((d && d.hide) || {}); if (S.view === 'parts') renderPartSetList(); }
+function htApply(d) { HT.cells = (d && d.cells) || {}; HT.parts = (d && d.parts) || {}; HT.packs = (d && d.packs) || {}; HT.whs = (d && d.whs) || {}; whCanonAll(); whMis.key = null; HT.at = Date.now(); store('pda_heights', JSON.stringify({ cells: HT.cells, parts: HT.parts, packs: HT.packs, whs: HT.whs, hide: (d && d.hide) || {} })); locHideApply((d && d.hide) || {}); if (S.view === 'parts') renderPartSetList(); }
 // Location ที่แอดมินลบ → ใช้กลไก "ช่องไม่มีจริงแล้ว" (locLocked): หายจากผัง / ตัวเลือกช่อง / ตัวหาร · สแกนป้ายช่องนั้นจะแจ้งว่าเลือกไม่ได้
 function locHideApply(h) {
   var sig = Object.keys(h).sort().join(',');
@@ -7304,23 +7304,25 @@ var KDW = { wh: store('pda_kd_wh') || '', sig: '', locs: {}, list: [] };
 function kdWhIndex() {
   var sig = KD.rows.length + '|' + KD.snapshotAt;
   if (KDW.sig === sig) return KDW;
-  var locs = {}, cnt = {};
+  var locs = {}, cells = {};
   KD.rows.forEach(function (r) {
     if (r[0] === 'Public area' || !LOCATION_SET[r[0]] || !r[7]) return;
-    (locs[r[0]] = locs[r[0]] || {})[r[7]] = 1; cnt[r[7]] = (cnt[r[7]] || 0) + 1;
+    var l = locs[r[0]] = locs[r[0]] || {};
+    if (!l[r[7]]) { l[r[7]] = 1; cells[r[7]] = (cells[r[7]] || 0) + 1; }
   });
-  KDW.sig = sig; KDW.locs = locs; KDW.list = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; });
-  if (KDW.wh && KDW.list.indexOf(KDW.wh) < 0 && !Object.keys(HT.whs || {}).some(function (c) { return HT.whs[c] === KDW.wh; })) KDW.wh = '';
+  KDW.sig = sig; KDW.locs = locs; KDW.cells = cells; KDW.list = Object.keys(cells).sort(function (a, b) { return cells[b] - cells[a]; });
+  KDW.wh = whCanon(KDW.wh);
+  if (KDW.wh && whNames().indexOf(KDW.wh) < 0) KDW.wh = '';
   return KDW;
 }
 function kdWhBarHtml() {
-  var w = kdWhIndex(), opts = w.list.slice();
-  Object.keys(HT.whs || {}).forEach(function (c) { if (opts.indexOf(HT.whs[c]) < 0) opts.push(HT.whs[c]); }); // คลังที่กำหนดไว้แต่ Kingdee ยังไม่มีของ
-  if (opts.length < 2 && !whAny()) return '';
+  var w = kdWhIndex(), opts = whNames(); // ครบทุกคลัง (ไฟล์ Warehouse + Kingdee + ที่กำหนดให้ช่อง) เรียงตามรหัส CK
+  if (!KD.rows.length && !whAny()) return '';
   var nMis = whAny() ? Object.keys(whMis()).length : 0;
   return '<div class="kd-whbar"><label class="small muted" for="kdWhSel">🏭 คลัง</label>' +
     '<select id="kdWhSel" class="field kd-whsel"><option value="">ทั้งหมด</option>' +
-    opts.map(function (x) { return '<option value="' + esc(x) + '"' + (w.wh === x ? ' selected' : '') + '>' + esc(kdPubWhShort(x)) + (kdPubWhShort(x) !== x ? ' — ' + esc(x) : '') + '</option>'; }).join('') + '</select>' +
+    opts.map(function (x) { var n = (w.cells || {})[x] || 0;
+      return '<option value="' + esc(x) + '"' + (w.wh === x ? ' selected' : '') + '>' + esc(kdPubWhShort(x)) + (kdPubWhShort(x) !== x ? ' — ' + esc(x) : '') + (n ? ' · ' + n + ' ช่อง' : ' (ไม่มีของ)') + '</option>'; }).join('') + '</select>' +
     kdWhBarPalHtml(w) + whBarAssignHtml(w.wh) +
     (nMis ? '<button type="button" class="btn small warn" id="whMisBtn">⚠ ของผิดคลัง ' + nMis + ' ช่อง</button>' : '') +
     (w.wh ? '<span class="small muted">อายุเฉลี่ยและสีนับเฉพาะคลังนี้</span>' : '') + ' <button type="button" class="btn small" id="kdMvRow">🛠 รวมแถว</button></div>';
@@ -7770,7 +7772,19 @@ var WH_LIST = [
 var WH_KD_ONLY = ['Sealed Inventory Warehouse', 'Subcontract-Workshop Warehouse', 'Outsourced Sealed Warehouse', 'H9 Assembly-Workshop Warehouse', 'H9组装-线边库', 'Semi-finished Product Warehouse-Waiting Screening'];
 var WH_CK = {};
 WH_LIST.forEach(function (x) { WH_CK[x[0].toLowerCase()] = [x[1], x[2]]; WH_CK[(x[1] + ' ' + x[2]).toLowerCase()] = [x[1], x[2]]; });
+whCanonAll(); // HT.whs จากแคชถูกโหลดก่อนมีรายชื่อคลัง
 function whCk(w) { return (WH_CK || {})[String(w || '').trim().toLowerCase()] || null; }
+// ชื่อคลังที่บันทึกไว้แบบอื่น (เช่น "(CK010) Awaiting Outsourcing") → ชื่อตาม Kingdee ของรหัสเดียวกัน (CK010 = CK0010)
+function whCanon(w) {
+  w = String(w || '').trim(); if (!w || typeof WH_LIST === 'undefined' || !WH_LIST) return w;
+  var lw = w.toLowerCase(), i;
+  for (i = 0; i < WH_LIST.length; i++) if (WH_LIST[i][0].toLowerCase() === lw) return WH_LIST[i][0];
+  var c = whCk(w); if (c) { for (i = 0; i < WH_LIST.length; i++) if (WH_LIST[i][1] === c[0]) return WH_LIST[i][0]; }
+  var m = w.match(/\bCK0*(\d+)\b/i);
+  if (m) { var n = Number(m[1]); for (i = 0; i < WH_LIST.length; i++) if (Number(WH_LIST[i][1].replace(/\D/g, '')) === n) return WH_LIST[i][0]; }
+  return w;
+}
+function whCanonAll() { var o = HT.whs || {}; Object.keys(o).forEach(function (k) { o[k] = whCanon(o[k]); }); }
 function whCkNum(w) { var c = whCk(w); return c ? Number(c[0].replace(/\D/g, '')) : 1e9; }
 function kdPubWhShort(w) { var c = whCk(w); if (c) return c[0] + ' ' + c[1]; return String(w || '').replace(/ ?Warehouse/ig, '').replace(/Semi-finished Product/i, 'Semi').replace(/Finished Product/i, 'FG').trim(); }
 function kdPubRows() {
