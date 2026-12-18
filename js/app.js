@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1915'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1941'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2464,13 +2464,21 @@ function histKd(r, x) {
   var other = {};
   KD.rows.forEach(function (k) { if (k[0] !== loc && String(k[1]).toUpperCase() === P && (!useLot || String(k[2]) === lot)) other[k[0]] = 1; });
   var o = Object.keys(other).sort();
-  return o.length ? { st: 'other', locs: o } : { st: 'none' };
+  if (o.length) return { st: 'other', locs: o };
+  // ไม่มีในช่องไหนเลย → ดู Public area (รับเข้า Kingdee แล้วแต่ยังไม่ได้ย้ายเข้าช่อง) ก่อนสรุปว่า "ยังไม่มีใน Kingdee"
+  var pq = 0, pu = '', pw = {};
+  (KD.pub || []).concat(KD.pubX || []).forEach(function (k) {
+    if (String(k[1]).toUpperCase() !== P || (useLot && String(k[2]) !== lot)) return;
+    pq += Number(k[3]) || 0; pu = pu || k[4]; if (k[7]) pw[k[7]] = 1;
+  });
+  return pq ? { st: 'pub', q: pq, unit: pu, whs: Object.keys(pw) } : { st: 'none' };
 }
 function histKdHtml(r, x) {
   var k = histKd(r, x); if (!k) return '';
   if (k.st === 'ok') return '<div class="hkd ok">✅ ตรงกับ Kingdee แล้ว <span class="muted">(' + esc(r.location) + ' · ' + kdFmt(k.y.k.q) + ' ' + esc(k.y.k.unit) + ')</span></div>';
   if (k.st === 'diff') return '<div class="hkd diff">🟡 Kingdee มีที่ ' + esc(r.location) + ' แต่ยอดไม่ตรง — Kingdee ' + kdFmt(k.y.k.q) + ' · แอป ' + (k.y.a ? kdFmt(k.y.a.q) : '0') + ' ' + esc(k.y.k.unit) + '</div>';
   if (k.st === 'other') return '<div class="hkd other">📦 Kingdee ยังอยู่ช่องอื่น: ' + k.locs.slice(0, 4).map(esc).join(', ') + (k.locs.length > 4 ? ' …' : '') + '</div>';
+  if (k.st === 'pub') return '<div class="hkd pub">📥 Kingdee ยังอยู่ Public area <span class="muted">(' + kdFmt(k.q) + ' ' + esc(k.unit) + (k.whs.length ? ' · ' + k.whs.map(kdPubWhShort).map(esc).join(', ') : '') + ')</span> — ยังไม่ได้ย้ายเข้าช่องใน Kingdee</div>';
   return '<div class="hkd none">⚪ ยังไม่มีใน Kingdee</div>';
 }
 // ประวัติการย้าย: ย้ายในแอป (location_original → location) หรือ ย้ายจากช่องตาม Kingdee (หมายเหตุตอนบันทึก)
@@ -2510,9 +2518,9 @@ function renderHistoryList() {
   if (mvN || S.hist.onlyMove) head += '<div class="hist-mv-bar"><button type="button" class="btn small' + (S.hist.onlyMove ? ' primary' : '') + '" id="hOnlyMove">🔁 ' + (S.hist.onlyMove ? 'แสดงทั้งหมด' : 'ดูเฉพาะที่ย้าย') + '</button>' +
     '<span class="small">ย้าย <b>' + mvN + '</b> รายการ' + (mvX ? ' · ข้ามคลัง <b>' + mvX + '</b>' : '') + '</span></div>';
   if (KD.rows.length) {
-    var hs = { ok: 0, diff: 0, other: 0, none: 0 };
+    var hs = { ok: 0, diff: 0, other: 0, pub: 0, none: 0 };
     var kx = kdCompute(); d.rows.forEach(function (r) { if (r.status === 'deleted' || r.status === 'out') return; var k = histKd(r, kx); if (k) hs[k.st]++; });
-    head += '<div class="small hist-kd-sum">เทียบ Kingdee (ยอด ณ ' + esc(fmtWhen(kdSnapText())) + '): <span class="hkd ok">✅ ตรง ' + hs.ok + '</span> <span class="hkd diff">🟡 ยอดไม่ตรง ' + hs.diff + '</span> <span class="hkd other">📦 Kingdee อยู่ช่องอื่น ' + hs.other + '</span> <span class="hkd none">⚪ Kingdee ยังไม่มี ' + hs.none + '</span></div>';
+    head += '<div class="small hist-kd-sum">เทียบ Kingdee (ยอด ณ ' + esc(fmtWhen(kdSnapText())) + '): <span class="hkd ok">✅ ตรง ' + hs.ok + '</span> <span class="hkd diff">🟡 ยอดไม่ตรง ' + hs.diff + '</span> <span class="hkd other">📦 Kingdee อยู่ช่องอื่น ' + hs.other + '</span> <span class="hkd pub">📥 Kingdee ยังอยู่ Public ' + hs.pub + '</span> <span class="hkd none">⚪ Kingdee ยังไม่มี ' + hs.none + '</span></div>';
   } else head += '<div class="small muted">' + (KD.loading ? '⏳ กำลังดึงยอด Kingdee เพื่อเทียบ…' : 'ยังไม่มียอด Kingdee สำหรับเทียบ') + '</div>';
   var kx0 = KD.rows.length ? kdCompute() : null; // คำนวณครั้งเดียวต่อการวาด (kdCompute สร้าง key ด้วย JSON.stringify)
   var shownRows = S.hist.onlyMove ? d.rows.filter(function (r) { return histMove(r); }) : d.rows;

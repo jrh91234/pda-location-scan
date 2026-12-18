@@ -1222,7 +1222,7 @@ body.tv-mode .map-zone-dock { display: none !important; }
 
 /* ประวัติ: สถานะเทียบ Kingdee */
 .hkd { font-size: 13px; font-weight: 600; margin: 2px 0 4px; }
-.hkd.ok { color: #18794e; } .hkd.diff { color: #b26a00; } .hkd.other { color: #1f5fbf; } .hkd.none { color: #6b7280; }
+.hkd.ok { color: #18794e; } .hkd.diff { color: #b26a00; } .hkd.other { color: #1f5fbf; } .hkd.none { color: #6b7280; } .hkd.pub { color: #0e7490; }
 .hist-kd-sum { margin: 4px 0 8px; display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .hist-kd-sum .hkd { margin: 0; }
 .move-route .ok-text { color: #15803d; font-weight: 600; margin-top: 2px; }
