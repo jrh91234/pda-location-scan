@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1206'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1221'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3873,7 +3873,7 @@ function htBarRender() {
     '<button class="btn small" id="htHid">🗂 ที่ลบแล้ว (' + Object.keys(window.LOC_HIDDEN || {}).length + ')</button>' +
     '</div>' +
     '<div class="ht-row"><b>🏭 คลัง</b><select id="htWh" class="field ht-whsel"><option value="">— เลือกคลัง —</option>' +
-      whNames().map(function (w) { return '<option value="' + esc(w) + '"' + (keep.wh === w ? ' selected' : '') + '>' + esc(whShort(w)) + (whShort(w) !== w ? ' — ' + esc(w) : '') + '</option>'; }).join('') +
+      whNames().map(function (w) { return '<option value="' + esc(w) + '"' + (keep.wh === w ? ' selected' : '') + '>' + esc(whShort(w)) + (!whCk(w) && whShort(w) !== w ? ' — ' + esc(w) : '') + '</option>'; }).join('') +
       '<option value="__new">＋ พิมพ์ชื่อคลังใหม่…</option></select>' +
       '<button class="btn small primary" id="htWhSave"' + (sel.length ? '' : ' disabled') + '>🏭 ตั้งคลังให้ช่องที่เลือก</button>' +
       '<button class="btn small" id="htWhClr"' + (sel.length ? '' : ' disabled') + '>ล้างคลัง</button>' +
@@ -3928,7 +3928,7 @@ function whShort(w) { return whIcon(w) + ' ' + kdPubWhShort(w); }
 function whIcon(w) {
   var n = String(w || '').toLowerCase(), a = '', b = '';
   if (/auto/.test(n)) a = '🚗'; else if (/electr/.test(n)) a = '⚡';
-  if (/assembl/.test(n)) b = '🔧'; else if (/packag/.test(n)) b = '📦'; else if (/\bfg\b|finished/.test(n)) b = '✅';
+  if (/assembl/.test(n)) b = '🔧'; else if (/packag/.test(n)) b = '📦'; else if (/\bfg\b|finished/.test(n) && !/semi-finished/.test(n)) b = '✅';
   else if (/customer/.test(n)) b = '🤝'; else if (/purchas/.test(n)) b = '🛒'; else if (/raw/.test(n)) b = '🧱';
   else if (/scrap/.test(n)) b = '♻️'; else if (/return|reject|defect|\bng\b/.test(n)) b = '⛔'; else if (/semi/.test(n)) b = '⚙️';
   return (a + b) || '🏭';
@@ -3949,7 +3949,8 @@ function whNames() {
   var o = {};
   (KD.rows || []).forEach(function (r) { if (r[7]) o[r[7]] = 1; });
   Object.keys(HT.whs || {}).forEach(function (c) { o[HT.whs[c]] = 1; });
-  return Object.keys(o).sort(function (a, b) { return kdPubWhShort(a) < kdPubWhShort(b) ? -1 : 1; });
+  (typeof WH_LIST !== 'undefined' && WH_LIST || []).forEach(function (x) { var hit = Object.keys(o).some(function (k) { return whCk(k) && whCk(k)[0] === x[1]; }); if (!hit) o[x[0]] = 1; }); // คลังตามไฟล์ Warehouse ครบทุกคลัง
+  return Object.keys(o).sort(function (a, b) { return whCkNum(a) - whCkNum(b) || (kdPubWhShort(a) < kdPubWhShort(b) ? -1 : 1); });
 }
 function whCellBar(c) { var w = whOf(c); return w ? '<i class="whb" style="background:' + whColor(w) + '"></i>' : ''; }
 // ป้ายชื่อคลังที่หัวแถวชั้นวาง (จำนวนช่องต่อคลัง)
@@ -7735,31 +7736,39 @@ function exportKdXfer() {
 // ======================= Public area (ของที่ Kingdee ยังไม่ได้ลงช่อง) =======================
 var KDP = { open: false, wh: '', n: 50, q: '' };
 // ชื่อคลัง Kingdee → รหัสคลัง + ชื่อตามไฟล์ Warehouse (Copy of WH202612161: คอลัมน์ B รหัส · คอลัมน์ A ชื่อ)
-var WH_CK = {
-  'customer supplied material warehouse': ['CK003', 'Customer-provided Warehouse'],
-  'semi-finished product warehouse-waiting assembly': ['CK009', 'Awaiting asse'],
-  'raw material warehouse': ['CK001', 'Raw Material'],
-  'purchased parts warehouse': ['CK002', 'Purchased Parts Warehouse'],
-  'defective warehouse': ['CK0024', 'Reject Warehouse'],
-  'scrap warehouse': ['CK0025', 'Scrap Warehouse'],
-  'electronic-finished product warehouse': ['CK0020', 'FG-Electrical'],
-  'automobile-finished product warehouse': ['CK0021', 'FG-Autopart'],
-  'aluminum die casting-finished product warehouse': ['CK0022', 'FG-ADC'],
-  'semi-finished product warehouse-waiting outsourcing': ['CK0010', 'Awaiting Outsourcing'],
-  'semi-finished product warehouse after plating': ['CK0014', 'Finishied Post-Planting Semi-Finishied'],
-  'electric semi-finished product warehouse-waiting packaging': ['CK0015', 'Electrical - Pending Next Process'],
-  'automobile semi-finished product warehouse-waiting packaging': ['CK0016', 'Autopart - Pending Next Process'],
-  'semi-finished product warehouse-waiting stamping': ['CK005', 'Awaiting Stamping'],
-  'semi-finished product warehouse-waiting bending': ['CK006', 'Awaiting Bending'],
-  'semi-finished product warehouse-waiting welding': ['CK007', 'Awaiting Wending'],
-  'automobile semi-finished product warehouse-waiting picking': ['CK0018', 'Sorting Warehouse-Autopart'],
-  'semi-finished product warehouse-waiting powder coating': ['CK008', 'Awaiting Coating'],
-  'aluminum die casting semi-finished product warehouse-waiting grinding': ['CK0011', 'Pending Grinding Warehouse-ADC'],
-  'aluminum die casting semi-finished product warehouse-waiting cnc': ['CK0012', 'CNC Warehouse-ADC'],
-  'aluminum die casting semi-finished product warehouse-waiting packaging': ['CK0017', 'ADC - Pending Next Process'],
-  'aluminum die casting semi-finished product warehouse-waiting picking': ['CK0019', 'Sorting Warehouse-ADC']
-};
+// รายชื่อคลังตามไฟล์ Warehouse (Copy of WH202612161: คอลัมน์ B รหัส · คอลัมน์ A ชื่อ) ครบทุกคลัง → [ชื่อใน Kingdee, รหัส, ชื่อตามไฟล์]
+// คลังที่ไม่พบใน Kingdee ใช้ชื่อตามไฟล์เป็นชื่อคลัง
+var WH_LIST = [
+  ['Raw Material Warehouse', 'CK001', 'Raw Material'],
+  ['Purchased parts warehouse', 'CK002', 'Purchased Parts Warehouse'],
+  ['Customer Supplied Material Warehouse', 'CK003', 'Customer-provided Warehouse'],
+  ['Auxiliary Materials Warehouse', 'CK004', 'Auxiliary Materials Warehouse'],
+  ['Semi-finished Product Warehouse-Waiting Stamping', 'CK005', 'Awaiting Stamping'],
+  ['Semi-finished Product Warehouse-Waiting Bending', 'CK006', 'Awaiting Bending'],
+  ['Semi-finished Product Warehouse-Waiting Welding', 'CK007', 'Awaiting Wending'],
+  ['Semi-finished Product Warehouse-Waiting Powder Coating', 'CK008', 'Awaiting Coating'],
+  ['Semi-finished Product Warehouse-Waiting Assembly', 'CK009', 'Awaiting asse'],
+  ['Semi-finished Product Warehouse-Waiting Outsourcing', 'CK0010', 'Awaiting Outsourcing'],
+  ['Aluminum Die Casting Semi-Finished Product Warehouse-Waiting Grinding', 'CK0011', 'Pending Grinding Warehouse-ADC'],
+  ['Aluminum Die Casting Semi-Finished Product Warehouse-Waiting CNC', 'CK0012', 'CNC Warehouse-ADC'],
+  ['Outsourcing', 'CK013', 'Outsourcing'],
+  ['Semi-finished Product Warehouse After Plating', 'CK0014', 'Finishied Post-Planting Semi-Finishied'],
+  ['Electric Semi-finished Product Warehouse-Waiting Packaging', 'CK0015', 'Electrical - Pending Next Process'],
+  ['Automobile Semi-finished Product Warehouse-Waiting Packaging', 'CK0016', 'Autopart - Pending Next Process'],
+  ['Aluminum Die Casting Semi-Finished Product Warehouse-Waiting Packaging', 'CK0017', 'ADC - Pending Next Process'],
+  ['Automobile Semi-finished Product Warehouse-Waiting Picking', 'CK0018', 'Sorting Warehouse-Autopart'],
+  ['Aluminum Die Casting Semi-Finished Product Warehouse-Waiting Picking', 'CK0019', 'Sorting Warehouse-ADC'],
+  ['Electronic-Finished Product Warehouse', 'CK0020', 'FG-Electrical'],
+  ['Automobile-Finished Product Warehouse', 'CK0021', 'FG-Autopart'],
+  ['Aluminum Die Casting-Finished Product Warehouse', 'CK0022', 'FG-ADC'],
+  ['Slow-moving Parts Warehouse', 'CK0023', 'Slow-moving Parts Warehouse'],
+  ['Defective Warehouse', 'CK0024', 'Reject Warehouse'],
+  ['Scrap Warehouse', 'CK0025', 'Scrap Warehouse']
+];
+var WH_CK = {};
+WH_LIST.forEach(function (x) { WH_CK[x[0].toLowerCase()] = [x[1], x[2]]; WH_CK[(x[1] + ' ' + x[2]).toLowerCase()] = [x[1], x[2]]; });
 function whCk(w) { return (WH_CK || {})[String(w || '').trim().toLowerCase()] || null; }
+function whCkNum(w) { var c = whCk(w); return c ? Number(c[0].replace(/\D/g, '')) : 1e9; }
 function kdPubWhShort(w) { var c = whCk(w); if (c) return c[0] + ' ' + c[1]; return String(w || '').replace(/ ?Warehouse/ig, '').replace(/Semi-finished Product/i, 'Semi').replace(/Finished Product/i, 'FG').trim(); }
 function kdPubRows() {
   var q = KDP.q.trim().toUpperCase().split(/\s+/).filter(String);
