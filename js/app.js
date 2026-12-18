@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1258'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1302'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6582,11 +6582,11 @@ function stkDashRows(v) {
     : SDB.sort === 'k' ? function (a, b) { return b.k - a.k || (a.part < b.part ? -1 : 1); }
     : function (a, b) { return (a.n ? 0 : 1) - (b.n ? 0 : 1) || Math.abs(b.n ? b.diff : b.k) - Math.abs(a.n ? a.diff : a.k) || (a.part < b.part ? -1 : 1); }); // นับแล้วขึ้นก่อน (Diff มากสุด) แล้วค่อยยังไม่นับ
 }
-function stkDashRowHtml(e) {
+function stkDashRowHtml(e, i) {
   var pct = e.k > 0 ? Math.min(100, Math.round(e.a / e.k * 100)) : (e.a ? 100 : 0);
   var dcls = e.st === 'ok' ? 'sdb-ok' : e.st === 'short' ? 'sdb-short' : e.st === 'over' ? 'sdb-over' : 'muted';
   var whs = Object.keys(e.whs).map(kdPubWhShort).join(', ');
-  return '<tr class="sdbr-' + e.st + '"><td><b>' + esc(e.part) + '</b> ' + SDB_ST[e.st][0] + (e.name ? '<br><span class="small">' + esc(e.name) + (e.spec ? ' <span class="kd-spec">' + esc(e.spec) + '</span>' : '') + '</span>' : '') +
+  return '<tr class="sdbr-' + e.st + '"><td class="sdb-no">' + (i + 1) + '</td><td><b>' + esc(e.part) + '</b> ' + SDB_ST[e.st][0] + (e.name ? '<br><span class="small">' + esc(e.name) + (e.spec ? ' <span class="kd-spec">' + esc(e.spec) + '</span>' : '') + '</span>' : '') +
       (whs ? '<br><span class="small muted">' + esc(whs) + '</span>' : '') + '</td>' +
     '<td class="num"><b>' + kdFmt(e.k) + '</b><br><span class="small muted">ช่อง ' + kdFmt(e.kLoc) + (e.kPub ? ' · Public ' + kdFmt(e.kPub) : '') + '</span></td>' +
     '<td class="num"><b>' + (e.n ? kdFmt(e.a) : '—') + '</b>' + (e.n ? '<br><span class="small muted">ช่อง ' + kdFmt(e.aLoc) + (e.aPub ? ' · Public ' + kdFmt(e.aPub) : '') + (e.aTag ? ' · กอง ' + kdFmt(e.aTag) : '') + '</span>' : '') +
@@ -6615,7 +6615,7 @@ function renderStockDash() {
       '<select id="sdbSort" class="field sdb-sort"><option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option></select>' +
       '<button type="button" class="btn small" id="sdbXlsx">⬇ Excel</button></div>' +
     '<div class="small muted">' + rows.length.toLocaleString('en-US') + ' พาร์ท · Diff = นับได้ − Kingdee</div>' +
-    (rows.length ? '<div class="sdb-scroll"><table class="kd-table sdb-t"><thead><tr><th>พาร์ท</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' +
+    (rows.length ? '<div class="sdb-scroll"><table class="kd-table sdb-t"><thead><tr><th class="sdb-no">#</th><th>พาร์ท</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' +
       rows.slice(0, SDB.n).map(stkDashRowHtml).join('') + '</tbody></table></div>' : '<div class="muted small center pad">ไม่มีรายการ</div>') +
     (rows.length > SDB.n ? '<button type="button" class="btn small" id="sdbMore">ดูเพิ่ม (เหลือ ' + (rows.length - SDB.n).toLocaleString('en-US') + ')</button>' : '') +
   '</section>';
@@ -6633,13 +6633,13 @@ function exportStockDash(rows) {
   if (!rows.length) { toast('ไม่มีรายการ'); return; }
   loadScriptOnce(XLSX_URL).then(function () {
     var wb = XLSX.utils.book_new();
-    var ws = XLSX.utils.json_to_sheet(rows.map(function (e) {
-      return { 'รหัส': e.part, 'ชื่อ': e.name, 'Spec': e.spec, 'คลัง': Object.keys(e.whs).join(', '), 'หน่วย': e.unit,
+    var ws = XLSX.utils.json_to_sheet(rows.map(function (e, i) {
+      return { 'ลำดับ': i + 1, 'รหัส': e.part, 'ชื่อ': e.name, 'Spec': e.spec, 'คลัง': Object.keys(e.whs).join(', '), 'หน่วย': e.unit,
         'Kingdee ในช่อง': e.kLoc, 'Kingdee Public': e.kPub, 'Kingdee รวม': e.k,
         'นับได้ ในช่อง': e.aLoc, 'นับได้ Public': e.aPub, 'นับได้ กอง': e.aTag, 'นับได้ รวม': e.n ? e.a : '',
         'Diff (นับได้−Kingdee)': e.n ? e.diff : '', 'สถานะ': SDB_ST[e.st][1], 'ช่องที่นับแล้ว': Object.keys(e.clocs).length, 'ช่องใน Kingdee': Object.keys(e.locs).length };
     }));
-    ws['!cols'] = [14, 28, 16, 30, 6, 12, 12, 12, 12, 12, 10, 12, 14, 10, 10, 10].map(function (w) { return { wch: w }; });
+    ws['!cols'] = [6, 14, 28, 16, 30, 6, 12, 12, 12, 12, 12, 10, 12, 14, 10, 10, 10].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws, 'ยอดรวมต่อพาร์ท');
     XLSX.writeFile(wb, 'StockDashboard_' + workDay() + '.xlsx');
   }, function () { toast('โหลดตัวสร้าง Excel ไม่ได้ (ต้องต่ออินเทอร์เน็ต)', 3000); });
