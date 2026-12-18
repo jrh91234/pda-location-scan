@@ -120,8 +120,9 @@ function doPost(e) {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     const fn = API_ACTIONS[req.action];
     if (!fn) throw new Error('ไม่รู้จักคำสั่ง: ' + req.action);
-    if (!READ_ACTION_RE.test(String(req.action)) && req.action !== 'setGeofence') geoGuard_(req.geo); // นอกพื้นที่ปฏิบัติงาน → ไม่รับการบันทึก
-    if (!READ_ACTION_RE.test(String(req.action)) && !/^(userLogin|admin)/.test(String(req.action)) && req.action !== 'setGeofence') userGuard_(req.auth); // บังคับล็อกอิน → ต้องมี token ที่ยังใช้ได้
+    const isRead = READ_ACTION_RE.test(String(req.action)) || /^scrap(List|Get|Timeline|Departments)$/.test(String(req.action)); // ดูข้อมูลอย่างเดียว → ไม่ตรวจพื้นที่/ล็อกอิน
+    if (!isRead && req.action !== 'setGeofence') geoGuard_(req.geo); // นอกพื้นที่ปฏิบัติงาน → ไม่รับการบันทึก
+    if (!isRead && !/^(userLogin|admin)/.test(String(req.action)) && req.action !== 'setGeofence') userGuard_(req.auth); // บังคับล็อกอิน → ต้องมี token ที่ยังใช้ได้
     out = { ok: true, data: fn.apply(null, Array.isArray(req.args) ? req.args : []) };
     if (!READ_ACTION_RE.test(String(req.action))) bumpCountVer_(); // มีการเขียน → เครื่องอื่นรู้ทันทีว่าต้องดึงใหม่
   } catch (err) {
