@@ -1522,7 +1522,7 @@ function countAdopt_(round) {
 function setCountAdopt(loc, pass, by, pin) {
   if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
   loc = clean_(loc, 30);
-  if (!/^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/.test(loc) && !/^(PUB|TAG)-[A-Z0-9][A-Z0-9_-]{0,30}$/.test(loc)) throw new Error('Location ไม่ถูกต้อง');
+  if (!/^[A-Z]{2}-\d{2}(?:-\d{2}[A-Z]?)?$/.test(loc) && !/^(PUB|TAG)-[A-Z0-9][A-Z0-9_-]{0,30}$/.test(loc)) throw new Error('Location ไม่ถูกต้อง');
   pass = Math.max(0, Math.min(99, Math.floor(Number(pass) || 0)));
   const ss = book_();
   let sh = ss.getSheetByName(ADOPT_SHEET);
@@ -1582,7 +1582,7 @@ function getCountRoundView(roundStart) {
 /** กด / ยกเลิก "นับช่องนี้เสร็จ" · pass 2 = นับซ้ำ */
 function markBinCounted(loc, done, by, pass, mid) {
   loc = clean_(loc, 30); mid = clean_(mid, 64);
-  if (!/^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/.test(loc) && !/^(PUB|TAG)-[A-Z0-9][A-Z0-9_-]{0,30}$/.test(loc)) throw new Error('Location ไม่ถูกต้อง');
+  if (!/^[A-Z]{2}-\d{2}(?:-\d{2}[A-Z]?)?$/.test(loc) && !/^(PUB|TAG)-[A-Z0-9][A-Z0-9_-]{0,30}$/.test(loc)) throw new Error('Location ไม่ถูกต้อง');
   // ล็อกสั้น ๆ กันสองเครื่องเขียนแถวเดียวกันทับกัน · mid = รหัสคำสั่งจากเครื่อง (ส่งซ้ำได้ ไม่บันทึกซ้ำ)
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -2318,7 +2318,7 @@ function adminMoveCountScans(scanIds, newLoc, newPass, by, pin) {
   if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
   const loc = clean_(newLoc, 40).toUpperCase(), who = clean_(by, 60);
   if (!who) throw new Error('กรุณาระบุชื่อ');
-  if (!/^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/.test(loc) && !/^(PUB|TAG)-[A-Z0-9][A-Z0-9_-]{0,30}$/.test(loc)) throw new Error('Location ปลายทางไม่ถูกต้อง');
+  if (!/^[A-Z]{2}-\d{2}(?:-\d{2}[A-Z]?)?$/.test(loc) && !/^(PUB|TAG)-[A-Z0-9][A-Z0-9_-]{0,30}$/.test(loc)) throw new Error('Location ปลายทางไม่ถูกต้อง');
   const pass = Math.max(1, Math.min(99, Math.floor(Number(newPass) || 1)));
   const want = {};
   (Array.isArray(scanIds) ? scanIds : [scanIds]).slice(0, 500).forEach(function (x) { want[clean_(x, 64)] = 1; });
@@ -2349,7 +2349,7 @@ function adminMoveCountScans(scanIds, newLoc, newPass, by, pin) {
 // ทำซ้ำได้: รายการที่โอนไปแล้วและยอดยังตรงกัน จะไม่ถูกแตะ
 const XFER_SHEET = 'CountTransfers';
 const XFER_HEADERS = ['at', 'round_start', 'location', 'pass', 'items', 'qty_total', 'removed', 'added', 'by'];
-const XFER_BIN_RE = /^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/;
+const XFER_BIN_RE = /^[A-Z]{2}-\d{2}(?:-\d{2}[A-Z]?)?$/;
 function xferSheet_() {
   const ss = book_();
   let sh = ss.getSheetByName(XFER_SHEET);
@@ -2620,7 +2620,7 @@ const KD_SNAP_SHEET = 'KingdeeSnap';
 const KD_SNAP_HEADERS = ['key', 'location', 'part_code', 'lot_no', 'qty', 'unit', 'part_name'];
 const KD_MOVE_SHEET = 'KingdeeMoves';
 const KD_MOVE_HEADERS = ['at', 'type', 'part_code', 'lot_no', 'location_from', 'location_to', 'qty', 'unit', 'part_name', 'detected_at'];
-const KD_BIN_RE = /^[A-Z]{2}-\d{2}-\d{2}[A-Z]$/;
+const KD_BIN_RE = /^[A-Z]{2}-\d{2}(?:-\d{2}[A-Z]?)?$/;
 
 /** รันครั้งเดียวจาก editor: ขอสิทธิ์ + ตั้งเวลาดึงทุก 10 นาที + ดึงรอบแรก */
 function setupKingdeeTrigger() {
