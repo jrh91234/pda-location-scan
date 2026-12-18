@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-1221'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261218-1223'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3950,6 +3950,7 @@ function whNames() {
   (KD.rows || []).forEach(function (r) { if (r[7]) o[r[7]] = 1; });
   Object.keys(HT.whs || {}).forEach(function (c) { o[HT.whs[c]] = 1; });
   (typeof WH_LIST !== 'undefined' && WH_LIST || []).forEach(function (x) { var hit = Object.keys(o).some(function (k) { return whCk(k) && whCk(k)[0] === x[1]; }); if (!hit) o[x[0]] = 1; }); // คลังตามไฟล์ Warehouse ครบทุกคลัง
+  (typeof WH_KD_ONLY !== 'undefined' && WH_KD_ONLY || []).forEach(function (w) { o[w] = 1; }); // + คลังใน Kingdee ที่ยังไม่มีรหัส CK
   return Object.keys(o).sort(function (a, b) { return whCkNum(a) - whCkNum(b) || (kdPubWhShort(a) < kdPubWhShort(b) ? -1 : 1); });
 }
 function whCellBar(c) { var w = whOf(c); return w ? '<i class="whb" style="background:' + whColor(w) + '"></i>' : ''; }
@@ -7745,14 +7746,14 @@ var WH_LIST = [
   ['Auxiliary Materials Warehouse', 'CK004', 'Auxiliary Materials Warehouse'],
   ['Semi-finished Product Warehouse-Waiting Stamping', 'CK005', 'Awaiting Stamping'],
   ['Semi-finished Product Warehouse-Waiting Bending', 'CK006', 'Awaiting Bending'],
-  ['Semi-finished Product Warehouse-Waiting Welding', 'CK007', 'Awaiting Wending'],
+  ['Semi-finished Product Warehouse-Waiting Welding', 'CK007', 'Awaiting Welding'],
   ['Semi-finished Product Warehouse-Waiting Powder Coating', 'CK008', 'Awaiting Coating'],
-  ['Semi-finished Product Warehouse-Waiting Assembly', 'CK009', 'Awaiting asse'],
+  ['Semi-finished Product Warehouse-Waiting Assembly', 'CK009', 'Awaiting Assembly'],
   ['Semi-finished Product Warehouse-Waiting Outsourcing', 'CK0010', 'Awaiting Outsourcing'],
   ['Aluminum Die Casting Semi-Finished Product Warehouse-Waiting Grinding', 'CK0011', 'Pending Grinding Warehouse-ADC'],
   ['Aluminum Die Casting Semi-Finished Product Warehouse-Waiting CNC', 'CK0012', 'CNC Warehouse-ADC'],
   ['Outsourcing', 'CK013', 'Outsourcing'],
-  ['Semi-finished Product Warehouse After Plating', 'CK0014', 'Finishied Post-Planting Semi-Finishied'],
+  ['Semi-finished Product Warehouse After Plating', 'CK0014', 'Semi-Finished After Plating'],
   ['Electric Semi-finished Product Warehouse-Waiting Packaging', 'CK0015', 'Electrical - Pending Next Process'],
   ['Automobile Semi-finished Product Warehouse-Waiting Packaging', 'CK0016', 'Autopart - Pending Next Process'],
   ['Aluminum Die Casting Semi-Finished Product Warehouse-Waiting Packaging', 'CK0017', 'ADC - Pending Next Process'],
@@ -7765,6 +7766,8 @@ var WH_LIST = [
   ['Defective Warehouse', 'CK0024', 'Reject Warehouse'],
   ['Scrap Warehouse', 'CK0025', 'Scrap Warehouse']
 ];
+// คลังที่มีใน Kingdee แต่ไม่มีในไฟล์ Warehouse (ยังไม่มีรหัส CK) → ให้เลือกได้ด้วย ชื่อตาม Kingdee
+var WH_KD_ONLY = ['Sealed Inventory Warehouse', 'Subcontract-Workshop Warehouse', 'Outsourced Sealed Warehouse', 'H9 Assembly-Workshop Warehouse', 'H9组装-线边库', 'Semi-finished Product Warehouse-Waiting Screening'];
 var WH_CK = {};
 WH_LIST.forEach(function (x) { WH_CK[x[0].toLowerCase()] = [x[1], x[2]]; WH_CK[(x[1] + ' ' + x[2]).toLowerCase()] = [x[1], x[2]]; });
 function whCk(w) { return (WH_CK || {})[String(w || '').trim().toLowerCase()] || null; }
