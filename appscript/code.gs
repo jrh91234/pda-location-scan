@@ -28,7 +28,7 @@ const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outSca
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels, setTagDepts: setTagDepts, getHeights: getHeights, setHeights: setHeights,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
   scrapCreate: scrapCreate, scrapList: scrapList, scrapGet: scrapGet, scrapUpdate: scrapUpdate, scrapSetStatus: scrapSetStatus,
-  getSaleTrucks: getSaleTrucks, setSaleTrucks: setSaleTrucks, saveSaleScans: saveSaleScans, listSaleScans: listSaleScans, deleteSaleScan: deleteSaleScan, updateSaleQty: updateSaleQty,
+  getSaleTrucks: getSaleTrucks, setSaleTrucks: setSaleTrucks, saveSaleScans: saveSaleScans, listSaleScans: listSaleScans, findSaleByQr: findSaleByQr, deleteSaleScan: deleteSaleScan, updateSaleQty: updateSaleQty,
   scrapDelete: scrapDelete, scrapTimeline: scrapTimeline, scrapShipMany: scrapShipMany, scrapDepartments: scrapDepartments, scrapAddDepartment: scrapAddDepartment };
 
 // ===== รองรับคนนับพร้อมกันเยอะ: เลขเวอร์ชันข้อมูล + แคชผลลัพธ์ (ไม่ต้องอ่านชีตทุกครั้งที่มีคนถาม) =====
@@ -3755,7 +3755,7 @@ function setSaleTrucks(list, by, pin) {
   return getSaleTrucks();
 }
 
-/** บันทึกการสแกนขึ้นรถ · scan_id จากเครื่อง → ส่งซ้ำได้ (idempotent) · QR เดียวกันขึ้นรถแล้วในวันทำงานเดียวกัน → duplicate (ยกเว้น allow_dup) */
+/** บันทึกการสแกนขึ้นรถ · scan_id จากเครื่อง → ส่งซ้ำได้ (idempotent) · QR เดียวกันเคยสแกนขายแล้ว (ทุกวัน) → duplicate บอกรถ/วันที่ (ยกเว้น allow_dup) */
 function saveSaleScans(items) {
   if (!Array.isArray(items) || !items.length) return [];
   if (items.length > MAX_BATCH) throw new Error('ส่งได้ครั้งละไม่เกิน ' + MAX_BATCH + ' รายการ');
@@ -3765,7 +3765,7 @@ function saveSaleScans(items) {
     const sh = saleSheet_(), rows = readSale_(sh), byId = {}, activeByQr = {};
     rows.forEach(function (r) {
       byId[String(r.scan_id)] = 1;
-      if (String(r.status) !== 'deleted') activeByQr[String(r.qr_raw) + '|' + toSaleClient_(r).work_date] = r;
+      if (String(r.status) !== 'deleted') activeByQr[String(r.qr_raw)] = r;
     });
     const now = new Date(), results = [], toAppend = [];
     items.forEach(function (it) {
@@ -3775,7 +3775,7 @@ function saveSaleScans(items) {
       if (chk.fixed && chk.parsed) Object.assign(it, chk.parsed);
       if (byId[id]) { results.push({ scan_id: id, result: 'exists' }); return; }
       const sa = it.scanned_at ? new Date(it.scanned_at) : now, at = isNaN(sa.getTime()) ? now : sa, wd = saleWorkDate_(at);
-      const dup = saleIsManual_(qr) ? null : activeByQr[qr + '|' + wd];
+      const dup = saleIsManual_(qr) ? null : activeByQr[qr];
       if (dup && !it.allow_dup) { results.push({ scan_id: id, result: 'duplicate', existing: toSaleClient_(dup) }); return; }
       const qty = it.qty === '' || it.qty == null || isNaN(Number(it.qty)) ? '' : Number(it.qty);
       const rec = { scan_id: id, work_date: wd, truck: truck, scanned_at: at, saved_at: now, qr_raw: qr,
@@ -3783,7 +3783,7 @@ function saveSaleScans(items) {
         scanned_by: clean_(it.scanned_by, 60), device: clean_(it.device, 60), status: 'active', deleted_by: '', deleted_at: '', delete_reason: '',
         qty_original: '', edited_by: '', edited_at: '', edit_note: '', note: clean_(it.note, 200) };
       toAppend.push(SALE_HEADERS.map(function (h) { return rec[h]; }));
-      byId[id] = 1; activeByQr[qr + '|' + wd] = rec;
+      byId[id] = 1; activeByQr[qr] = rec;
       results.push({ scan_id: id, result: 'saved', record: toSaleClient_(rec) });
     });
     if (toAppend.length) sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, SALE_HEADERS.length).setValues(toAppend);
@@ -3814,6 +3814,16 @@ function listSaleScans(filter) {
   return { rows: out, total: total };
 }
 
+/** QR นี้เคยสแกนขายแล้วหรือยัง → รายการล่าสุด (รถ · วันที่ · คนสแกน) หรือ null */
+function findSaleByQr(qr) {
+  const t = checkQr_(clean_(qr, 500)).text;
+  if (!t || saleIsManual_(t)) return null;
+  const sh = book_().getSheetByName(SALE_SHEET);
+  if (!sh || sh.getLastRow() < 2) return null;
+  const rows = readSale_(sh);
+  for (let i = rows.length - 1; i >= 0; i--) if (String(rows[i].qr_raw) === t && String(rows[i].status) !== 'deleted') return toSaleClient_(rows[i]);
+  return null;
+}
 function saleRow_(sh, id) {
   const row = readSale_(sh).filter(function (r) { return String(r.scan_id) === id; })[0];
   if (!row) throw new Error('ไม่พบรายการนี้ในระบบ');

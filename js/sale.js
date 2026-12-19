@@ -3,7 +3,8 @@
 // รายการที่สแกนอยู่ในเครื่องก่อน (S.saleRecent) แล้วส่งขึ้นเซิร์ฟเวอร์เบื้องหลัง · ออฟไลน์ก็สแกนต่อได้
 // โหลดก่อน app.js (หน้าแรกอาจเป็นหน้านี้) → ห้ามใช้ S / ฟังก์ชันใน app.js ตอนโหลดไฟล์ ใช้ได้เฉพาะในฟังก์ชัน
 var SALE = { truck: '', trucks: null, draft: null, msg: null, syncing: false, srv: null, srvKey: '', loading: false, loadedAt: 0 };
-(function () { try { SALE.truck = localStorage.getItem('pda_sale_truck') || ''; SALE.trucks = JSON.parse(localStorage.getItem('pda_sale_trucks') || 'null'); } catch (e) {} })();
+var SALE_TRUCK_MAX = 30; // รอบรถ คันที่ 1–30 (ไม่ต้องให้แอดมินตั้ง)
+(function () { try { SALE.truck = localStorage.getItem('pda_sale_truck') || ''; } catch (e) {} if (!/^([1-9]|[12]\d|30)$/.test(SALE.truck)) SALE.truck = ''; })();
 
 function saleSetTruck(t) { SALE.truck = t || ''; store('pda_sale_truck', SALE.truck); SALE.srv = null; renderSaleTruck(); renderSaleDraft(); renderSaleList(); saleLoad(true); }
 function saleSaveRecent() {
@@ -13,19 +14,16 @@ function saleSaveRecent() {
 }
 function saleFindRecent(id) { return S.saleRecent.filter(function (r) { return r.scan_id === id; })[0]; }
 function saleSetMsg(type, html) { SALE.msg = { type: type, text: html }; renderSaleMsg(); }
-function saleTruckList() { return (SALE.trucks || []).map(function (t) { return t.name; }); }
-function saleTruckOf(text) { // สแกน/พิมพ์ชื่อรถที่อยู่ในรายการ → เลือกรถคันนั้น
-  var raw = String(text || '').trim().toUpperCase(), c = raw.replace(/^(CAR|TRUCK)[-:]/, ''), k = function (x) { return x.replace(/[\s-]/g, ''); };
-  if (!c || c.length > 40) return '';
-  return saleTruckList().filter(function (n) { n = n.toUpperCase(); return n === c || k(n) === k(c); })[0] || '';
+function saleTruckList() { var o = []; for (var i = 1; i <= SALE_TRUCK_MAX; i++) o.push(String(i)); return o; }
+function saleTruckName(t) { return t ? 'รถคันที่ ' + t : ''; }
+// สแกน/พิมพ์ "รถ 5" · "คันที่ 5" · "รถคันที่ 5" · "CAR-5" → เลือกรถคันที่ 5 (ตัวเลขอย่างเดียวไม่นับ — กันชนกับรหัสพาร์ท)
+function saleTruckOf(text) {
+  var t = String(text || '').trim().toUpperCase().replace(/\s+/g, ''), m = t.match(/^(?:(?:CAR|TRUCK)[-:]?|รถ(?:คันที่)?|คันที่)(\d{1,2})$/);
+  var n = m ? Number(m[1]) : 0;
+  return n >= 1 && n <= SALE_TRUCK_MAX ? String(n) : '';
 }
-function saleLoadTrucks() {
-  if (!apiUrl()) return;
-  api('getSaleTrucks').then(function (d) {
-    SALE.trucks = d.trucks || []; storeJson('pda_sale_trucks', SALE.trucks);
-    if (S.view === 'sale') renderSaleTruck();
-  }, function () {});
-}
+// วันทำงาน yyyy-MM-dd → 18/12/69
+function saleDateText(wd) { var m = String(wd || '').match(/^(\d{4})-(\d\d)-(\d\d)/); return m ? m[3] + '/' + m[2] + '/' + String(Number(m[1]) + 543).slice(-2) : ''; }
 
 // ---------- หน้า ----------
 function renderSale() {
@@ -60,7 +58,6 @@ function renderSale() {
   };
   $('saleAll').onclick = saleOpenAll;
   $('saleXlsx').onclick = saleExportAsk;
-  if (!SALE.trucks || Date.now() - (saleLoadTrucks.at || 0) > 60000) { saleLoadTrucks.at = Date.now(); saleLoadTrucks(); }
   renderSaleTruck(); renderSaleDraft(); renderSaleMsg(); renderSaleSync(); renderSaleList();
   saleLoad();
   focusScan();
@@ -69,59 +66,24 @@ function renderSaleParts() { if (S.view !== 'sale') { refreshHeader(); return; }
 
 function renderSaleTruck() {
   var el = $('saleTruck'); if (!el) return;
-  var t = SALE.truck, known = !t || !SALE.trucks || saleTruckList().indexOf(t) >= 0;
+  var t = SALE.truck;
   el.className = 'loc-card' + (t ? '' : ' empty');
   el.innerHTML = t
-    ? '<div class="loc-label">🚚 รถที่กำลังขึ้นของ</div><div class="loc-code">' + esc(t) + '</div>' +
-        (known ? '' : '<div class="small warn-text">⚠ รถคันนี้ไม่อยู่ในรายการแล้ว</div>') +
-        '<button class="btn" id="saleTruckBtn">เปลี่ยนรถ</button>'
-    : '<div class="loc-label warn-text">ยังไม่ได้เลือกรถ</div><div class="loc-hint">เลือกรถที่จะขึ้นของก่อนสแกน</div><button class="btn primary" id="saleTruckBtn">🚚 เลือกรถ</button>';
+    ? '<div class="loc-label">🚚 รอบรถที่กำลังขึ้นของ</div><div class="loc-code">' + esc(saleTruckName(t)) + '</div><button class="btn" id="saleTruckBtn">เปลี่ยนคัน</button>'
+    : '<div class="loc-label warn-text">ยังไม่ได้เลือกรถ</div><div class="loc-hint">เลือกรอบรถ (คันที่ 1–' + SALE_TRUCK_MAX + ') ก่อนสแกน</div><button class="btn primary" id="saleTruckBtn">🚚 เลือกรถ</button>';
   $('saleTruckBtn').onclick = saleOpenTruckPicker;
 }
 function saleOpenTruckPicker() {
-  var list = SALE.trucks || [];
-  openModal('<h3>🚚 เลือกรถ</h3>' +
-    (list.length ? '<div class="sale-trucks">' + list.map(function (t) {
-      return '<button type="button" class="btn sale-truck' + (t.name === SALE.truck ? ' primary' : '') + '" data-truck="' + esc(t.name) + '"><b>' + esc(t.name) + '</b>' + (t.note ? '<span class="small">' + esc(t.note) + '</span>' : '') + '</button>';
-    }).join('') + '</div>'
-      : '<p class="muted">' + (SALE.trucks ? 'ยังไม่มีรายการรถ — ให้แอดมินเพิ่มรถก่อน' : 'กำลังโหลดรายการรถ…') + '</p>') +
-    '<div class="actions">' + '<button class="btn" id="saleTrMng">⚙ จัดการรายการรถ (แอดมิน)</button><button class="btn" id="mCancel">ปิด</button></div>');
+  var cnt = {}, t0 = today();
+  ((SALE.srv && SALE.srv.day === t0 && SALE.srv.all) || []).forEach(function (r) { cnt[r.truck] = (cnt[r.truck] || 0) + 1; });
+  S.saleRecent.forEach(function (r) { if (r.status === 'pending' && workDay(r.scanned_at) === t0) cnt[r.truck] = (cnt[r.truck] || 0) + 1; });
+  openModal('<h3>🚚 เลือกรอบรถ</h3><p class="small muted">ตัวเลขเล็ก = จำนวนกล่องที่ขึ้นคันนั้นแล้ววันนี้</p><div class="sale-trucks">' + saleTruckList().map(function (n) {
+      return '<button type="button" class="btn sale-truck' + (n === SALE.truck ? ' primary' : '') + (cnt[n] ? ' has' : '') + '" data-truck="' + n + '"><b>' + n + '</b><span class="small">' + (cnt[n] ? cnt[n] + ' กล่อง' : '&nbsp;') + '</span></button>';
+    }).join('') + '</div><div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
-  $('saleTrMng').onclick = function () { if (adminOn()) saleManageTrucks(); else adminAsk(saleManageTrucks); };
   Array.prototype.forEach.call(document.querySelectorAll('[data-truck]'), function (b) {
-    b.onclick = function () { closeModal(); saleSetTruck(b.getAttribute('data-truck')); beep(true); saleSetMsg('ok', '🚚 รถ: <b>' + esc(SALE.truck) + '</b> — สแกนกล่องที่ขึ้นรถได้เลย'); };
+    b.onclick = function () { closeModal(); saleSetTruck(b.getAttribute('data-truck')); beep(true); saleSetMsg('ok', '🚚 <b>' + esc(saleTruckName(SALE.truck)) + '</b> — สแกนกล่องที่ขึ้นรถได้เลย'); };
   });
-}
-function saleManageTrucks() {
-  var list = (SALE.trucks || []).map(function (t) { return { name: t.name, note: t.note || '' }; });
-  function draw() {
-    openModal('<h3>⚙ รายการรถ (แอดมิน)</h3><p class="small muted">ใช้ร่วมกันทุกเครื่อง · ลบรถออกจากรายการแล้ว รายการที่สแกนไปแล้วไม่หาย</p>' +
-      (list.length ? list.map(function (t, i) {
-        return '<div class="sale-tr-row"><b>' + esc(t.name) + '</b>' + (t.note ? ' <span class="small muted">' + esc(t.note) + '</span>' : '') +
-          ' <button type="button" class="btn small danger" data-trdel="' + i + '">ลบ</button></div>';
-      }).join('') : '<p class="muted">ยังไม่มีรถ</p>') +
-      '<label>เพิ่มรถ (ทะเบียน / ชื่อ)</label><input id="trName" class="field" maxlength="40" placeholder="เช่น 70-1234 หรือ รถ 6 ล้อ คันที่ 1">' +
-      '<label>หมายเหตุ (ไม่บังคับ)</label><input id="trNote" class="field" maxlength="60" placeholder="เช่น คนขับ / เส้นทาง">' +
-      '<div class="actions"><button class="btn" id="trAdd">➕ เพิ่ม</button><button class="btn primary" id="trSave">💾 บันทึกรายการรถ</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
-    $('mCancel').onclick = closeModal;
-    Array.prototype.forEach.call(document.querySelectorAll('[data-trdel]'), function (b) { b.onclick = function () { list.splice(Number(b.getAttribute('data-trdel')), 1); draw(); }; });
-    $('trAdd').onclick = function () {
-      var n = $('trName').value.trim(), note = $('trNote').value.trim();
-      if (!n) { toast('ใส่ทะเบียน / ชื่อรถ'); $('trName').focus(); return; }
-      if (list.some(function (t) { return t.name.toUpperCase() === n.toUpperCase(); })) { toast('มีรถชื่อนี้แล้ว'); return; }
-      list.push({ name: n, note: note }); draw(); setTimeout(function () { if ($('trName')) $('trName').focus(); }, 50);
-    };
-    $('trName').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('trAdd').click(); } });
-    $('trSave').onclick = function () {
-      var n = $('trName').value.trim();
-      if (n && !list.some(function (t) { return t.name.toUpperCase() === n.toUpperCase(); })) list.push({ name: n, note: $('trNote').value.trim() }); // พิมพ์แล้วลืมกดเพิ่ม
-      this.disabled = true;
-      api('setSaleTrucks', list, S.user || '', ADMIN_PIN).then(function (d) {
-        SALE.trucks = d.trucks || []; storeJson('pda_sale_trucks', SALE.trucks); closeModal(); renderSaleTruck(); toast('บันทึกรายการรถแล้ว (' + SALE.trucks.length + ' คัน)');
-      }, function (err) { if ($('trSave')) $('trSave').disabled = false; toast(err.message, 3500); });
-    };
-  }
-  draw();
 }
 
 // ---------- รับค่าสแกน ----------
@@ -139,12 +101,13 @@ function saleHandleScan(raw) {
   var chk = checkScan(raw), text = chk.text;
   if (!text) return;
   var tr = saleTruckOf(text);
-  if (tr) { saleSetTruck(tr); beep(true); saleSetMsg('ok', '🚚 รถ: <b>' + esc(tr) + '</b>' + (SALE.draft ? ' — กด <b>บันทึกขึ้นรถ</b>' : ' — สแกนกล่องได้เลย')); return; }
+  if (tr) { saleSetTruck(tr); beep(true); saleSetMsg('ok', '🚚 <b>' + esc(saleTruckName(tr)) + '</b>' + (SALE.draft ? ' — กด <b>บันทึกขึ้นรถ</b>' : ' — สแกนกล่องได้เลย')); return; }
   if (asLocation(text)) { beep(false); saleSetMsg('err', '📍 นี่คือ QR ของ Location (' + esc(asLocation(text)) + ') — หน้านับงานขายไม่ใช้ Location ให้เลือกรถแทน'); return; }
   if (chk.error) { beep(false); SALE.draft = null; renderSaleDraft(); saleSetMsg('err', '❌ ' + esc(chk.error)); return; }
   var p = parseQr(text), replaced = SALE.draft && SALE.draft.qr_raw !== p.qr_raw ? SALE.draft : null;
   SALE.draft = { scan_id: uid(), qr_raw: p.qr_raw, part_code: p.part_code, lot_no: p.lot_no, qty: p.qty, unit: p.unit, pkg_ref: p.pkg_ref, scanned_at: new Date().toISOString(), photos: [] };
   renderSaleDraft();
+  saleCheckSrv(SALE.draft);
   var dup = saleDup(SALE.draft);
   if (dup) { beep(false); saleSetMsg('err', saleDupMsg(dup)); return; }
   beep(true);
@@ -158,33 +121,43 @@ function salePickPart(code) { // พิมพ์หาพาร์ทเอง (
   saleSetMsg('warn', 'เลือก <b>' + esc(code) + '</b> แล้ว — ใส่จำนวน แล้วกด <b>บันทึกขึ้นรถ</b>');
   saleEditQty(null);
 }
-// QR เดียวกันขึ้นรถไปแล้ววันนี้ (เครื่องนี้ หรือที่โหลดจากระบบ)
+// งานนี้ (QR เดียวกัน) สแกนขายไปแล้วหรือยัง — ทุกวัน ไม่ใช่แค่วันนี้: ในเครื่องนี้ · ที่โหลดจากระบบวันนี้ · ผลถามเซิร์ฟเวอร์ (d.srvDup)
 function saleDup(d) {
   if (!d || /^MANUAL\|/.test(d.qr_raw)) return null;
-  var t = today();
-  var mine = S.saleRecent.filter(function (r) { return r.qr_raw === d.qr_raw && r.scan_id !== d.scan_id && (r.status === 'pending' || r.status === 'saved') && workDay(r.scanned_at) === t; })[0];
+  var mine = S.saleRecent.filter(function (r) { return r.qr_raw === d.qr_raw && r.scan_id !== d.scan_id && (r.status === 'pending' || r.status === 'saved'); })[0];
   if (mine) return mine;
-  return ((SALE.srv && SALE.srv.day === t && SALE.srv.all) || []).filter(function (r) { return r.qr_raw === d.qr_raw && r.scan_id !== d.scan_id && r.status !== 'deleted'; })[0] || null;
+  var srv = ((SALE.srv && SALE.srv.all) || []).filter(function (r) { return r.qr_raw === d.qr_raw && r.scan_id !== d.scan_id && r.status !== 'deleted'; })[0];
+  return srv || (d.srvDup && d.srvDup.scan_id !== d.scan_id ? d.srvDup : null);
 }
-function saleDupMsg(dup) {
-  return '⚠ QR นี้ขึ้นรถ <b>' + esc(dup.truck) + '</b> แล้ววันนี้' + (dup.scanned_by ? ' โดย ' + esc(dup.scanned_by) : '') + ' (' + esc(hhmm(dup.scanned_at)) + ')' +
-    ' — ถ้าเป็นคนละกล่อง กด <b>➕ คนละกล่อง บันทึกเพิ่ม</b>';
+function saleDupText(dup) {
+  return 'งานนี้สแกนขายไปแล้ว กับ<b>' + esc(saleTruckName(dup.truck)) + '</b> วันที่ <b>' + esc(saleDateText(dup.work_date || workDay(dup.scanned_at))) + '</b>' +
+    (dup.scanned_by ? ' โดย ' + esc(dup.scanned_by) : '') + ' (' + esc(hhmm(dup.scanned_at)) + ')';
+}
+function saleDupMsg(dup) { return '⚠ ' + saleDupText(dup) + ' — ถ้าเป็นคนละกล่อง กด <b>➕ คนละกล่อง บันทึกเพิ่ม</b>'; }
+// ถามเซิร์ฟเวอร์ว่า QR นี้เคยขายไปแล้วหรือยัง (วันก่อน ๆ / เครื่องอื่น)
+function saleCheckSrv(d) {
+  if (!d || /^MANUAL\|/.test(d.qr_raw) || !apiUrl()) return;
+  api('findSaleByQr', d.qr_raw).then(function (hit) {
+    if (!hit || SALE.draft !== d) return;
+    d.srvDup = hit; renderSaleDraft();
+    if (!d.dupOk) { beep(false); saleSetMsg('err', saleDupMsg(hit)); }
+  }, function () {});
 }
 function saleCamEach(text) {
   var chk = checkScan(text); text = chk.text;
   if (!text) return null;
   var tr = saleTruckOf(text);
-  if (tr) { saleSetTruck(tr); beep(true); return { cls: 'loc', html: '🚚 รถ <b>' + esc(tr) + '</b>' }; }
+  if (tr) { saleSetTruck(tr); beep(true); return { cls: 'loc', html: '🚚 <b>' + esc(saleTruckName(tr)) + '</b>' }; }
   if (asLocation(text)) { beep(false); return { cls: 'err', html: '📍 QR Location — หน้านี้ใช้รถแทน' }; }
   if (chk.error) { beep(false); return { cls: 'err', html: '❌ ' + esc(chk.error) }; }
   if (!S.user) { beep(false); return { cls: 'err', html: '❌ ยังไม่ได้ใส่ชื่อผู้สแกน' }; }
   if (!SALE.truck) { beep(false); return { cls: 'err', html: '❌ ยังไม่ได้เลือกรถ — ปิดกล้องแล้วเลือกรถก่อน' }; }
   var p = parseQr(text), d = { scan_id: uid(), qr_raw: p.qr_raw, part_code: p.part_code, lot_no: p.lot_no, qty: p.qty, unit: p.unit, pkg_ref: p.pkg_ref, scanned_at: new Date().toISOString(), photos: [] };
   var dup = saleDup(d);
-  if (dup) { beep(false); return { cls: 'err', html: '⚠ ' + esc(d.part_code) + ' ขึ้นรถ ' + esc(dup.truck) + ' แล้ววันนี้ (ซ้ำ)' }; }
+  if (dup) { beep(false); return { cls: 'err', html: '⚠ ' + esc(d.part_code) + ' — ' + saleDupText(dup) }; }
   var it = saleCommit(d);
   beep(true);
-  return { cls: 'ok', html: '✔ <b>' + esc(it.part_code) + '</b>' + (it.qty !== '' ? ' × ' + esc(fmtQty(it.qty, it.unit)) : '') + ' → 🚚 ' + esc(it.truck) };
+  return { cls: 'ok', html: '✔ <b>' + esc(it.part_code) + '</b>' + (it.qty !== '' ? ' × ' + esc(fmtQty(it.qty, it.unit)) : '') + ' → 🚚 ' + esc(saleTruckName(it.truck)) };
 }
 
 // ---------- รายการรอบันทึก ----------
@@ -197,12 +170,12 @@ function renderSaleDraft() {
     '<div class="draft-head"><span>สแกนแล้ว · ยังไม่บันทึก</span><button class="link" id="sdCancel">ยกเลิก</button></div>' +
     '<div class="draft-part">' + esc(d.part_code || d.qr_raw) + '</div>' +
     saleLines(d, '<button class="qty-btn" id="sdQty">' + (d.qty !== '' ? esc(fmtQty(d.qty, d.unit)) : 'ใส่จำนวน') + ' ✏️</button>',
-      SALE.truck ? '🚚 <b>' + esc(SALE.truck) + '</b> <span class="muted small">(จะบันทึกขึ้นรถคันนี้)</span>' : '<span class="muted">ยังไม่เลือกรถ</span>') +
+      SALE.truck ? '🚚 <b>' + esc(saleTruckName(SALE.truck)) + '</b> <span class="muted small">(จะบันทึกขึ้นรถคันนี้)</span>' : '<span class="muted">ยังไม่เลือกรถ</span>') +
     '<div class="draft-photo"><button type="button" class="btn small" id="sdCam">📷 ถ่ายรูปแนบ</button> ' + photoChip(d.scan_id, d) + '</div>' +
     '<input id="sdNote" class="field" maxlength="150" placeholder="หมายเหตุ (ไม่บังคับ) เช่น เลขบิล / ลูกค้า" value="' + esc(d.note || '') + '">' +
     (dup && !d.dupOk
       ? '<div class="dup-box">' + saleDupMsg(dup) + '</div><div class="actions dup-actions"><button class="btn primary" id="sdDupOk">➕ คนละกล่อง (ป้ายเหมือนกัน) — บันทึกเพิ่ม</button><button class="btn" id="sdCancel2">ยกเลิก</button></div>'
-      : (SALE.truck ? '<button class="btn primary save-btn" id="sdSave">💾 บันทึกขึ้นรถ → ' + esc(SALE.truck) + '</button>'
+      : (SALE.truck ? '<button class="btn primary save-btn" id="sdSave">💾 บันทึกขึ้น' + esc(saleTruckName(SALE.truck)) + '</button>'
         : '<button class="btn warn save-btn" id="sdPick">🚚 เลือกรถก่อนบันทึก</button>')) +
   '</section>';
   $('sdCancel').onclick = function () { SALE.draft = null; renderSaleDraft(); saleSetMsg('idle', 'ยกเลิกแล้ว — สแกนรายการใหม่ได้เลย'); focusScan(); };
@@ -224,7 +197,7 @@ function saleSave() {
   var it = saleCommit(d);
   SALE.draft = null; renderSaleDraft();
   beep(true);
-  saleSetMsg('ok', '✔ ขึ้นรถ <b>' + esc(it.part_code) + '</b>' + (it.qty !== '' ? ' × ' + esc(fmtQty(it.qty, it.unit)) : '') + ' → 🚚 <b>' + esc(it.truck) + '</b>');
+  saleSetMsg('ok', '✔ ขึ้นรถ <b>' + esc(it.part_code) + '</b>' + (it.qty !== '' ? ' × ' + esc(fmtQty(it.qty, it.unit)) : '') + ' → 🚚 <b>' + esc(saleTruckName(it.truck)) + '</b>');
   focusScan();
 }
 function saleCommit(d) {
@@ -283,7 +256,7 @@ function saleDelete(id) {
     });
     return;
   }
-  openModal('<h3>ลบรายการขึ้นรถ?</h3><p><b>' + esc(r.part_code) + '</b>' + (r.qty !== '' ? ' × ' + esc(fmtQty(r.qty, r.unit)) : '') + ' · 🚚 ' + esc(r.truck) + '</p>' +
+  openModal('<h3>ลบรายการขึ้นรถ?</h3><p><b>' + esc(r.part_code) + '</b>' + (r.qty !== '' ? ' × ' + esc(fmtQty(r.qty, r.unit)) : '') + ' · 🚚 ' + esc(saleTruckName(r.truck)) + '</p>' +
     '<label>เหตุผล</label><input id="sdReason" class="field" maxlength="150" placeholder="เช่น สแกนผิดคัน / ไม่ได้ขึ้นรถจริง">' +
     '<div class="actions"><button class="btn danger" id="sdDelOk">ลบ</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
   $('mCancel').onclick = closeModal;
@@ -319,7 +292,7 @@ function saleFlush(manual) {
       else if (res.result === 'duplicate') { r.status = 'duplicate'; r.existing = res.existing; bad++; }
       else { r.status = 'error'; r.error = res.error || 'บันทึกไม่ได้'; bad++; }
     });
-    if (bad) { beep(false); saleSetMsg('err', '⚠ มี ' + bad + ' รายการที่บันทึกไม่ได้ (QR ขึ้นรถแล้ววันนี้) — ดูในรายการด้านล่าง'); }
+    if (bad) { beep(false); saleSetMsg('err', '⚠ มี ' + bad + ' รายการที่บันทึกไม่ได้ (งานนี้สแกนขายไปแล้ว) — ดูในรายการด้านล่าง'); }
     SALE.syncing = false; saleSaveRecent(); renderSaleParts();
     if (S.saleRecent.some(function (r) { return r.status === 'pending'; })) setTimeout(saleFlush, 200);
     else { flushPhotos(); saleLoad(true); }
@@ -396,19 +369,19 @@ function renderSaleList() {
   if (info && !SALE.loading) info.textContent = SALE.loadedAt ? 'อัปเดต ' + hhmm(new Date(SALE.loadedAt).toISOString()) : '';
   if (!SALE.truck) { el.innerHTML = '<div class="empty-list muted">เลือกรถก่อน</div>'; if ($('saleSum')) $('saleSum').innerHTML = ''; if ($('count')) $('count').textContent = ''; return; }
   var rows = saleTruckRows(), sm = saleSumHtml(rows);
-  if ($('saleSumTitle')) $('saleSumTitle').textContent = 'ยอดรถ ' + SALE.truck + ' (วันนี้)';
+  if ($('saleSumTitle')) $('saleSumTitle').textContent = 'ยอด' + saleTruckName(SALE.truck) + ' (วันนี้)';
   if ($('count')) $('count').textContent = sm.n + ' กล่อง · ' + sm.parts + ' รหัส';
   if ($('saleSum')) $('saleSum').innerHTML = sm.html;
   if (!rows.length) { el.innerHTML = '<div class="empty-list muted">ยังไม่มีรายการ</div>'; return; }
   el.innerHTML = rows.slice(0, 200).map(function (r) {
     var can = r.status === 'pending' || r.status === 'saved' || r.status === 'duplicate' || r.status === 'error', editable = r.status === 'pending' || r.status === 'saved';
-    var extra = r.status === 'duplicate' && r.existing ? '<div class="dup">QR นี้ขึ้นรถ <b>' + esc(r.existing.truck) + '</b> แล้วโดย ' + esc(r.existing.scanned_by) + ' (' + esc(r.existing.scanned_at) + ')' +
+    var extra = r.status === 'duplicate' && r.existing ? '<div class="dup">⚠ ' + saleDupText(r.existing) +
         ' <button class="btn small" data-sdup="' + esc(r.scan_id) + '">➕ คนละกล่อง ส่งใหม่</button></div>'
       : r.status === 'error' && r.error ? '<div class="dup">' + esc(r.error) + '</div>' : '';
     if (r.qty_original !== '' && r.qty_original != null && r.qty_original !== r.qty) extra += '<div class="small muted">✏️ แก้จาก ' + esc(fmtQty(r.qty_original, r.unit)) + (r.edited_by ? ' โดย ' + esc(r.edited_by) : '') + (r.edit_note ? ' · ' + esc(r.edit_note) : '') + '</div>';
     return '<div class="row st-' + r.status + '"><div class="row-main">' +
       '<div class="row-top"><span class="part"><b>' + esc(r.part_code || r.qr_raw) + '</b></span><span class="tag ' + r.status + '">' + (STATUS_TEXT[r.status] || r.status) + '</span></div>' +
-      saleLines(Object.assign({}, r, { location: '' }), editable ? '<button class="qty-btn" data-sqty="' + esc(r.scan_id) + '">' + (r.qty !== '' ? esc(fmtQty(r.qty, r.unit)) : 'ใส่จำนวน') + ' ✏️</button>' : undefined, '🚚 ' + esc(r.truck)) +
+      saleLines(Object.assign({}, r, { location: '' }), editable ? '<button class="qty-btn" data-sqty="' + esc(r.scan_id) + '">' + (r.qty !== '' ? esc(fmtQty(r.qty, r.unit)) : 'ใส่จำนวน') + ' ✏️</button>' : undefined, '🚚 ' + esc(saleTruckName(r.truck))) +
       '<div class="row-sub muted small"><span>🕘 ' + hhmm(r.scanned_at) + '</span>' + (r.scanned_by ? '<span>👤 ' + esc(r.scanned_by) + '</span>' : '') + (r.mine ? '' : '<span>📱 เครื่องอื่น</span>') + photoChip(r.scan_id, r) + '</div>' + extra +
       '</div><div class="row-actions">' +
       (editable ? '<button class="btn small" data-cam="' + esc(r.scan_id) + '" aria-label="ถ่ายรูป">📷</button>' : '') +
@@ -435,10 +408,10 @@ function saleOpenAll() {
       if (!$('saOut')) return;
       var by = {};
       (d.rows || []).forEach(function (r) { if (!isTestUser(r.scanned_by)) (by[r.truck] = by[r.truck] || []).push(r); });
-      var trucks = Object.keys(by).sort();
+      var trucks = Object.keys(by).sort(function (a, b) { return Number(a) - Number(b) || (a < b ? -1 : 1); });
       $('saOut').innerHTML = trucks.length ? trucks.map(function (t) {
         var sm = saleSumHtml(by[t]);
-        return '<details class="sale-all"><summary>🚚 <b>' + esc(t) + '</b> · ' + sm.n + ' กล่อง · ' + sm.parts + ' รหัส</summary>' + sm.html + '</details>';
+        return '<details class="sale-all"><summary>🚚 <b>' + esc(saleTruckName(t)) + '</b> · ' + sm.n + ' กล่อง · ' + sm.parts + ' รหัส</summary>' + sm.html + '</details>';
       }).join('') : '<div class="empty-list muted">ไม่มีของขึ้นรถวันนี้</div>';
     }, function (err) { if ($('saOut')) $('saOut').innerHTML = '<div class="msg err">' + esc(err.message) + '</div>'; });
   }
@@ -449,7 +422,7 @@ function saleExportAsk() {
   var day = today();
   openModal('<h3>⬇ Excel นับงานขาย</h3><label>ตั้งแต่วันทำงาน</label><input id="sxFrom" class="field" type="date" value="' + day + '">' +
     '<label>ถึงวันทำงาน</label><input id="sxTo" class="field" type="date" value="' + day + '">' +
-    '<label>รถ</label><select id="sxTruck" class="field"><option value="">ทุกคัน</option>' + saleTruckList().map(function (n) { return '<option' + (n === SALE.truck ? '' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' +
+    '<label>รถ</label><select id="sxTruck" class="field"><option value="">ทุกคัน</option>' + saleTruckList().map(function (n) { return '<option value="' + n + '">' + esc(saleTruckName(n)) + '</option>'; }).join('') + '</select>' +
     '<label class="kdr-chk"><input type="checkbox" id="sxDel"> รวมรายการที่ลบแล้ว</label>' +
     '<div class="actions"><button class="btn primary" id="sxOk">ดาวน์โหลด</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
   $('mCancel').onclick = closeModal;
@@ -461,7 +434,7 @@ function saleExportAsk() {
       if (!rows.length) { btn.disabled = false; btn.textContent = 'ดาวน์โหลด'; toast('ไม่มีข้อมูลตามที่เลือก', 3000); return; }
       var list = rows.map(function (r) {
         var b = bomInfo(r.part_code) || {};
-        return { 'วันทำงาน': r.work_date, 'รถ': r.truck, 'วันเวลาสแกน': r.scanned_at, 'รหัสสินค้า': r.part_code, 'Child Item Name': b.name || partNameSpec(r.part_code)[0] || '', 'Specification': b.spec || '',
+        return { 'วันทำงาน': r.work_date, 'รถคันที่': r.truck, 'วันเวลาสแกน': r.scanned_at, 'รหัสสินค้า': r.part_code, 'Child Item Name': b.name || partNameSpec(r.part_code)[0] || '', 'Specification': b.spec || '',
           'Lot': r.lot_no, 'จำนวน': r.qty, 'หน่วย': r.unit, 'Package': r.pkg_ref, 'ผู้สแกน': r.scanned_by, 'เครื่อง': r.device, 'สถานะ': r.status === 'deleted' ? 'ลบแล้ว' : 'ใช้งาน',
           'จำนวนรูป': (r.photos || []).length, 'หมายเหตุ': r.note, 'ยอดเดิม': r.qty_original, 'แก้ไขโดย': r.edited_by, 'แก้ไขเมื่อ': r.edited_at, 'เหตุผลแก้ไข': r.edit_note,
           'ลบโดย': r.deleted_by, 'ลบเมื่อ': r.deleted_at, 'เหตุผลลบ': r.delete_reason, 'QR': r.qr_raw, 'scan_id': r.scan_id };
@@ -474,7 +447,7 @@ function saleExportAsk() {
       });
       var srows = Object.keys(sum).sort().map(function (k) {
         var s = sum[k], b = bomInfo(s.p) || {};
-        return { 'วันทำงาน': s.d, 'รถ': s.t, 'รหัสสินค้า': s.p, 'Child Item Name': b.name || partNameSpec(s.p)[0] || '', 'Specification': b.spec || '', 'จำนวนกล่อง': s.n, 'ยอดรวม': Math.round(s.q * 1000) / 1000, 'หน่วย': s.u };
+        return { 'วันทำงาน': s.d, 'รถคันที่': s.t, 'รหัสสินค้า': s.p, 'Child Item Name': b.name || partNameSpec(s.p)[0] || '', 'Specification': b.spec || '', 'จำนวนกล่อง': s.n, 'ยอดรวม': Math.round(s.q * 1000) / 1000, 'หน่วย': s.u };
       });
       var wb = XLSX.utils.book_new(), ws = XLSX.utils.json_to_sheet(list);
       ws['!cols'] = [11, 14, 19, 16, 32, 16, 13, 9, 7, 10, 14, 10, 9, 8, 24, 9, 14, 19, 20, 12, 19, 16, 40, 38].map(function (w) { return { wch: w }; });
