@@ -28,6 +28,7 @@ const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outSca
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels, setTagDepts: setTagDepts, getHeights: getHeights, setHeights: setHeights,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
   scrapCreate: scrapCreate, scrapList: scrapList, scrapGet: scrapGet, scrapUpdate: scrapUpdate, scrapSetStatus: scrapSetStatus,
+  getSaleTrucks: getSaleTrucks, setSaleTrucks: setSaleTrucks, saveSaleScans: saveSaleScans, listSaleScans: listSaleScans, deleteSaleScan: deleteSaleScan, updateSaleQty: updateSaleQty,
   scrapDelete: scrapDelete, scrapTimeline: scrapTimeline, scrapShipMany: scrapShipMany, scrapDepartments: scrapDepartments, scrapAddDepartment: scrapAddDepartment };
 
 // ===== รองรับคนนับพร้อมกันเยอะ: เลขเวอร์ชันข้อมูล + แคชผลลัพธ์ (ไม่ต้องอ่านชีตทุกครั้งที่มีคนถาม) =====
@@ -993,9 +994,10 @@ function uploadPhoto(p) {
   const emp = tga ? null : scanId.match(/^EMPTY~([^~]+)~(\d+)~/); // รูปยืนยันช่องว่าง (ปิดโดยไม่พบของ)
   const scan = (tga || emp) ? null : readAll_(sheet_()).filter(function (r) { return String(r.scan_id) === scanId; })[0];
   const cscan = (scan || tga || emp) ? null : readCountScans_(countScansSheet_()).filter(function (r) { return String(r.scan_id) === scanId; })[0];
-  const pallet = (scan || cscan || tga || emp) ? null : scrapFind_(scanId); // รูปของพาเลท Scrap ใช้ระบบรูปเดียวกัน (scan_id = เลขพาเลท)
-  const loc = scan ? String(scan.location) : cscan ? String(cscan.location) : pallet ? 'SCRAP' : tga ? tga[1] : emp ? emp[1] : '';
-  const part = scan ? String(scan.part_code) : cscan ? String(cscan.part_code) : pallet ? scanId : tga ? 'TAG-ACTIVE' : emp ? 'EMPTY-P' + emp[2] : '';
+  const sale = (scan || cscan || tga || emp) ? null : saleFind_(scanId); // รูปของรายการนับงานขาย (ขึ้นรถ)
+  const pallet = (scan || cscan || sale || tga || emp) ? null : scrapFind_(scanId); // รูปของพาเลท Scrap ใช้ระบบรูปเดียวกัน (scan_id = เลขพาเลท)
+  const loc = scan ? String(scan.location) : cscan ? String(cscan.location) : sale ? 'SALE-' + String(sale.truck) : pallet ? 'SCRAP' : tga ? tga[1] : emp ? emp[1] : '';
+  const part = scan ? String(scan.part_code) : cscan ? String(cscan.part_code) : sale ? String(sale.part_code) : pallet ? scanId : tga ? 'TAG-ACTIVE' : emp ? 'EMPTY-P' + emp[2] : '';
   const now = new Date();
   const name = [loc || 'NOLOC', (part || 'item').replace(/[\/:*?"<>|]/g, '_').slice(0, 40),
                 Utilities.formatDate(now, TZ, 'yyyyMMdd-HHmmss'), id.slice(0, 6)].join('_') + (mime === 'image/png' ? '.png' : '.jpg');
@@ -3682,4 +3684,172 @@ function getOpenJobs(force) {
   const out = { jobs: jobs, at: fmt_(new Date()), yod: Object.keys(yod).length };
   try { cache.put(JOB_CACHE_KEY, JSON.stringify(out), 600); } catch (e) { /* ใหญ่เกินแคช → ข้าม */ }
   return out;
+}
+
+// ======================= นับงานขาย (SaleScans) =======================
+// สแกนของขึ้นรถแต่ละคัน · เก็บแยกชีต ไม่ยุ่งกับยอดในช่อง (Scans) และการนับสต๊อก (CountScans)
+const SALE_SHEET = 'SaleScans';
+const SALE_HEADERS = ['scan_id', 'work_date', 'truck', 'scanned_at', 'saved_at', 'qr_raw', 'part_code', 'lot_no', 'qty', 'unit',
+  'pkg_ref', 'scanned_by', 'device', 'status', 'deleted_by', 'deleted_at', 'delete_reason',
+  'qty_original', 'edited_by', 'edited_at', 'edit_note', 'note'];
+const SALE_TEXT_COLS = ['scan_id', 'work_date', 'truck', 'qr_raw', 'part_code', 'lot_no', 'pkg_ref', 'scanned_by', 'device'];
+const SALE_TRUCK_PROP = 'SALE_TRUCKS';
+function saleSheet_() {
+  const ss = book_();
+  let sh = ss.getSheetByName(SALE_SHEET);
+  if (!sh) sh = ss.insertSheet(SALE_SHEET);
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, SALE_HEADERS.length).setValues([SALE_HEADERS]);
+    sh.setFrozenRows(1);
+    SALE_TEXT_COLS.forEach(function (h) { sh.getRange(1, SALE_HEADERS.indexOf(h) + 1, sh.getMaxRows(), 1).setNumberFormat('@'); });
+  }
+  return sh;
+}
+function readSale_(sh) {
+  const n = sh.getLastRow() - 1;
+  if (n <= 0) return [];
+  return sh.getRange(2, 1, n, SALE_HEADERS.length).getValues().map(function (r, i) {
+    const o = { _row: i + 2 };
+    SALE_HEADERS.forEach(function (h, j) { o[h] = r[j]; });
+    return o;
+  });
+}
+function toSaleClient_(o) {
+  const num = function (v) { return v === '' || v == null ? '' : Number(v); };
+  return {
+    scan_id: String(o.scan_id || ''), work_date: o.work_date instanceof Date ? Utilities.formatDate(o.work_date, TZ, 'yyyy-MM-dd') : String(o.work_date || ''),
+    truck: String(o.truck || ''), scanned_at: fmt_(o.scanned_at), saved_at: fmt_(o.saved_at), qr_raw: String(o.qr_raw || ''),
+    part_code: String(o.part_code || ''), lot_no: String(o.lot_no || ''), qty: num(o.qty), unit: String(o.unit || ''), pkg_ref: String(o.pkg_ref || ''),
+    scanned_by: String(o.scanned_by || ''), device: String(o.device || ''), status: String(o.status || 'active'),
+    deleted_by: String(o.deleted_by || ''), deleted_at: fmt_(o.deleted_at), delete_reason: String(o.delete_reason || ''),
+    qty_original: num(o.qty_original), edited_by: String(o.edited_by || ''), edited_at: fmt_(o.edited_at), edit_note: String(o.edit_note || ''),
+    note: String(o.note || '')
+  };
+}
+// วันทำงานตัดที่ 08:00 (เหมือนหน้าเว็บ)
+function saleWorkDate_(d) { return Utilities.formatDate(new Date(d.getTime() - 8 * 3600000), TZ, 'yyyy-MM-dd'); }
+function saleIsManual_(qr) { return /^MANUAL\|/.test(String(qr || '')); }
+function saleFind_(scanId) {
+  const sh = book_().getSheetByName(SALE_SHEET);
+  if (!sh || sh.getLastRow() < 2) return null;
+  return readSale_(sh).filter(function (r) { return String(r.scan_id) === scanId; })[0] || null;
+}
+
+/** รายชื่อรถ (แอดมินตั้ง) */
+function getSaleTrucks() {
+  let o = null;
+  try { o = JSON.parse(PropertiesService.getScriptProperties().getProperty(SALE_TRUCK_PROP) || 'null'); } catch (e) { o = null; }
+  return { trucks: (o && o.trucks) || [], by: (o && o.by) || '', at: (o && o.at) || '' };
+}
+/** แอดมินตั้งรายชื่อรถ · list = [{name, note}] หรือ ['ชื่อ', ...] */
+function setSaleTrucks(list, by, pin) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  const seen = {}, trucks = [];
+  (Array.isArray(list) ? list : []).slice(0, 200).forEach(function (t) {
+    const name = clean_(t && typeof t === 'object' ? t.name : t, 40), note = clean_(t && typeof t === 'object' ? t.note : '', 60);
+    if (!name || seen[name.toUpperCase()]) return;
+    if (/^[=+\-@]/.test(name)) throw new Error('ชื่อรถห้ามขึ้นต้นด้วย = + - @');
+    seen[name.toUpperCase()] = 1; trucks.push({ name: name, note: note });
+  });
+  PropertiesService.getScriptProperties().setProperty(SALE_TRUCK_PROP, JSON.stringify({ trucks: trucks, by: clean_(by, 60), at: fmt_(new Date()) }));
+  return getSaleTrucks();
+}
+
+/** บันทึกการสแกนขึ้นรถ · scan_id จากเครื่อง → ส่งซ้ำได้ (idempotent) · QR เดียวกันขึ้นรถแล้วในวันทำงานเดียวกัน → duplicate (ยกเว้น allow_dup) */
+function saveSaleScans(items) {
+  if (!Array.isArray(items) || !items.length) return [];
+  if (items.length > MAX_BATCH) throw new Error('ส่งได้ครั้งละไม่เกิน ' + MAX_BATCH + ' รายการ');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = saleSheet_(), rows = readSale_(sh), byId = {}, activeByQr = {};
+    rows.forEach(function (r) {
+      byId[String(r.scan_id)] = 1;
+      if (String(r.status) !== 'deleted') activeByQr[String(r.qr_raw) + '|' + toSaleClient_(r).work_date] = r;
+    });
+    const now = new Date(), results = [], toAppend = [];
+    items.forEach(function (it) {
+      const id = clean_(it.scan_id, 64), truck = clean_(it.truck, 40), chk = checkQr_(clean_(it.qr_raw, 500)), qr = chk.text;
+      if (!id || !qr || !truck) { results.push({ scan_id: id, result: 'invalid', error: 'ข้อมูลไม่ครบ (QR / รถ)' }); return; }
+      if (chk.error) { results.push({ scan_id: id, result: 'invalid', error: chk.error }); return; }
+      if (chk.fixed && chk.parsed) Object.assign(it, chk.parsed);
+      if (byId[id]) { results.push({ scan_id: id, result: 'exists' }); return; }
+      const sa = it.scanned_at ? new Date(it.scanned_at) : now, at = isNaN(sa.getTime()) ? now : sa, wd = saleWorkDate_(at);
+      const dup = saleIsManual_(qr) ? null : activeByQr[qr + '|' + wd];
+      if (dup && !it.allow_dup) { results.push({ scan_id: id, result: 'duplicate', existing: toSaleClient_(dup) }); return; }
+      const qty = it.qty === '' || it.qty == null || isNaN(Number(it.qty)) ? '' : Number(it.qty);
+      const rec = { scan_id: id, work_date: wd, truck: truck, scanned_at: at, saved_at: now, qr_raw: qr,
+        part_code: clean_(it.part_code, 80), lot_no: clean_(it.lot_no, 80), qty: qty, unit: clean_(it.unit, 10), pkg_ref: clean_(it.pkg_ref, 80),
+        scanned_by: clean_(it.scanned_by, 60), device: clean_(it.device, 60), status: 'active', deleted_by: '', deleted_at: '', delete_reason: '',
+        qty_original: '', edited_by: '', edited_at: '', edit_note: '', note: clean_(it.note, 200) };
+      toAppend.push(SALE_HEADERS.map(function (h) { return rec[h]; }));
+      byId[id] = 1; activeByQr[qr + '|' + wd] = rec;
+      results.push({ scan_id: id, result: 'saved', record: toSaleClient_(rec) });
+    });
+    if (toAppend.length) sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, SALE_HEADERS.length).setValues(toAppend);
+    return results;
+  } finally { lock.releaseLock(); }
+}
+
+/** ดึงรายการขึ้นรถ · filter: { dateFrom, dateTo (วันทำงาน), truck, includeDeleted, limit, export } · ล่าสุดก่อน */
+function listSaleScans(filter) {
+  filter = filter || {};
+  const limit = Math.min(Number(filter.limit) || 500, filter.export ? 20000 : 3000);
+  let from = clean_(filter.dateFrom || filter.date, 10), to = clean_(filter.dateTo || filter.date, 10);
+  if (from && to && from > to) { const t = from; from = to; to = t; }
+  const truck = clean_(filter.truck, 40).toUpperCase();
+  const sh = book_().getSheetByName(SALE_SHEET);
+  if (!sh || sh.getLastRow() < 2) return { rows: [], total: 0 };
+  const rows = readSale_(sh).map(toSaleClient_), photos = photosByScan_(), out = [];
+  let total = 0;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (!filter.includeDeleted && r.status === 'deleted') continue;
+    if (from && r.work_date < from) continue;
+    if (to && r.work_date > to) continue;
+    if (truck && r.truck.toUpperCase() !== truck) continue;
+    total++;
+    if (out.length < limit) { r.photos = photos[r.scan_id] || []; out.push(r); }
+  }
+  return { rows: out, total: total };
+}
+
+function saleRow_(sh, id) {
+  const row = readSale_(sh).filter(function (r) { return String(r.scan_id) === id; })[0];
+  if (!row) throw new Error('ไม่พบรายการนี้ในระบบ');
+  return row;
+}
+/** ลบรายการขึ้นรถ (บันทึกผิด) */
+function deleteSaleScan(scanId, by, reason) {
+  const id = clean_(scanId, 64); by = clean_(by, 60);
+  if (!id) throw new Error('ไม่พบรหัสรายการ');
+  if (!by) throw new Error('กรุณาระบุชื่อผู้ลบ');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const sh = saleSheet_(), row = saleRow_(sh, id);
+    if (String(row.status) === 'deleted') return toSaleClient_(row);
+    const now = new Date();
+    sh.getRange(row._row, SALE_HEADERS.indexOf('status') + 1, 1, 4).setValues([['deleted', by, now, clean_(reason, 200)]]);
+    row.status = 'deleted'; row.deleted_by = by; row.deleted_at = now; row.delete_reason = clean_(reason, 200);
+    return toSaleClient_(row);
+  } finally { lock.releaseLock(); }
+}
+/** แก้จำนวน (เก็บยอดเดิมครั้งแรกไว้) */
+function updateSaleQty(scanId, qty, by, note) {
+  const id = clean_(scanId, 64); by = clean_(by, 60);
+  const q = Number(qty);
+  if (!id) throw new Error('ไม่พบรหัสรายการ');
+  if (!by) throw new Error('กรุณาระบุชื่อผู้แก้ไข');
+  if (qty === '' || qty == null || isNaN(q) || q < 0) throw new Error('จำนวนไม่ถูกต้อง');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const sh = saleSheet_(), row = saleRow_(sh, id);
+    if (String(row.status) === 'deleted') throw new Error('รายการนี้ลบแล้ว แก้ไม่ได้');
+    const now = new Date(), orig = row.qty_original === '' || row.qty_original == null ? row.qty : row.qty_original;
+    const c = function (h) { return SALE_HEADERS.indexOf(h) + 1; };
+    sh.getRange(row._row, c('qty')).setValue(q);
+    sh.getRange(row._row, c('qty_original'), 1, 4).setValues([[orig, by, now, clean_(note, 200)]]);
+    row.qty = q; row.qty_original = orig; row.edited_by = by; row.edited_at = now; row.edit_note = clean_(note, 200);
+    return toSaleClient_(row);
+  } finally { lock.releaseLock(); }
 }

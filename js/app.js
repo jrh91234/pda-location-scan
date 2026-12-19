@@ -1,17 +1,18 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261218-2000'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261219-0930'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
 var S = {
-  view: ['scan', 'manual', 'count', 'map', 'kd', 'stock', 'scrap', 'history', 'label', 'blankqr', 'prodreport'].indexOf(store('pda_view')) >= 0 ? store('pda_view') : 'scan', // เปิดแอป / รีเฟรช → อยู่หน้าเดิม
+  view: ['scan', 'manual', 'count', 'map', 'kd', 'stock', 'sale', 'scrap', 'history', 'label', 'blankqr', 'prodreport'].indexOf(store('pda_view')) >= 0 ? store('pda_view') : 'scan', // เปิดแอป / รีเฟรช → อยู่หน้าเดิม
   user: validName(store('pda_user')) ? store('pda_user') : '', // ชื่อ "0" ฯลฯ ที่ตั้งไว้กันแอบอ้าง = ถือว่ายังไม่มีชื่อ
   device: store('pda_device') || '',
   location: locLocked(store('pda_loc')) ? '' : (store('pda_loc') || ''),
   recent: storeJson('pda_recent') || [],
   countRecent: storeJson('pda_count_recent') || [],
+  saleRecent: storeJson('pda_sale_recent') || [], // นับงานขาย (ขึ้นรถ) · js/sale.js
   backTo: store('pda_back_to') || '',
   draft: storeJson('pda_draft'),
   syncing: false,
@@ -142,12 +143,13 @@ function beep(ok) {
 function setMsg(type, text, camFor) { S.msg = { type: type, text: text, at: Date.now(), camFor: camFor || '' }; renderMsg(); }
 
 // ======================= Layout =======================
-var VIEWS = [['scan', '📷', 'สแกน'], ['manual', '⌨️', 'กรอกเอง'], ['map', '🗺', 'ผัง'], ['kd', '📊', 'Kingdee'], ['stock', '📋', 'นับสต๊อก'],
+var VIEWS = [['scan', '📷', 'สแกน'], ['manual', '⌨️', 'กรอกเอง'], ['map', '🗺', 'ผัง'], ['kd', '📊', 'Kingdee'], ['stock', '📋', 'นับสต๊อก'], ['sale', '🚚', 'นับงานขาย'],
   ['history', '🕘', 'ประวัติ / ลบ'], ['count', '🔢', 'นับรูป'], ['scrap', '♻️', 'Scrap'], ['label', '🎞', 'นับลาเบล'], ['blankqr', '🏷️', 'QR เปล่า / งานเศษ'], ['prodreport', '🏭', 'Report ผลผลิต'], ['parts', '📐', 'ตั้งค่าพาร์ท']];
 function viewInfo(v) { return VIEWS.filter(function (x) { return x[0] === v; })[0] || VIEWS[0]; }
 function pendingCount() {
   return S.recent.filter(function (r) { return r.status === 'pending'; }).length +
-    S.countRecent.filter(function (r) { return r.status === 'pending'; }).length;
+    S.countRecent.filter(function (r) { return r.status === 'pending'; }).length +
+    S.saleRecent.filter(function (r) { return r.status === 'pending'; }).length;
 }
 
 function render() {
@@ -191,10 +193,10 @@ function render() {
       var v = b.getAttribute('data-view');
       if (v === 'scan') setBackTo('');
       if (v === S.view) { if (v === 'scan') render(); return; }
-      if (v !== S.view) SDB.on = false; S.view = v; render(); if (S.view !== 'history' && S.view !== 'count' && S.view !== 'scrap' && S.view !== 'label' && S.view !== 'blankqr' && S.view !== 'prodreport' && !isMapView()) syncRecent();
+      if (v !== S.view) SDB.on = false; S.view = v; render(); if (S.view !== 'history' && S.view !== 'count' && S.view !== 'scrap' && S.view !== 'label' && S.view !== 'blankqr' && S.view !== 'prodreport' && S.view !== 'sale' && !isMapView()) syncRecent();
     };
   });
-  if (S.view === 'scan') renderScan(); else if (S.view === 'manual') renderManual(); else if (S.view === 'count') renderCount(); else if (isMapView()) renderMap(); else if (S.view === 'scrap') renderScrap(); else if (S.view === 'label') renderLabel(); else if (S.view === 'blankqr') renderBlankQr(); else if (S.view === 'prodreport') renderProdReport(); else if (S.view === 'parts') renderPartSet(); else renderHistory();
+  if (S.view === 'scan') renderScan(); else if (S.view === 'manual') renderManual(); else if (S.view === 'count') renderCount(); else if (isMapView()) renderMap(); else if (S.view === 'scrap') renderScrap(); else if (S.view === 'label') renderLabel(); else if (S.view === 'blankqr') renderBlankQr(); else if (S.view === 'prodreport') renderProdReport(); else if (S.view === 'parts') renderPartSet(); else if (S.view === 'sale') renderSale(); else renderHistory();
 }
 
 function toggleDrawer(open) {
@@ -336,6 +338,7 @@ function scanSuggestList(q, max) {
 function pickScanPart(code) {
   var inp = $('scanInput'); scanSuggestHide();
   if (inp) { inp.value = ''; inp.setAttribute('inputmode', 'none'); inp.blur(); }
+  if (S.view === 'sale') { salePickPart(code); return; }
   if (!isStockScan()) { pickPartForMode(code); return; }
   var id = uid();
   setDraft({ qr_raw: ['MANUAL', code, '', '', '', id.slice(0, 8)].join('|'), part_code: code, lot_no: '', qty: '', unit: '', pkg_ref: '',
@@ -358,7 +361,7 @@ function commitScanInput() {
   }
   var v = inp.value; inp.value = '';
   if (inp.getAttribute('inputmode') === 'text') { inp.setAttribute('inputmode', 'none'); inp.blur(); setTimeout(focusScan, 50); }
-  handleScan(v);
+  if (S.view === 'sale') saleHandleScan(v); else handleScan(v);
 }
 
 // พิมพ์แล้วเลือกพาร์ท (โหมดเก็บเข้า / ย้าย / เอาออก)
@@ -1232,7 +1235,7 @@ function flushCount(manual) {
   });
 }
 
-function findRecent(id) { return activeRecent().concat(isStockScan() ? [] : S.countRecent).filter(function (r) { return r.scan_id === id; })[0]; }
+function findRecent(id) { return activeRecent().concat(isStockScan() ? [] : S.countRecent, S.saleRecent).filter(function (r) { return r.scan_id === id; })[0]; }
 
 // ---------- แก้ยอด ----------
 // ก่อนบันทึก (draft / รอส่ง) แก้ในเครื่องได้เลย · หลังบันทึก ส่งไปเซิร์ฟเวอร์พร้อมเหตุผล (เก็บยอดเดิมไว้ตรวจสอบ)
@@ -2928,7 +2931,7 @@ function openCameraScanner(onResult, opts) {
   var canCont = !!opts.onEach;
   openModal('<h3>สแกนด้วยกล้อง</h3>' +
     (canCont ? '<div class="cam-mode"><label class="cam-switch"><input type="checkbox" id="camCont"' + (store('pda_cam_cont') === '1' ? ' checked' : '') + '>' +
-      '<span class="cam-switch-ui"></span>🔁 สแกนต่อเนื่อง</label><span class="small">Location: <span class="loc-pill" id="camLoc"></span></span></div>' : '') +
+      '<span class="cam-switch-ui"></span>🔁 สแกนต่อเนื่อง</label><span class="small">' + esc(opts.locLabel || 'Location') + ': <span class="loc-pill" id="camLoc"></span></span></div>' : '') +
     '<div class="cam-wrap" id="camWrap"><video id="camV" playsinline muted autoplay></video><div class="cam-frame" id="camFrame"></div>' +
       '<div class="cam-flash" id="camFlash"></div><div class="cam-count hidden" id="camCount"></div></div>' +
     '<div class="cam-tools" id="camTools"></div>' +
@@ -2947,14 +2950,15 @@ function openCameraScanner(onResult, opts) {
   function hint() {
     var el = $('camHint'); if (!el || !ready) return;
     el.innerHTML = cont()
-      ? '<b>โหมดต่อเนื่อง:</b> สแกน QR Location ก่อน แล้วสแกนกล่องต่อกันได้เลย — <b>บันทึกอัตโนมัติ</b> ไม่ต้องกดบันทึก'
+      ? opts.contHint || '<b>โหมดต่อเนื่อง:</b> สแกน QR Location ก่อน แล้วสแกนกล่องต่อกันได้เลย — <b>บันทึกอัตโนมัติ</b> ไม่ต้องกดบันทึก'
       : 'เล็ง QR ให้อยู่ในกรอบ' + (IS_IOS ? ' · <b>ถือห่างประมาณ 20–30 ซม.</b>' : '');
   }
   function renderCont() {
     if (!canCont) return;
     var on = cont();
     $('camWrap').classList.toggle('cont', on);
-    if ($('camLoc')) { $('camLoc').textContent = S.location || 'ยังไม่เลือก'; $('camLoc').classList.toggle('none', !S.location); }
+    var cl = opts.locText ? opts.locText() : S.location;
+    if ($('camLoc')) { $('camLoc').textContent = cl || 'ยังไม่เลือก'; $('camLoc').classList.toggle('none', !cl); }
     var c = $('camCount'); if (c) { c.textContent = '✔ ' + saved; c.classList.toggle('hidden', !on || !saved); }
     var el = $('camLog');
     if (el) el.innerHTML = on ? (log.length ? log.slice(0, 6).map(function (r, i) {
@@ -5474,7 +5478,7 @@ function addPhoto(scanId, file, row) {
       S.photoQueue.push({ photo_id: id, scan_id: scanId });
       storeJson('pda_photo_queue', S.photoQueue);
       var r = findRecent(scanId);
-      if (r) { r.photos = (r.photos || []).concat(id); if (S.countRecent.indexOf(r) >= 0) saveCountRecent(); else saveRecent(); }
+      if (r) { r.photos = (r.photos || []).concat(id); if (S.countRecent.indexOf(r) >= 0) saveCountRecent(); else if (S.saleRecent.indexOf(r) >= 0) saleSaveRecent(); else saveRecent(); }
       if (row) row.photos = (row.photos || []).concat(id);
       // Scrap: row ที่ส่งมาอาจเป็นสำเนา (เช่น หน้าพาเลทที่เพิ่งสร้าง) ไม่ใช่แถวในรายการ → ใส่รูปให้แถวในรายการด้วย ไม่งั้นกด "เสร็จ" แล้วรูปหาย
       var sr = typeof scrapRowOf === 'function' ? scrapRowOf(scanId) : null;
@@ -5486,7 +5490,7 @@ function addPhoto(scanId, file, row) {
 
 function afterPhotoChange(scanId, row) {
   if (manualPh.sid === scanId && S.view === 'manual') renderManualPhoto();
-  if (S.view === 'scan' || S.view === 'manual') { renderSync(); renderRecent(); } else if (S.view === 'scrap') { renderScrapList(); refreshHeader(); } else { renderHistoryList(); refreshHeader(); }
+  if (S.view === 'scan' || S.view === 'manual') { renderSync(); renderRecent(); } else if (S.view === 'sale') renderSaleParts(); else if (S.view === 'scrap') { renderScrapList(); refreshHeader(); } else { renderHistoryList(); refreshHeader(); }
   if (openPhotos.current && openPhotos.current.scanId === scanId) openPhotos(scanId, row || openPhotos.current.row);
 }
 
@@ -10310,11 +10314,11 @@ window.addEventListener('resize', function () { if (S.view === 'count' && CNT.sr
   // โฟกัสต้องอยู่ที่ช่องสแกนเสมอ — หลังแตะปุ่ม โฟกัสจะค้างที่ปุ่ม ถ้าไม่ดึงกลับ ค่าที่สแกนจะหาย และ Enter จะไปกดปุ่มนั้นแทน
   function isTextField(a) { return a && (a.tagName === 'INPUT' && a.type !== 'button' && a.type !== 'checkbox' && a.type !== 'radio' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT'); }
   document.addEventListener('click', function () { setTimeout(function () {
-    if (S.view === 'scan' && !isTextField(document.activeElement)) focusScan();
+    if ((S.view === 'scan' || S.view === 'sale') && !isTextField(document.activeElement)) focusScan();
   }, 0); });
   document.addEventListener('keydown', function (e) {
     var a = document.activeElement, inp = $('scanInput');
-    if (S.view !== 'scan' || !inp || a === inp || isTextField(a) || !$('modal').classList.contains('hidden')) return;
+    if ((S.view !== 'scan' && S.view !== 'sale') || !inp || a === inp || isTextField(a) || !$('modal').classList.contains('hidden')) return;
     if (e.key.length === 1) {
       e.preventDefault(); // ส่งตัวอักษรนี้เข้าช่องสแกนเอง ไม่ให้หายตัวแรก
       inp.focus({ preventScroll: true });
@@ -10327,11 +10331,12 @@ window.addEventListener('resize', function () { if (S.view === 'count' && CNT.sr
     }
   }, true);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { focusScan(); flush(); } });
-  window.addEventListener('online', function () { S.online = true; flush(); refreshHeader(); });
+  window.addEventListener('online', function () { S.online = true; flush(); saleFlush(); refreshHeader(); });
   window.addEventListener('offline', function () { S.online = false; refreshScanParts(); });
-  setInterval(function () { flush(); flushPhotos(); flushMarks(); }, 8000);
+  setInterval(function () { flush(); saleFlush(); flushPhotos(); flushMarks(); }, 8000);
+  setInterval(function () { if (S.view === 'sale' && !document.hidden) saleLoad(); }, 30000); // ของเครื่องอื่นที่ขึ้นรถคันเดียวกัน
   hintInit();
-  flush(); flushPhotos();
+  flush(); saleFlush(); flushPhotos();
   setInterval(checkUpdate, 60000);
   setInterval(syncRecent, 60000);
   setTimeout(syncRecent, 1500);
