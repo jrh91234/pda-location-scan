@@ -449,7 +449,7 @@ function saleExportAsk() {
       var list = rows.map(function (r) {
         var b = bomInfo(r.part_code) || {};
         return { 'วันทำงาน': r.work_date, 'รถคันที่': r.truck, 'วันเวลาสแกน': r.scanned_at, 'รหัสสินค้า': r.part_code, 'Child Item Name': b.name || partNameSpec(r.part_code)[0] || '', 'Specification': b.spec || '',
-          'Lot': r.lot_no, 'จำนวน': r.qty, 'หน่วย': r.unit, 'Package': r.pkg_ref, 'ผู้สแกน': r.scanned_by, 'เครื่อง': r.device, 'สถานะ': r.status === 'deleted' ? 'ลบแล้ว' : 'ใช้งาน',
+          'Lot': r.lot_no || (r.qr_raw ? parseQr(r.qr_raw).lot_no : '') || '', 'Pkg': r.pkg_ref || (r.qr_raw ? parseQr(r.qr_raw).pkg_ref : '') || '', 'จำนวน': r.qty, 'หน่วย': r.unit, 'ผู้สแกน': r.scanned_by, 'เครื่อง': r.device, 'สถานะ': r.status === 'deleted' ? 'ลบแล้ว' : 'ใช้งาน',
           'จำนวนรูป': (r.photos || []).length, 'หมายเหตุ': r.note, 'ยอดเดิม': r.qty_original, 'แก้ไขโดย': r.edited_by, 'แก้ไขเมื่อ': r.edited_at, 'เหตุผลแก้ไข': r.edit_note,
           'ลบโดย': r.deleted_by, 'ลบเมื่อ': r.deleted_at, 'เหตุผลลบ': r.delete_reason, 'QR': r.qr_raw, 'scan_id': r.scan_id };
       });

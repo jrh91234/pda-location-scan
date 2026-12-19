@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261219-1304'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261219-1336'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2360,8 +2360,8 @@ function readHistFilter() {
 // ดึงทุกรายการตามตัวกรอง (ไม่จำกัด 300 แถวเหมือนหน้าจอ) แล้วสร้างไฟล์ .xlsx ในเบราว์เซอร์ด้วย SheetJS
 var XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 var XLSX_COLS = [
-  ['scanned_at', 'วันเวลาสแกน', 19], ['work_date', 'วันทำงาน', 11], ['shift', 'กะ', 6], ['location', 'Location', 12], ['mv_type', 'การย้าย', 10], ['mv_from', 'ย้ายจาก', 12], ['part_code', 'รหัสสินค้า', 16], ['bom_name', 'Child Item Name', 32], ['bom_spec', 'Specification', 16], ['bom_org', 'Issuing Organization', 40], ['bom_wh', 'Default Issuing Warehouse', 40], ['lot_no', 'Lot', 13],
-  ['qty', 'จำนวน', 9], ['unit', 'หน่วย', 7], ['pkg_ref', 'Package', 10], ['scanned_by', 'ผู้สแกน', 14], ['device', 'เครื่อง', 10],
+  ['scanned_at', 'วันเวลาสแกน', 19], ['work_date', 'วันทำงาน', 11], ['shift', 'กะ', 6], ['location', 'Location', 12], ['mv_type', 'การย้าย', 10], ['mv_from', 'ย้ายจาก', 12], ['part_code', 'รหัสสินค้า', 16], ['bom_name', 'Child Item Name', 32], ['bom_spec', 'Specification', 16], ['bom_org', 'Issuing Organization', 40], ['bom_wh', 'Default Issuing Warehouse', 40], ['lot_no', 'Lot', 13], ['pkg_ref', 'Pkg', 10],
+  ['qty', 'จำนวน', 9], ['unit', 'หน่วย', 7], ['scanned_by', 'ผู้สแกน', 14], ['device', 'เครื่อง', 10],
   ['status', 'สถานะ', 9], ['photos', 'จำนวนรูป', 8],
   ['mv_wh_from', 'คลังต้นทาง', 22], ['mv_wh_to', 'คลังปลายทาง', 22], ['mv_wh_part', 'คลังของพาร์ท', 22], ['mv_wh_ok', 'ปลายทางตรงคลังพาร์ท', 12], ['mv_src', 'ที่มาของต้นทาง', 18], ['mv_by', 'ย้ายโดย', 14], ['mv_at', 'วันเวลาย้าย', 19], ['mv_note', 'เหตุผลย้าย', 20],
   ['qty_original', 'ยอดเดิม', 9],
@@ -2400,6 +2400,7 @@ function exportExcel() {
         var k = c[0], v = k.indexOf('mv_') === 0 ? mx[k] : r[k];
         if (k === 'status') v = r.status === 'deleted' ? 'ลบแล้ว' : r.status === 'out' ? 'เอาออกแล้ว' : 'ใช้งาน';
         if (k === 'photos') v = (r.photos || []).length;
+        if ((k === 'pkg_ref' || k === 'lot_no') && !v && r.qr_raw) { var pq = parseQr(r.qr_raw); v = pq[k] || ''; } // รายการเก่าที่ไม่ได้เก็บ Lot/Pkg แยก → ดึงจาก QR
         if (k === 'work_date') v = shiftOf(r.scanned_at).date;
         if (k.indexOf('bom_') === 0) { var bi = bomInfo(r.part_code) || {}; v = bi[k.slice(4)] || ''; }
         if (k === 'shift') v = SHIFT_TEXT[shiftOf(r.scanned_at).shift] || '';
