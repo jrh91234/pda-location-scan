@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261219-1040'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261219-1251'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -704,7 +704,7 @@ function camContinuous(raw) {
   if (dup) {
     beep(false);
     return { cls: 'err', html: '⚠ <b>' + esc(p.part_code || p.qr_raw) + '</b> ซ้ำ — บันทึกแล้วที่ <b>' + esc(dup.location) + '</b> ไม่ได้บันทึกซ้ำ' +
-      (isStockScan() ? '<br><span class="small">ถ้าเป็นคนละกล่องที่ป้ายเหมือนกัน: ปิดกล้องแล้วสแกนแบบปกติ แล้วกด "คนละกล่อง — บันทึกเพิ่ม"</span>' : '') };
+      '<br><span class="small">ถ้าเป็นคนละกล่องที่ป้ายเหมือนกัน: ปิดกล้องแล้วสแกนแบบปกติ แล้วกด "คนละกล่อง — บันทึกเพิ่ม" (ยืนยัน 2 รอบ) จะบันทึกชุดที่ซ้ำเข้าไปได้</span>' };
   }
   var sp = localSamePkg(d);
   if (sp.length) {
@@ -876,11 +876,11 @@ function renderDraft() {
     (dup
       ? '<div class="dup-box">⚠ QR นี้บันทึกแล้วที่ <b>' + esc(dup.location) + '</b>' +
           '<div class="small">' + (dup.status === 'pending' ? 'รายการรอส่งในเครื่องนี้' : esc(dup.scanned_by || '') + (dup.scanned_at ? ' · ' + esc(String(dup.scanned_at).replace('T', ' ').slice(0, 16)) : '')) + '</div></div>' +
-        '<div class="actions dup-actions">' +
+        DUP_SAVE_NOTE + '<div class="actions dup-actions">' +
           (!S.location ? '<button class="btn warn" id="dPickLoc">📍 เลือก Location เพื่อย้าย</button>'
             : dup.location !== S.location ? '<button class="btn warn" id="dMove">📍 ย้ายมาที่ ' + esc(S.location) + '</button>'
             : '<span class="muted small">อยู่ที่ Location นี้อยู่แล้ว</span>') +
-          (isStockScan() ? '<button class="btn primary" id="dDupOk">➕ คนละกล่อง (ป้ายเหมือนกัน) — บันทึกเพิ่ม</button>' : '') +
+          '<button class="btn primary" id="dDupOk">➕ คนละกล่อง — บันทึกเพิ่ม (1/2)</button>' +
           '<button class="btn" id="dCancel2">ยกเลิก</button>' +
         '</div>'
       : (pkgList.length && !d.pkgChoice)
@@ -900,9 +900,17 @@ function renderDraft() {
   if ($('dCancel2')) $('dCancel2').onclick = $('dCancel').onclick;
   if ($('dMove')) $('dMove').onclick = moveDraftDup;
   if ($('dDupOk')) $('dDupOk').onclick = function () {
-    if (!S.draft) return;
-    S.draft.dupOk = true; S.draft.dupNote = 'คนละกล่อง ป้ายซ้ำ';
-    setDraft(S.draft); setMsg('warn', '➕ บันทึกเป็นอีกกล่อง — ใส่ยอด/ถ่ายรูปแล้วกด <b>บันทึก</b>');
+    var d0 = S.draft, dp = draftDup(d0); if (!d0 || !dp) return;
+    beep(false);
+    confirmModal('⚠ ยืนยันอีกครั้ง (2/2)',
+      'QR <b>' + esc(d0.part_code || d0.qr_raw) + '</b> บันทึกแล้วที่ <b>' + esc(dp.location) + '</b>' + (dp.scanned_by ? ' โดย ' + esc(dp.scanned_by) : '') +
+      '<br>ยืนยันว่าเป็น<b>คนละกล่อง</b>ที่ป้ายเหมือนกัน และต้องการ<b>บันทึกข้อมูลชุดที่ซ้ำเพิ่มเข้าไป</b>?' +
+      '<br><span class="small muted">ถ้าเป็นกล่องเดิมที่สแกนซ้ำ ให้กดยกเลิก — ไม่อย่างนั้นยอดจะเกินจริง</span>',
+      'ใช่ คนละกล่อง — บันทึกเพิ่ม', function () {
+        if (S.draft !== d0) return;
+        d0.dupOk = true; d0.dupNote = 'คนละกล่อง ป้ายซ้ำ (ยืนยัน 2 รอบ)';
+        setDraft(d0); setMsg('warn', '➕ บันทึกเป็นอีกกล่อง (QR ซ้ำ) — ' + (isStockScan() ? 'ใส่ยอด/ถ่ายรูปแล้ว' : 'ตรวจยอดแล้ว') + 'กด <b>บันทึก</b>');
+      });
   };
   if ($('dSave')) $('dSave').onclick = saveDraft;
   if ($('dCancel3')) $('dCancel3').onclick = $('dCancel').onclick;
@@ -1086,7 +1094,7 @@ function saveDraft() {
     scan_id: d.scan_id || uid(), photos: (d.photos || []).slice(), round_start: roundStart, round_name: roundName, count_pass: countPass,
     scanned_at: d.scanned_at || new Date().toISOString(), location: S.location,
     qr_raw: d.qr_raw, part_code: d.part_code, lot_no: d.lot_no, qty: d.qty, unit: d.unit, pkg_ref: d.pkg_ref,
-    scanned_by: S.user, device: S.device, status: 'pending', allow_dup: d.dupOk && stMode ? 1 : '', note: [remark, d.pkgNote, d.dupOk && stMode ? d.dupNote : '', d.calcNote, stMode ? '' : draftUserNote(d)].filter(function (x) { return x && String(x).trim(); }).join(' · ')
+    scanned_by: S.user, device: S.device, status: 'pending', allow_dup: d.dupOk ? 1 : '', note: [remark, d.pkgNote, d.dupOk ? d.dupNote : '', d.calcNote, stMode ? '' : draftUserNote(d)].filter(function (x) { return x && String(x).trim(); }).join(' · ')
   };
   if (stMode) {
     S.countRecent.unshift(item);
@@ -1167,7 +1175,7 @@ function flush(manual) {
   S.syncing = true; renderSync();
   var payload = batch.map(function (r) {
     return { scan_id: r.scan_id, scanned_at: r.scanned_at, location: r.location, qr_raw: r.qr_raw, part_code: r.part_code,
-      lot_no: r.lot_no, qty: r.qty, unit: r.unit, pkg_ref: r.pkg_ref, scanned_by: r.scanned_by, device: r.device, note: r.note || '' };
+      lot_no: r.lot_no, qty: r.qty, unit: r.unit, pkg_ref: r.pkg_ref, scanned_by: r.scanned_by, device: r.device, note: r.note || '', allow_dup: r.allow_dup ? 1 : '' };
   });
   api('saveScans', payload).then(function (results) {
     S.online = true;
@@ -1675,7 +1683,7 @@ function editHistoryLocation(row) {
 function draftDup(d) {
   if (!d) return null;
   var stMode = isStockScan(), curPass = stMode ? kdCurrentPass(S.location) : 1;
-  if (stMode && d.dupOk) return null; // นับสต๊อก: ผู้นับยืนยันแล้วว่าเป็นคนละกล่อง (ป้ายเหมือนกัน)
+  if (d.dupOk) return null; // ผู้สแกนยืนยันแล้ว (2 รอบ) ว่าเป็นคนละกล่อง ป้ายเหมือนกัน → บันทึกชุดซ้ำได้
   var localPending = activeRecent().filter(function (r) {
     return r.qr_raw === d.qr_raw && r.status === 'pending' && (!stMode || (r.count_pass || 1) === curPass);
   })[0];
@@ -1684,6 +1692,8 @@ function draftDup(d) {
   return findSavedDuplicate(d.qr_raw) || null;
 }
 
+// หมายเหตุใต้กล่อง QR ซ้ำ (หน้าสแกน): บอกว่าเลือกบันทึกชุดที่ซ้ำได้
+var DUP_SAVE_NOTE = '<div class="msg small dup-note">📝 <b>หมายเหตุ:</b> QR Code ซ้ำ — ถ้าเป็น<b>คนละกล่องที่ป้ายเหมือนกัน</b> กดเลือก <b>"➕ คนละกล่อง — บันทึกเพิ่ม"</b> แล้วยืนยันอีกครั้ง จะ<b>บันทึกข้อมูลชุดที่ซ้ำเข้าไปได้</b> (รายการจะมีหมายเหตุ "คนละกล่อง ป้ายซ้ำ") · ถ้าเป็นกล่องเดิมที่สแกนซ้ำ ให้กด <b>ยกเลิก</b></div>';
 function pkgDupMsg(list) {
   return '⚠ Package นี้ (รหัส + Lot + Package เดียวกัน) มีอยู่แล้วที่ <b>' + list.map(function (r) { return esc(r.location); }).join(', ') +
     '</b> — แบ่งกล่อง หรือ สแกนกล่องเดิมซ้ำ? เลือกด้านล่าง';
@@ -1691,7 +1701,8 @@ function pkgDupMsg(list) {
 function dupMsg(dup) {
   return '⚠ QR นี้บันทึกแล้วที่ <b>' + esc(dup.location) + '</b>' +
     (dup.scanned_by ? ' โดย ' + esc(dup.scanned_by) : '') +
-    (S.location && dup.location !== S.location ? ' — กด <b>ย้ายมาที่ ' + esc(S.location) + '</b> หรือ <b>ยกเลิก</b>' : ' — กด <b>ยกเลิก</b>');
+    (S.location && dup.location !== S.location ? ' — กด <b>ย้ายมาที่ ' + esc(S.location) + '</b> หรือ <b>ยกเลิก</b>' : ' — กด <b>ยกเลิก</b>') +
+    (S.moveMode || S.outMode ? '' : '<br><span class="small">ถ้าเป็นคนละกล่องที่ป้ายเหมือนกัน กด <b>➕ คนละกล่อง — บันทึกเพิ่ม</b> (ยืนยัน 2 รอบ) เพื่อบันทึกชุดที่ซ้ำ</span>');
 }
 
 var SYNC_FIELDS = ['location', 'location_original', 'qty', 'unit', 'qty_original', 'part_code', 'lot_no', 'pkg_ref',

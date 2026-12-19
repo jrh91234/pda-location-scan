@@ -40,6 +40,7 @@ section { margin-bottom: 12px; }
 
 .msg { border-radius: 12px; padding: 12px; font-size: 17px; margin-bottom: 12px; line-height: 1.4; }
 .msg.idle { background: var(--blue-soft); color: var(--blue); font-size: 15px; }
+.msg.dup-note { background: #fff8e1; color: #6d4c00; border: 1px dashed #e0b44c; font-size: 14px; margin: 8px 0 0; } /* หมายเหตุใต้ QR ซ้ำ: บันทึกชุดซ้ำได้ */
 .msg.ok { background: var(--green-soft); color: var(--green); }
 .msg.err { background: var(--red-soft); color: var(--red); }
 .msg.warn { background: var(--amber-soft); color: var(--amber); }

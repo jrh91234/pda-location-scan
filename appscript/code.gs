@@ -493,7 +493,7 @@ function saveScans(items) {
       if (chk.fixed && chk.parsed) Object.assign(it, chk.parsed); // ค่าที่เครื่องแยกมาจากข้อความเบิ้ล → ใช้ค่าที่แยกใหม่
       if (byId[id]) { results.push({ scan_id: id, result: 'exists' }); return; }
       const dup = activeByQr[qr];
-      if (dup && !allowDup) {
+      if (dup && !allowDup && !it.allow_dup) { // allow_dup = ผู้สแกนยืนยัน 2 รอบว่าคนละกล่อง (ป้ายเหมือนกัน) → บันทึกชุดซ้ำได้
         results.push({ scan_id: id, result: 'duplicate', existing: toClient_(dup) });
         return;
       }
