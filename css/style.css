@@ -1499,6 +1499,11 @@ body.sdb-tv .sp-tn { font-size: 32px; } body.sdb-tv .sp-tl { font-size: 15px; }
 body.sdb-tv .sdb-stats b { font-size: 30px; } body.sdb-tv .sdb-stats span { font-size: 14px; }
 }
 @media (min-width: 900px) {
-  body.sdb-tv .sdb-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 20px; align-items: start; }
-  body.sdb-tv .sdb-scroll { max-height: calc((100vh - 360px) / var(--tv-zoom)); overflow: auto; }
+  /* จอกว้าง: ซ้าย (ความคืบหน้า) แคบ · ขวา (ยอดรวมต่อพาร์ท) กว้างกว่า · ทั้งหน้าเต็มความสูงจอพอดี ตารางยืดถึงขอบล่าง */
+  body.sdb-tv .sdb { height: calc((100vh - 20px) / var(--tv-zoom)); display: flex; flex-direction: column; padding-bottom: 0; }
+  body.sdb-tv .sdb-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr); gap: 18px; }
+  body.sdb-tv .sdb-col { min-height: 0; display: flex; flex-direction: column; }
+  body.sdb-tv .sdb-col:first-child { overflow-y: auto; }
+  body.sdb-tv .sdb-scroll { flex: 1; min-height: 0; max-height: none; overflow: auto; }
+  body.sdb-tv .sp-tiles { grid-template-columns: repeat(2, 1fr); }
 }
