@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261219-2109'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261219-2115'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6813,7 +6813,7 @@ function renderStockDash() {
   var v = stkDashCompute(), rows = stkDashRows(v), c = v.cnt, done = c.all - c.todo;
   var hadFocus = document.activeElement && document.activeElement.id === 'sdbQ';
   var chips = [['all', 'ทั้งหมด', c.all], ['todo', '○ ยังไม่นับ', c.todo], ['bad', '⚠ Diff (ขาด+เกิน)', c.short + c.over], ['short', '🔻 ขาด', c.short], ['over', '🔺 เกิน', c.over], ['ok', '✅ ตรง', c.ok]];
-  var r = KD.count && KD.count.round;
+  var r = KD.count && KD.count.round, osc = main.querySelector('.sdb-scroll'), keepTop = osc ? osc.scrollTop : 0, keepLeft = osc ? osc.scrollLeft : 0;
   main.innerHTML = '<section class="sdb">' +
     '<div class="sdb-head"><button type="button" class="btn small sdb-back" id="sdbBack">←</button><h2>📊 Dashboard นับสต๊อก</h2>' +
       (SDB.tv ? '<span class="sdb-clock" id="sdbClock">' + sdbClock() + '</span><span class="sdb-tvtools"><button type="button" class="btn small" id="sdbZm">A−</button><button type="button" class="btn small" id="sdbZp">A+</button><button type="button" class="btn small" id="sdbTvX">✕ ออก TV</button></span>'
@@ -6839,13 +6839,14 @@ function renderStockDash() {
     (rows.length ? '<div class="sdb-scroll"><table class="sdb-t"><thead>' + (sdbCompact() ? '<tr class="sdb-h1"><th class="sdb-no">#</th><th class="sdb-part">รหัส / ชื่อ</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' :
       '<tr class="sdb-h1"><th rowspan="2" class="sdb-no">#</th><th rowspan="2" class="sdb-part">รหัส / ชื่อ</th><th rowspan="2">คลัง</th><th colspan="3" class="sdb-k">Kingdee</th><th colspan="4" class="sdb-a">นับได้</th><th rowspan="2" class="num">Diff</th><th rowspan="2">หน่วย</th><th rowspan="2">ช่องที่นับ</th><th rowspan="2">สถานะ</th></tr>' +
       '<tr class="sdb-h2"><th class="num sdb-k">ในช่อง</th><th class="num sdb-k">Public</th><th class="num sdb-k sdb-tot">รวม</th><th class="num sdb-a">ในช่อง</th><th class="num sdb-a">Public</th><th class="num sdb-a">กอง</th><th class="num sdb-a sdb-tot">รวม</th></tr></thead><tbody>') +
-      rows.slice(0, SDB.n).map(stkDashRowHtml).join('') + '</tbody></table></div>' : '<div class="muted small center pad">ไม่มีรายการ</div>') +
-    (rows.length > SDB.n ? '<button type="button" class="btn small" id="sdbMore">ดูเพิ่ม (เหลือ ' + (rows.length - SDB.n).toLocaleString('en-US') + ')</button>' : '') +
+      rows.slice(0, sdbTvOn() ? rows.length : SDB.n).map(stkDashRowHtml).join('') + '</tbody></table></div>' : '<div class="muted small center pad">ไม่มีรายการ</div>') +
+    (rows.length > SDB.n && !sdbTvOn() ? '<button type="button" class="btn small" id="sdbMore">ดูเพิ่ม (เหลือ ' + (rows.length - SDB.n).toLocaleString('en-US') + ')</button>' : '') +
     '</div></div>' +
     '<div class="sdb-sec sdb-setsec">⚙ ตั้งค่าการนับ <span class="sp-hint">แอดมิน</span></div><div class="sdb-set">' + noCntBoxHtml() + whSkipBoxHtml() + '</div>' +
   '</section>';
   $('sdbBack').onclick = function () { SDB.on = false; sdbTvApply(false); renderMap(); window.scrollTo(0, 0); };
   sdbTvApply(false);
+  var nsc = main.querySelector('.sdb-scroll'); if (nsc && (keepTop || keepLeft)) { nsc.scrollTop = keepTop; nsc.scrollLeft = keepLeft; } // ข้อมูลอัปเดต → ตารางไม่เด้งกลับบนสุด
   function sdbTvSet(on) { SDB.tv = on; store('pda_sdb_tv', on ? '1' : '0'); sdbTvApply(on); renderStockDash(); window.scrollTo(0, 0); }
   if ($('sdbTv')) $('sdbTv').onclick = function () { sdbTvSet(true); };
   if ($('sdbTvX')) $('sdbTvX').onclick = function () { sdbTvSet(false); };
