@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261219-2117'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261219-2122'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6798,7 +6798,7 @@ function stkDashRowHtml(e, i) {
   var nk = Object.keys(e.locs).length, nc = Object.keys(e.clocs).length;
   return '<tr class="sdbr-' + e.st + '"><td class="sdb-no">' + (i + 1) + '</td>' +
     '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + (e.name ? '<div class="sdb-name" title="' + esc(e.name + (e.spec ? ' · ' + e.spec : '')) + '">' + esc(e.name) + (e.spec ? ' <span class="kd-spec">' + esc(e.spec) + '</span>' : '') + '</div>' : '') + '</td>' +
-    '<td class="sdb-wh" title="' + esc(whs.map(kdPubWhShort).join('\n')) + '">' + esc(wc.slice(0, 2).join(', ')) + (wc.length > 2 ? ' <span class="muted">+' + (wc.length - 2) + '</span>' : '') + '</td>' +
+    '<td class="sdb-wh" title="' + esc(whs.map(kdPubWhShort).join('\n')) + '">' + (sdbTvOn() ? esc(wc.join(', ')) : esc(wc.slice(0, 2).join(', ')) + (wc.length > 2 ? ' <span class="muted">+' + (wc.length - 2) + '</span>' : '')) + '</td>' +
     '<td class="num sdb-k">' + z(e.kLoc) + '</td><td class="num sdb-k">' + z(e.kPub) + '</td><td class="num sdb-k sdb-tot">' + kdFmt(e.k) + '</td>' +
     '<td class="num sdb-a">' + (e.n ? z(e.aLoc) : '') + '</td><td class="num sdb-a">' + (e.n ? z(e.aPub) : '') + '</td><td class="num sdb-a">' + (e.n ? z(e.aTag) : '') + '</td>' +
     '<td class="num sdb-a sdb-tot">' + (e.n ? kdFmt(e.a) : '<span class="sdb-z">–</span>') + '</td>' +

@@ -1507,3 +1507,4 @@ body.sdb-tv .sdb-stats b { font-size: 30px; } body.sdb-tv .sdb-stats span { font
   body.sdb-tv .sdb-scroll { flex: 1; min-height: 0; max-height: none; overflow: auto; }
   body.sdb-tv .sp-tiles { grid-template-columns: repeat(2, 1fr); }
 }
+body.sdb-tv .sdb-t .sdb-wh { white-space: normal; min-width: 90px; max-width: 200px; line-height: 1.3; }
