@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261219-1342'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261219-1848'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7161,7 +7161,7 @@ function renderKdCap() {
   var pct = function (x, n) { return n ? Math.round(x / n * 100) : 0; };
   var fmt = function (n) { return Number(n).toLocaleString('en-US'); };
   var kReady = KD.rows.length > 0;
-  el.innerHTML = '<div class="kd-cap">' +
+  var html = '<div class="kd-cap">' +
     '<div class="kd-cap-h">📦 พื้นที่ Location <span class="muted small">' + (kReady ? '' : 'รอยอด Kingdee… ') + (appReady ? '' : 'รอข้อมูลสแกน…') + '</span></div>' +
     '<div class="seg kd-cap-seg"><button type="button" data-kdcpq="1" class="' + (KDCAP.cpq ? 'active' : '') + '">รวม CO CP CQ</button>' +
       '<button type="button" data-kdcpq="0" class="' + (KDCAP.cpq ? '' : 'active') + '">ไม่รวม CO CP CQ</button></div>' +
@@ -7186,6 +7186,11 @@ function renderKdCap() {
           '<td class="kd-cap-pc"><span class="kd-cap-mini"><i style="width:' + p + '%"></i></span>' + p + '%</td></tr>';
       }).join('') + '</tbody></table><div class="small muted">⚠ = ช่องที่ Kingdee มีของของคลังอื่นอยู่ (ผิดคลัง)</div>') + '</details>' +
     kdWhPalHtml(set) + '</div>';
+  // เนื้อหาเดิม → ไม่เขียน DOM ใหม่ (หน้านี้วาดซ้ำบ่อยจากซิงก์/ตัวจับเวลา · iPhone ค้าง/กระตุกเมื่อสร้าง dropdown + ช่องค้นหาใหม่ทุกครั้ง)
+  if (el._html === html && el.firstChild) return;
+  var ae = document.activeElement; if (ae && ae.id === 'kdWpQ' && el.contains(ae)) return; // กำลังพิมพ์ค้นหาคลัง → ไม่วาดทับ
+  el._html = html; el.innerHTML = html;
+  KDWP.set = set;
   kdWhPalBind();
   $('kdCapW').addEventListener('toggle', function () { KDCAP.wOpen = this.open; store('pda_kdcap_wopen', this.open ? '1' : '0'); });
   $('kdCapZ').addEventListener('toggle', function () { KDCAP.open = this.open; store('pda_kdcap_open', this.open ? '1' : '0'); });
@@ -7205,25 +7210,38 @@ function kdWhPallets(set, rowOk) {
   return Object.keys(wh).map(function (w) { return { wh: w, n: Object.keys(wh[w].locs).length, zones: wh[w].zones }; }).sort(function (a, b) { return b.n - a.n; });
 }
 function kdWhPalHtml(set) {
+  return '<details id="kdWhPal"' + (KDWP.open ? ' open' : '') + '><summary class="small">🏭 จำนวนพาเลทต่อคลัง <span class="muted">(1 ช่องที่มีของ = 1 พาเลท)</span></summary>' +
+    '<input id="kdWpQ" class="field kd-wpq" autocomplete="off" placeholder="ค้นหาคลัง เช่น FG, Semi, Raw · หรือโซน เช่น CA" value="' + esc(KDWP.q) + '">' +
+    '<div id="kdWpOut">' + (KDWP.open ? kdWhPalBody(set) : '') + '</div>' +
+    '<div class="small muted">นับจากยอด Kingdee ล่าสุด' + (KDCAP.cpq ? '' : ' · ไม่รวมโซน CO CP CQ') + ' · Public area ไม่มีช่อง จึงแสดงเป็นจำนวนรายการ ไม่นับเป็นพาเลท</div></details>';
+}
+// ตารางพาเลทต่อคลัง (คำนวณเฉพาะตอนกางอยู่)
+function kdWhPalBody(set) {
   var list = kdWhPallets(set), q = KDWP.q.trim().toUpperCase(), pub = {};
   (KD.pub || []).forEach(function (r) { var w = r[7] || '(ไม่ระบุคลัง)'; pub[w] = (pub[w] || 0) + 1; });
   var shown = list.filter(function (x) { return !q || (x.wh + ' ' + kdPubWhShort(x.wh)).toUpperCase().indexOf(q) >= 0 || Object.keys(x.zones).some(function (z) { return z === q; }); });
   var tot = shown.reduce(function (a, x) { return a + x.n; }, 0);
-  return '<details id="kdWhPal"' + (KDWP.open ? ' open' : '') + '><summary class="small">🏭 จำนวนพาเลทต่อคลัง <span class="muted">(1 ช่องที่มีของ = 1 พาเลท)</span></summary>' +
-    '<input id="kdWpQ" class="field kd-wpq" autocomplete="off" placeholder="ค้นหาคลัง เช่น FG, Semi, Raw · หรือโซน เช่น CA" value="' + esc(KDWP.q) + '">' +
-    '<div id="kdWpOut">' + (shown.length ? '<table class="kd-cap-t kd-wp-t"><thead><tr><th>คลัง</th><th>พาเลท</th><th>แยกโซน</th><th>Public area</th></tr></thead><tbody>' +
+  return (shown.length ? '<table class="kd-cap-t kd-wp-t"><thead><tr><th>คลัง</th><th>พาเลท</th><th>แยกโซน</th><th>Public area</th></tr></thead><tbody>' +
       shown.map(function (x) {
         var zs = Object.keys(x.zones).sort().map(function (z) { return esc(z) + ' ' + x.zones[z]; }).join(' · ');
         return '<tr><td><b>' + esc(kdPubWhShort(x.wh)) + '</b>' + (kdPubWhShort(x.wh) !== x.wh ? '<div class="small muted">' + esc(x.wh) + '</div>' : '') + '</td><td><b>' + x.n.toLocaleString('en-US') + '</b></td>' +
           '<td class="small">' + zs + '</td><td class="small muted">' + (pub[x.wh] ? pub[x.wh] + ' รายการ' : '-') + '</td></tr>';
       }).join('') + '</tbody><tfoot><tr><td>รวม' + (q ? 'ที่ค้นเจอ' : '') + '</td><td><b>' + tot.toLocaleString('en-US') + '</b></td><td colspan="2" class="small muted">ช่องที่มีของหลายคลังนับให้ทุกคลัง</td></tr></tfoot></table>'
-      : '<div class="small muted">' + (KD.rows.length ? 'ไม่พบคลังที่ค้นหา' : 'รอยอด Kingdee…') + '</div>') + '</div>' +
-    '<div class="small muted">นับจากยอด Kingdee ล่าสุด' + (KDCAP.cpq ? '' : ' · ไม่รวมโซน CO CP CQ') + ' · Public area ไม่มีช่อง จึงแสดงเป็นจำนวนรายการ ไม่นับเป็นพาเลท</div></details>';
+      : '<div class="small muted">' + (KD.rows.length ? 'ไม่พบคลังที่ค้นหา' : 'รอยอด Kingdee…') + '</div>');
 }
 function kdWhPalBind() {
   var d = $('kdWhPal'), q = $('kdWpQ'); if (!d) return;
-  d.addEventListener('toggle', function () { KDWP.open = this.open; store('pda_kdwp_open', this.open ? '1' : '0'); });
-  q.oninput = function () { KDWP.q = q.value; var pos = q.selectionStart; renderKdCap(); var n = $('kdWpQ'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } };
+  function fill() { var o = $('kdWpOut'); if (o) o.innerHTML = KDWP.open ? kdWhPalBody(KDWP.set || {}) : ''; }
+  d.addEventListener('toggle', function () {
+    if (KDWP.open === d.open) return; // details ที่สร้างใหม่แบบ open ก็ยิง toggle — ไม่ต้องทำอะไร
+    KDWP.open = d.open; store('pda_kdwp_open', d.open ? '1' : '0'); fill();
+    var c = $('kdCap'); if (c) c._html = ''; // สถานะเปลี่ยน → รอบหน้าวาดใหม่ตามจริง
+  });
+  // พิมพ์ค้นหา: อัปเดตเฉพาะตาราง (ไม่สร้างช่องค้นหาใหม่ → คีย์บอร์ด iPhone ไม่เด้งปิด/เปิด)
+  q.oninput = function () {
+    KDWP.q = q.value; clearTimeout(KDWP.tm);
+    KDWP.tm = setTimeout(function () { fill(); var c = $('kdCap'); if (c) c._html = ''; }, 150);
+  };
 }
 function renderKdSnap() {
   var el = $('kdSnap'); if (!el) return;
