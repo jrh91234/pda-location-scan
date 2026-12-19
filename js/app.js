@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261219-1848'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261219-2056'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6805,10 +6805,10 @@ function renderStockDash() {
   var chips = [['all', 'ทั้งหมด', c.all], ['todo', '○ ยังไม่นับ', c.todo], ['bad', '⚠ Diff (ขาด+เกิน)', c.short + c.over], ['short', '🔻 ขาด', c.short], ['over', '🔺 เกิน', c.over], ['ok', '✅ ตรง', c.ok]];
   var r = KD.count && KD.count.round;
   main.innerHTML = '<section class="sdb">' +
-    '<div class="sdb-head"><button type="button" class="btn" id="sdbBack">← กลับผังนับสต๊อก</button><h2>📊 Dashboard นับสต๊อก</h2></div>' +
-    '<div class="small muted">ยอด Kingdee ' + esc(kdSnapText() || '-') + ' · รวมทุก Lot ทุกช่อง และ Public area ทุกคลัง' + (r ? ' · รอบนับเริ่ม ' + esc(r.start || '') : ' · ยังไม่ได้เปิดรอบนับ') +
-      ' · ยอดนับได้บวกเพิ่มทุกครั้งที่สแกน (ช่องที่นับซ้ำใช้ยอดครั้งล่าสุด)</div>' +
-    '<div class="sdb-sec">📍 ความคืบหน้าต่อช่อง</div>' + noCntBoxHtml() + '<div class="map-sum sdb-prog">' + stkProgHtml(kdCompute()).html + '</div>' +
+    '<div class="sdb-head"><button type="button" class="btn small sdb-back" id="sdbBack">←</button><h2>📊 Dashboard นับสต๊อก</h2></div>' +
+    '<details class="sdb-info"><summary>🕘 Kingdee ' + esc(kdSnapText() || '-') + (r ? ' · รอบเริ่ม ' + esc(String(r.start || '').slice(0, 16)) : ' · ยังไม่ได้เปิดรอบนับ') + ' <span class="sdb-i">ⓘ</span></summary>' +
+      '<div>ยอด Kingdee รวมทุก Lot ทุกช่อง และ Public area ทุกคลัง · ยอดนับได้บวกเพิ่มทุกครั้งที่สแกน (ช่องที่นับซ้ำใช้ยอดครั้งล่าสุด)</div></details>' +
+    '<div class="sdb-sec">📍 ความคืบหน้าต่อช่อง</div>' + '<div class="sdb-prog">' + stkProgHtml(kdCompute()).html + '</div>' +
     '<div class="sdb-sec">📦 ยอดรวมต่อพาร์ท</div>' +
     '<div class="stats sdb-stats"><div><b>' + c.all.toLocaleString('en-US') + '</b><span>พาร์ทใน Kingdee + นับเจอ</span></div>' +
       '<div><b>' + done.toLocaleString('en-US') + '</b><span>นับแล้ว (' + (c.all ? Math.round(done / c.all * 100) : 0) + '%)</span></div>' +
@@ -6816,7 +6816,7 @@ function renderStockDash() {
       '<div><b class="sdb-short">' + c.short.toLocaleString('en-US') + '</b><span>ขาด</span></div>' +
       '<div><b class="sdb-over">' + c.over.toLocaleString('en-US') + '</b><span>เกิน</span></div>' +
       '<div><b class="muted">' + c.todo.toLocaleString('en-US') + '</b><span>ยังไม่นับ</span></div></div>' +
-    '<div class="sdb-bar sdb-bar-big"><i style="width:' + (c.all ? done / c.all * 100 : 0) + '%"></i></div>' + whSkipBoxHtml() +
+    '<div class="sdb-bar sdb-bar-big"><i style="width:' + (c.all ? done / c.all * 100 : 0) + '%"></i></div>' +
     '<div class="kdp-chips">' + chips.map(function (x) { return '<button type="button" class="kda-chip' + (SDB.f === x[0] ? ' on' : '') + '" data-sdbf="' + x[0] + '">' + x[1] + ' ' + x[2].toLocaleString('en-US') + '</button>'; }).join('') + '</div>' +
     '<div class="kdp-bar sdb-bar2"><input id="sdbQ" class="field" placeholder="กรอง รหัส · ชื่อ · Spec · คลัง" value="' + esc(SDB.q) + '" autocomplete="off">' +
       '<select id="sdbSort" class="field sdb-sort"><option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option></select>' +
@@ -6827,6 +6827,7 @@ function renderStockDash() {
       '<tr class="sdb-h2"><th class="num sdb-k">ในช่อง</th><th class="num sdb-k">Public</th><th class="num sdb-k sdb-tot">รวม</th><th class="num sdb-a">ในช่อง</th><th class="num sdb-a">Public</th><th class="num sdb-a">กอง</th><th class="num sdb-a sdb-tot">รวม</th></tr></thead><tbody>') +
       rows.slice(0, SDB.n).map(stkDashRowHtml).join('') + '</tbody></table></div>' : '<div class="muted small center pad">ไม่มีรายการ</div>') +
     (rows.length > SDB.n ? '<button type="button" class="btn small" id="sdbMore">ดูเพิ่ม (เหลือ ' + (rows.length - SDB.n).toLocaleString('en-US') + ')</button>' : '') +
+    '<div class="sdb-sec">⚙ ตั้งค่าการนับ <span class="sp-hint">แอดมิน</span></div><div class="sdb-set">' + noCntBoxHtml() + whSkipBoxHtml() + '</div>' +
   '</section>';
   $('sdbBack').onclick = function () { SDB.on = false; renderMap(); window.scrollTo(0, 0); };
   Array.prototype.forEach.call(main.querySelectorAll('[data-sdbf]'), function (b) { b.onclick = function () { SDB.f = b.getAttribute('data-sdbf'); store('pda_sdb_f', SDB.f); SDB.n = 60; renderStockDash(); }; });
@@ -7748,25 +7749,43 @@ function stkProgHtml(x) {
     var rt = ri === 1 ? TOT : (rdTot[ri] || 0), rn = rdDone[ri] || 0, rp = rt ? Math.min(100, Math.round(rn * 100 / rt)) : 0; // รอบ 1 = ทุกช่อง · รอบ k≥2 = ช่องที่รอบก่อน ๆ ไม่ตรงกัน
     rdHtml += '<div class="stk-rd-line"><span class="stk-rd-chip kd-rd' + Math.min(ri, 4) + '">รอบที่ ' + ri + '</span>' +
       '<div class="stk-rd-bar"><i class="kd-rd' + Math.min(ri, 4) + '" style="width:' + rp + '%"></i></div>' +
-      '<span class="stk-rd-pct"><b>' + rp + '%</b> <span class="muted small">' + rn.toLocaleString() + '/' + rt.toLocaleString() + ' ช่อง</span></span></div>';
+      '<span class="stk-rd-pct"><b>' + rp + '%</b> <span class="muted small">' + rn.toLocaleString() + '/' + rt.toLocaleString() + '</span></span></div>';
   }
   // ประมาณเวลาจบ: เวลาที่กด "นับเสร็จ" (รอบแรก) ของแต่ละช่อง → ความเร็ว ช่อง/ชม.
   var tMark = [], tAllM = [], mp = function (v) { return v ? Date.parse(String(v).replace(' ', 'T') + '+07:00') : 0; }, cntS = KD.count || {};
   Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.sc) return; if (b.marked) { tMark.push(mp(b.marked[0])); tAllM.push(mp(b.marked[0])); } (b.marked2 || []).forEach(function (m) { tAllM.push(mp(m[0])); }); });
-  var etaHtml = '<div class="stk-eta small">' + etaText(etaCalc(tMark, TOT - nDone), 'รอบที่ 1 ครบทุกช่อง') +
-    (s.recount ? '<br>' + etaText(etaCalc(tAllM, TOT - nDone + s.recount + T.bad), 'รวมนับซ้ำที่ค้าง ' + s.recount + ' ช่อง') : '') + '<br>' + etaWorkHtml() + '</div>';
-  var html = '<div class="stk-big"><div class="stk-pct">' + dPct + '<small>%</small></div><div class="stk-pct-t"><b>คืบหน้าการนับสต๊อก</b><br>นับเสร็จ ' + nDone.toLocaleString() + ' / ' + TOT.toLocaleString() + ' ช่อง' + (T.n ? ' <span class="muted small">(รวมกอง/พาเลท Active ' + T.n + ')</span>' : '') + '<br><span class="muted small">ตรง' + (kdBase() === 'first' ? 'รอบแรก' : ' Kingdee') + ' (จบ) ' + nOk.toLocaleString() + ' ช่อง · ' + okPct + '%</span></div></div>' +
+  var eta1 = etaText(etaCalc(tMark, TOT - nDone), 'รอบที่ 1 ครบทุกช่อง');
+  var etaHtml = '<div class="sp-eta">' + eta1 +
+    (s.recount ? '<br>' + etaText(etaCalc(tAllM, TOT - nDone + s.recount + T.bad), 'รวมนับซ้ำที่ค้าง ' + s.recount + ' ช่อง') : '') + '<div>' + etaWorkHtml() + '</div></div>';
+  var nTodo = Math.max(0, TOT - nDone - nProg), f = function (n) { return Number(n || 0).toLocaleString(); };
+  var pD = TOT ? nDone * 100 / TOT : 0, pP = TOT ? nProg * 100 / TOT : 0;
+  var tile = function (cls, ico, n, label, sub) {
+    return '<div class="sp-tile sp-' + cls + '"><div class="sp-tn"><span class="sp-ti">' + ico + '</span>' + f(n) + '</div><div class="sp-tl">' + label + '</div>' + (sub ? '<div class="sp-ts">' + sub + '</div>' : '') + '</div>';
+  };
+  var rdBox = maxRd > 1 ? '<div class="sp-card sp-rds"><div class="sp-h">🔁 ความคืบหน้าแยกตามรอบ<div class="sp-hint">รอบ 2 ขึ้นไป = เฉพาะช่องที่รอบก่อนยังไม่ตรง</div></div>' + rdHtml + '</div>' : '';
+  var html = '<div class="sp">' +
+    '<div class="sp-card sp-hero">' +
+      '<div class="sp-ring" style="--p:' + pD.toFixed(1) + ';--q:' + (pD + pP).toFixed(1) + '"><div class="sp-ring-in"><b>' + dPct + '<small>%</small></b><span>นับเสร็จ</span></div></div>' +
+      '<div class="sp-hero-t">' +
+        '<div class="sp-h">คืบหน้าการนับสต๊อก</div>' +
+        '<div class="sp-big"><b>' + f(nDone) + '</b><span> / ' + f(TOT) + ' ช่อง</span></div>' +
+        '<div class="sp-bar"><i class="done" style="width:' + pD + '%"></i><i class="prog" style="width:' + pP + '%"></i></div>' +
+        '<div class="sp-leg"><span><i class="sp-dot done"></i>นับเสร็จ <b>' + f(nDone) + '</b></span><span><i class="sp-dot prog"></i>กำลังนับ <b>' + f(nProg) + '</b></span><span><i class="sp-dot todo"></i>ยังไม่นับ <b>' + f(nTodo) + '</b></span></div>' +
+        '<div class="sp-fin">✅ ตรง' + (kdBase() === 'first' ? 'รอบแรก' : ' Kingdee') + ' (จบ) <b>' + f(nOk) + '</b> ช่อง · ' + okPct + '%</div>' +
+      '</div></div>' +
+    '<div class="sp-tiles">' +
+      tile('ok', '🟢', s.match, 'ตรง') + tile('diff', '🟡', s.diff, 'ไม่ตรง') + tile('miss', '🔴', s.missing, 'หาไม่เจอ') + tile('extra', '🟣', s.extra, 'เกิน') +
+      (s.recount || s.fixed ? '<div class="sp-rcbar">🔁 ต้องนับซ้ำ <b>' + f(s.recount) + '</b> ช่อง<span class="sp-rcok">นับซ้ำจนตรงแล้ว <b>' + f(s.fixed) + '</b></span></div>' : '') +
+    '</div>' +
+    rdBox +
+    (T.n ? '<div class="sp-card sp-tag"><div class="sp-h">🏷 กอง/พาเลท Active <b>' + f(T.n) + '</b></div><div class="sp-chips">' +
+      '<span class="sp-chip ok">ตรง(จบ) <b>' + T.ok + '</b></span><span class="sp-chip rc">ต้องนับซ้ำ <b>' + T.bad + '</b></span><span class="sp-chip prog">กำลังนับ <b>' + T.prog + '</b></span><span class="sp-chip todo">ยังไม่นับ <b>' + T.todo + '</b></span></div></div>' : '') +
     etaHtml +
-    '<div class="stk-rd-row"><div class="small muted">ความคืบหน้าแยกตามรอบ — รอบที่ 1 เทียบกับทุกช่องในโกดัง · รอบที่ 2 ขึ้นไป เทียบกับเฉพาะช่องที่รอบก่อนหน้ายังไม่ตรงกัน (ต้องนับรอบนั้น)</div>' + rdHtml + '</div>' +
-    '<div class="stk-prog"><div class="stk-bar"><i class="done" style="width:' + (TOT ? nDone * 100 / TOT : 0) + '%"></i><i class="prog" style="width:' + (TOT ? nProg * 100 / TOT : 0) + '%"></i></div>' +
-      '<div class="stk-nums"><span>✔ นับเสร็จ <b>' + nDone.toLocaleString() + '</b> / ' + TOT.toLocaleString() + ' ช่อง (' + dPct + '%)</span><span class="stk-n-prog">กำลังนับ <b>' + nProg + '</b></span><span class="stk-n-todo">ยังไม่นับ <b>' + Math.max(0, TOT - nDone - nProg).toLocaleString() + '</b></span></div></div>' +
-    'ช่องทั้งหมด <b>' + s.kBins.toLocaleString() + '</b> (Kingdee มีของ ' + s.kHave.toLocaleString() + ')' +
-    ' · 🟢 ' + s.match + ' · 🟡 ' + s.diff + ' · 🔴 ' + s.missing + ' · 🟣 ' + s.extra + ' · ⚪ ' + s.todo +
-    (T.n ? '<br>กอง/พาเลท Active <b>' + T.n + '</b> · 🟢 ตรง(จบ) ' + T.ok + ' · 🔁 ต้องนับซ้ำ ' + T.bad + ' · 🔵 กำลังนับ ' + T.prog + ' · 🏷 ยังไม่นับ ' + T.todo : '') +
-    (nNoCnt() ? '<br>🚫 ไม่นับ <b>' + nNoCnt().toLocaleString() + '</b> ช่อง (ตั้งไว้ใน Dashboard)' : '') +
-    (s.recount || s.fixed ? '<br>นับซ้ำ: 🔁 ยังต้องนับซ้ำ <b>' + s.recount + '</b> ช่อง · 🟢 นับซ้ำจนตรงแล้ว <b>' + s.fixed + '</b> ช่อง' : '') +
-    (MAP.err ? ' <span class="err-text">(อัปเดตผังไม่ได้: ' + esc(MAP.err) + ')</span>' : '') +
-    (!KD.rows.length && !KD.loading ? ' <span class="err-text">· ยังไม่มียอด Kingdee</span>' : '');
+    '<div class="sp-meta">ช่องในผัง <b>' + f(s.kBins) + '</b> · Kingdee มีของ <b>' + f(s.kHave) + '</b> · ⚪ ยังไม่นับ ' + f(s.todo) +
+      (nNoCnt() ? ' · 🚫 ไม่นับ <b>' + f(nNoCnt()) + '</b> ช่อง' : '') + (T.n ? ' · รวมกอง/พาเลท ' + T.n : '') + '</div>' +
+    (MAP.err ? '<div class="err-text small">อัปเดตผังไม่ได้: ' + esc(MAP.err) + '</div>' : '') +
+    (!KD.rows.length && !KD.loading ? '<div class="err-text small">ยังไม่มียอด Kingdee</div>' : '') +
+  '</div>';
   return { html: html, nOk: nOk };
 }
 // เลือกคลัง (Warehouse ของ Kingdee) บนผัง: ช่องที่ไม่มีของจากคลังที่เลือกจะจางลง

@@ -8247,5 +8247,17 @@ window.I18N_DICT = {
 "ณ": [
 "as of",
 "截至"
-]
+],
+"พาร์ททั้งหมด": ["All parts", "全部零件"],
+"ความคืบหน้าแยกตามรอบ": ["Progress by round", "按轮次进度"],
+"รอบ 2 ขึ้นไป = เฉพาะช่องที่รอบก่อนยังไม่ตรง": ["Round 2+ = only bins that did not match in the previous round", "第 2 轮起 = 仅上一轮未匹配的库位"],
+"ตั้งค่าการนับ": ["Count settings", "盘点设置"],
+"ช่องในผัง": ["Bins on map", "地图库位"],
+"รอบเริ่ม": ["round started", "轮次开始"],
+"ไม่นับ": ["Not counted", "不盘点"],
+"กอง/พาเลท Active": ["Active stacks/pallets", "活动堆/托盘"],
+"ตรง(จบ)": ["Match (done)", "一致(完成)"],
+"ยังไม่ได้เปิดรอบนับ": ["No count round open", "尚未开启盘点轮次"],
+"ความคืบหน้าต่อช่อง": ["Progress by bin", "按库位进度"],
+"ยอดรวมต่อพาร์ท": ["Totals by part", "按零件汇总"],
 };
