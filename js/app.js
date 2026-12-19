@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261219-1009'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261219-1040'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2574,6 +2574,7 @@ function openModal(html, locked) {
   var m = $('modal');
   m.innerHTML = '<div class="sheet">' + html + '</div>';
   m.classList.remove('hidden');
+  sheetX(m, locked);
   m._openedAt = Date.now();
   // กันแตะทะลุ: หลังเปลี่ยนหน้าต่าง ช่วง 0.6 วินาทีแรกไม่รับการแตะใดๆ ในหน้าต่างใหม่ (ปุ่มหรือพื้นหลัง)
   // เช่น แตะ "ยืนยันเอาออก" แล้วนิ้ว/คลิกซ้ำไปโดนปุ่ม "ตั้งเป็น Location ปัจจุบัน" ที่ขึ้นมาตรงตำแหน่งเดิม → เด้งไปหน้าสแกน
@@ -2626,6 +2627,25 @@ function adminFillPins(root) {
     var note = document.createElement('div'); note.className = 'adm-note small'; note.textContent = '🔓 โหมดแอดมิน — ใส่รหัสให้แล้ว';
     inp.parentNode.insertBefore(note, lb && lb !== inp.parentNode ? lb : inp);
   });
+}
+// ปุ่ม ✕ มุมขวาบน (ติดอยู่ด้านบนแม้เลื่อนดูรายการยาว) → กดปุ่ม "ปิด" ของหน้าต่างนั้น (ให้งานตอนปิดทำงานครบ เช่น ปิดกล้อง)
+// หน้าต่างที่ล็อกไว้ (ต้องเลือกก่อน) แสดง ✕ เฉพาะเมื่อมีปุ่มปิดอยู่แล้ว
+function sheetCloseBtn(sh) {
+  var b = sh.querySelector('#mCancel, #camClose');
+  if (b) return b;
+  return Array.prototype.filter.call(sh.querySelectorAll('.actions button'), function (x) { return x.textContent.trim() === 'ปิด'; })[0] || null;
+}
+function sheetX(m, locked) {
+  var sh = m.querySelector('.sheet'); if (!sh || sh.querySelector('.sheet-x')) return;
+  if (locked && !sheetCloseBtn(sh)) return;
+  var x = document.createElement('button');
+  x.type = 'button'; x.className = 'sheet-x'; x.setAttribute('aria-label', 'ปิด'); x.textContent = '✕';
+  x.onclick = function (e) {
+    e.stopPropagation();
+    var b = sheetCloseBtn(sh);
+    if (b && !b.disabled) b.click(); else if (!locked) closeModal();
+  };
+  sh.insertBefore(x, sh.firstChild);
 }
 function closeModal() {
   var m = $('modal'); m.classList.add('hidden'); m.innerHTML = '';
@@ -2862,15 +2882,42 @@ function makePartialEngine() {
   });
 }
 
+// ตัวอ่านป้ายงอ/พับตรงมุมกล่อง (js/bentqr.js ใน js/qrworker.js): QR ที่หักเป็นสองระนาบหรือโค้ง ซึ่งตัวอ่านปกติอ่านไม่ได้
+// ใช้ CPU มาก → ทำในเธรดแยก ไม่รอผล (คืน null ทันที ผลมาเฟรมถัดไป) · เริ่มหลังเปิดกล้อง 1.5 วินาที (ป้ายปกติอ่านได้ก่อนแล้ว)
+function makeBentEngine() {
+  if (!window.Worker) return Promise.reject(new Error('no worker'));
+  var wk = null, busy = false, found = null, sid = 0, start = 0, seq = 0, cv = document.createElement('canvas');
+  function worker() {
+    if (wk) return wk;
+    wk = new Worker('js/qrworker.js?v=' + APP_VERSION);
+    wk.onmessage = function (e) { busy = false; if (e.data && e.data.data && e.data.id === sid) found = e.data.data; };
+    wk.onerror = function () { busy = false; };
+    return wk;
+  }
+  return Promise.resolve({ name: 'bent', label: 'ป้ายงอ', src: 'crop',
+    reset: function () { sid = ++seq; found = null; start = Date.now(); },
+    detect: function (src) {
+      if (found) { var t = found; found = null; return Promise.resolve(t); }
+      if (busy || Date.now() - start < 1500) return Promise.resolve(null);
+      var k = Math.min(1, 720 / Math.max(src.width, src.height)), w = Math.round(src.width * k), h = Math.round(src.height * k);
+      cv.width = w; cv.height = h;
+      var g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, w, h);
+      var buf = g.getImageData(0, 0, w, h).data.buffer;
+      busy = true; worker().postMessage({ id: sid, w: w, h: h, buf: buf }, [buf]);
+      return Promise.resolve(null);
+    } });
+}
+
 // Android ที่มีตัวอ่านในเบราว์เซอร์ → ใช้ตัวนั้นตัวเดียว
 // iPhone / อื่นๆ → zxing (สำรอง jsQR) และถ้ามีตัวอ่าน Apple ให้สลับใช้คู่กันทุกเฟรม (ตัวทดลองอาจอ่านไม่ได้)
 function getDetectors() {
   if (getDetectors.p) return getDetectors.p;
   getDetectors.p = makeNativeEngine().catch(function () { return null; }).then(function (nat) {
     var part = makePartialEngine().catch(function () { return null; });
-    if (nat && !IS_IOS) return part.then(function (p) { return [nat, p].filter(Boolean); });
-    return Promise.all([makeZxingEngine().catch(function () { return makeJsqrEngine(); }).catch(function () { return null; }), part]).then(function (zz) {
-      var z = zz[0], list = [nat, z, zz[1]].filter(Boolean);
+    var bent = makeBentEngine().catch(function () { return null; });
+    if (nat && !IS_IOS) return Promise.all([part, bent]).then(function (pb) { return [nat, pb[0], pb[1]].filter(Boolean); });
+    return Promise.all([makeZxingEngine().catch(function () { return makeJsqrEngine(); }).catch(function () { return null; }), part, bent]).then(function (zz) {
+      var z = zz[0], list = [nat, z, zz[1], zz[2]].filter(Boolean);
       if (!list.length) throw new Error('โหลดตัวอ่าน QR ไม่ได้ (ต้องต่ออินเทอร์เน็ต)');
       return list;
     });
@@ -2995,7 +3042,7 @@ function openCameraScanner(onResult, opts) {
   });
   Promise.all([cam, getDetectors()]).then(function (res) {
     stream = res[0];
-    var engines = res[1].map(function (e) { e.frames = 0; e.hits = 0; e.errors = 0; e.fails = 0; e.lastErr = ''; return e; });
+    var engines = res[1].map(function (e) { e.frames = 0; e.hits = 0; e.errors = 0; e.fails = 0; e.lastErr = ''; if (e.reset) e.reset(); return e; });
     if (done) { stop(); return; }
     track = stream.getVideoTracks()[0];
     video.srcObject = stream;
