@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261219-1251'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261219-1301'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7081,7 +7081,7 @@ function stockTopHtml() {
       '<div id="kdfSug" class="ac-list hidden" role="listbox"></div></div>' +
       '<button class="btn primary" id="kdfCam" title="เปิดกล้องสแกนป้าย">📸 สแกน</button></div>' +
     '<div id="kdFind"></div>' +
-    '<div class="map-legend small"><span><i class="lg empty"></i>ไม่มีของ</span><span><i class="lg kd-stk-todo"></i>ยังไม่นับ</span><span><i class="lg kd-prog"></i>กำลังสแกน</span></div>' +
+    '<div class="map-legend small"><span><i class="lg empty"></i>Kingdee ไม่มีของ</span><span><i class="lg kd-stk-todo"></i>ยังไม่นับ (Kingdee มีของ)</span><span><i class="lg kd-prog"></i>กำลังสแกน</span></div>' +
     '<div class="map-legend small"><b>ตัวเลข = นับไปแล้วกี่ครั้ง:</b><span><i class="lg kd-rd-ok"></i>ตรง (จบ)</span><span><i class="lg kd-rd1"></i>ครั้งที่ 1 ไม่ตรง</span>' +
       '<span><i class="lg kd-rd2"></i>ครั้งที่ 2 ไม่ตรง</span><span><i class="lg kd-rd3"></i>ครั้งที่ 3 ไม่ตรง</span><span><i class="lg kd-rd4"></i>ครั้งที่ 4+</span></div>' +
     '<div class="small muted stk-help">กติกา: นับครั้งที่ 1 → กดนับเสร็จ → ถ้าไม่ตรง Kingdee ให้<b>อีกคน</b>นับซ้ำ (ครั้งที่ 2, 3, 4…) จนกว่าจะตรง</div>' +
@@ -7836,7 +7836,7 @@ function kdCellHtml(code, x) {
   // กฎรอบนับ (เหมือน H9): ตัวเลขในช่อง = นับไปแล้วกี่ครั้ง · ตรง Kingdee = เขียว (จบ) · ยังไม่ตรง = ฟ้า(1) ส้ม(2) แดง(3) ม่วง(4+) → ต้องนับครั้งถัดไป
   var rd = b && b.marked ? 1 + (b.marked2 ? b.marked2.length : 0) : 0;
   if (stk && b) {
-    if (!rd) cls = 'cell ' + (b.na ? 'kd-prog' : 'kd-stk-todo');
+    if (!rd) cls = 'cell ' + (b.na ? 'kd-prog' : b.nk ? 'kd-stk-todo' : 'empty kd-stk-none'); // Kingdee ไม่มีของ + ยังไม่ได้สแกน = สีขาว
     else cls = 'cell kd-rd ' + (b.st === 'match' ? 'kd-rd-ok' : 'kd-rd' + Math.min(rd, 4));
   }
   if (S.view === 'stock' && locNoCount(code)) cls += ' kd-nocnt';

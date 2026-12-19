@@ -762,6 +762,7 @@ main.view-kd > .map-top, .map-top.tall { position: static; }
 
 /* หน้านับสต๊อก: ยังไม่นับ = เทาเข้ม · กำลังสแกน = ฟ้า · นับเสร็จ = สีผลลัพธ์ + ✔ */
 .cell.kd-stk-todo, .lg.kd-stk-todo { background: #cfd6e2; border-color: #9aa6b8; color: #374151; }
+.cell.kd-stk-none, main.view-kd .cell.kd-stk-none { background: #fff; border-color: #e3e8ef; color: #9aa6b8; } /* นับสต๊อก: Kingdee ไม่มีของ = ขาว */
 .cell.kd-prog, .lg.kd-prog { background: #3b82f6; border-color: #2563eb; color: #fff; }
 .stk-prog { margin-bottom: 6px; }
 .stk-bar { display: flex; height: 12px; border-radius: 6px; background: #e5e9f0; overflow: hidden; }
