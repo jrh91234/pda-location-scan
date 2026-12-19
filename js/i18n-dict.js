@@ -8260,4 +8260,5 @@ window.I18N_DICT = {
 "ยังไม่ได้เปิดรอบนับ": ["No count round open", "尚未开启盘点轮次"],
 "ความคืบหน้าต่อช่อง": ["Progress by bin", "按库位进度"],
 "ยอดรวมต่อพาร์ท": ["Totals by part", "按零件汇总"],
+"ออก TV": ["Exit TV", "退出 TV"],
 };

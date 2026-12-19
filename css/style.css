@@ -1478,3 +1478,27 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .sdb-stats > div { border: 1px solid var(--line); border-radius: 14px; }
 .sp-h .sp-hint { display: block; margin: 1px 0 0; }
 .sdb-stats > div { padding: 8px 4px; } .sdb-stats b { font-size: 22px; } .sdb-stats span { font-size: 12px; }
+/* ===== Dashboard นับสต๊อก: โหมด TV (เต็มจอ) ===== */
+.sdb-tvbtn { margin-left: auto; }
+.sdb-clock { margin-left: auto; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.sdb-tvtools { display: flex; gap: 6px; }
+body.sdb-tv { --tv-zoom: 1; background: #f4f6fa; }
+body.sdb-tv header.top, body.sdb-tv .tabs, body.sdb-tv .sdb-info, body.sdb-tv .sdb-setsec, body.sdb-tv .sdb-set,
+body.sdb-tv .sdb-bar2, body.sdb-tv #sdbMore, body.sdb-tv .sdb-back, body.sdb-tv .side-tab, body.sdb-tv .map-zone-dock { display: none !important; }
+body.sdb-tv main { max-width: none; padding: 10px 16px; zoom: var(--tv-zoom); }
+body.sdb-tv .sdb { max-width: none; padding: 4px 0 12px; }
+body.sdb-tv .sdb-head h2 { font-size: 26px; }
+body.sdb-tv .sdb-clock { font-size: 34px; }
+body.sdb-tv .sdb .sdb-sec { font-size: 18px; margin-top: 8px; }
+@media (min-width: 600px) {
+body.sdb-tv .sp-ring { width: 150px; height: 150px; } body.sdb-tv .sp-ring-in { width: 118px; height: 118px; }
+body.sdb-tv .sp-ring-in b { font-size: 40px; } body.sdb-tv .sp-ring-in b small { font-size: 20px; } body.sdb-tv .sp-ring-in span { font-size: 14px; }
+body.sdb-tv .sp-big b { font-size: 40px; } body.sdb-tv .sp-big { font-size: 20px; }
+body.sdb-tv .sp-bar { height: 14px; } body.sdb-tv .sp-leg, body.sdb-tv .sp-fin { font-size: 16px; }
+body.sdb-tv .sp-tn { font-size: 32px; } body.sdb-tv .sp-tl { font-size: 15px; }
+body.sdb-tv .sdb-stats b { font-size: 30px; } body.sdb-tv .sdb-stats span { font-size: 14px; }
+}
+@media (min-width: 900px) {
+  body.sdb-tv .sdb-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 20px; align-items: start; }
+  body.sdb-tv .sdb-scroll { max-height: calc((100vh - 360px) / var(--tv-zoom)); overflow: auto; }
+}
