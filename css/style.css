@@ -1419,3 +1419,62 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .sale-sum .num { text-align: right; white-space: nowrap; }
 .sale-all { margin: 6px 0; }
 .sale-all summary { cursor: pointer; padding: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+
+/* ===== การ์ดความคืบหน้านับสต๊อก (ผังนับสต๊อก + Dashboard) — ดีไซน์การ์ดอ่านง่าย ===== */
+.sp { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 8px; color: var(--ink); }
+.sp-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(20,30,50,.05); }
+.sp-h { font-weight: 700; font-size: 15px; margin-bottom: 6px; }
+.sp-hint { font-weight: 400; font-size: 12px; color: var(--muted); margin-left: 4px; }
+.sp-hero { display: flex; align-items: center; gap: 16px; }
+.sp-ring { --p: 0; --q: 0; flex: 0 0 auto; width: 108px; height: 108px; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(#22a35a calc(var(--p) * 1%), #3b82f6 0 calc(var(--q) * 1%), #e8ecf2 0); }
+.sp-ring-in { width: 84px; height: 84px; border-radius: 50%; background: var(--card); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
+.sp-ring-in b { font-size: 28px; font-weight: 800; color: #1a8a4a; }
+.sp-ring-in b small { font-size: 14px; font-weight: 700; }
+.sp-ring-in span { font-size: 11px; color: var(--muted); margin-top: 3px; }
+.sp-hero-t { flex: 1; min-width: 0; }
+.sp-hero-t .sp-h { margin-bottom: 2px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.sp-big { font-size: 15px; color: var(--muted); }
+.sp-big b { font-size: 26px; color: var(--ink); font-weight: 800; }
+.sp-bar { display: flex; height: 8px; border-radius: 99px; background: #e8ecf2; overflow: hidden; margin: 8px 0 6px; }
+.sp-bar i { display: block; height: 100%; } .sp-bar i.done { background: #22a35a; } .sp-bar i.prog { background: #3b82f6; }
+.sp-leg { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; color: var(--muted); }
+.sp-leg b { color: var(--ink); }
+.sp-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: 1px; }
+.sp-dot.done { background: #22a35a; } .sp-dot.prog { background: #3b82f6; } .sp-dot.todo { background: #cfd6e0; }
+.sp-fin { margin-top: 6px; font-size: 13px; color: #1a7a43; background: var(--green-soft); border-radius: 8px; padding: 4px 8px; display: inline-block; }
+.sp-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.sp-tile { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 8px 6px 7px; border-top: 4px solid #cfd6e0; text-align: center; min-width: 0; }
+.sp-tn { font-size: 22px; font-weight: 800; line-height: 1.15; }
+.sp-ti { display: none; }
+.sp-tl { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-rcbar { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; padding: 7px 12px; border-radius: 12px; background: #fff4e6; color: #8a4b05; }
+.sp-rcbar .sp-rcok { margin-left: auto; color: #1a7a43; }
+.sp-ts { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.sp-ok { border-top-color: #22a35a; } .sp-ok .sp-tn { color: #1a8a4a; }
+.sp-diff { border-top-color: #e0b100; } .sp-diff .sp-tn { color: #a87c00; }
+.sp-miss { border-top-color: #d63b3b; } .sp-miss .sp-tn { color: #c22f2f; }
+.sp-extra { border-top-color: #8a4fd6; } .sp-extra .sp-tn { color: #7440c0; }
+.sp-rds .stk-rd-line { margin: 6px 0; }
+.sp-rds .stk-rd-pct { min-width: 86px; }
+.sp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sp-chip { font-size: 13px; padding: 3px 10px; border-radius: 99px; background: #eef1f5; color: var(--ink); }
+.sp-chip.ok { background: var(--green-soft); } .sp-chip.rc { background: #fff0de; } .sp-chip.prog { background: var(--blue-soft); }
+.sp-eta { font-size: 13px; line-height: 1.6; padding: 8px 12px; background: #f6f8fb; border-radius: 12px; color: var(--ink); }
+.sp-eta .eta-work { font-size: 12px; }
+.sp-meta { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.sp-meta b { color: var(--ink); }
+@media (max-width: 420px) { .sp-ring { width: 92px; height: 92px; } .sp-ring-in { width: 72px; height: 72px; } .sp-ring-in b { font-size: 24px; } .sp-hero { gap: 12px; } .sp-big b { font-size: 22px; } }
+/* Dashboard: หัวกะทัดรัด · กล่องข้อมูลที่มา · ส่วนตั้งค่าแยกไว้ล่างสุด */
+.sdb-head .sdb-back { min-width: 40px; padding: 6px 10px; font-size: 18px; }
+.sdb-head h2 { font-size: 19px; }
+.sdb-info { font-size: 12px; color: var(--muted); margin: 2px 0 4px; }
+.sdb-info summary { cursor: pointer; list-style: none; }
+.sdb-info summary::-webkit-details-marker { display: none; }
+.sdb-info .sdb-i { color: var(--blue); font-weight: 700; }
+.sdb-info > div { margin-top: 4px; padding: 6px 10px; background: #f6f8fb; border-radius: 8px; }
+.sdb .sdb-sec { margin: 16px 2px 6px; font-size: 15px; letter-spacing: .2px; }
+.sdb-set { display: flex; flex-direction: column; gap: 8px; }
+.sdb-stats > div { border: 1px solid var(--line); border-radius: 14px; }
+.sp-h .sp-hint { display: block; margin: 1px 0 0; }
+.sdb-stats > div { padding: 8px 4px; } .sdb-stats b { font-size: 22px; } .sdb-stats span { font-size: 12px; }
