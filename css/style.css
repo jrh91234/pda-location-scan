@@ -1405,8 +1405,9 @@ body.tv-mode .map-zone-dock { display: none !important; }
 .tag-prevbar { margin: 6px 0; padding: 6px 8px; background: #fff7e6; border: 1px solid #f5d38a; border-radius: 8px; }
 /* นับงานขาย (ขึ้นรถ) */
 .sale-bar { flex-wrap: wrap; }
-.sale-trucks { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 8px 0; }
-.sale-truck { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 8px; font-size: 18px; }
+.sale-trucks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 8px 0; }
+.sale-truck { display: flex; flex-direction: column; align-items: center; gap: 0; padding: 8px 2px; font-size: 20px; }
+.sale-truck.has:not(.primary) { background: var(--green-soft); border-color: var(--green); }
 .sale-truck .small { font-weight: 400; font-size: 12px; }
 .sale-tr-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .sale-sum { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 10px; overflow: hidden; margin-bottom: 8px; font-size: 14px; }
