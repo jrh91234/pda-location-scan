@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261219-0958'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261219-1009'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2938,7 +2938,7 @@ function openCameraScanner(onResult, opts) {
     '<p class="center small" id="camHint">กำลังเปิดกล้อง…</p>' +
     (canCont ? '<div class="cam-log" id="camLog"></div>' : '') +
     '<p class="muted small center" id="camInfo"></p>' +
-    '<div class="actions"><button class="btn" id="camClose">ปิด</button></div>', true);
+    '<div class="actions"><button class="btn hidden" id="camType">⌨ พิมพ์ข้อความใต้ QR</button><button class="btn" id="camClose">ปิด</button></div>', true);
   var video = $('camV'), stream = null, done = false, track = null;
   var log = [], saved = 0, lastText = '', lastAt = 0, ready = false;
   function stop() { done = true; if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); }
@@ -2946,6 +2946,22 @@ function openCameraScanner(onResult, opts) {
   $('camClose').onclick = function () {
     stop(); closeModal();
     if (saved) toast('บันทึกจากกล้อง ' + saved + ' รายการ', 2500);
+  };
+  // สแกนไม่ติด (ป้ายงอตรงมุมกล่อง / ยับ / ขาด) → พิมพ์ข้อความที่พิมพ์ไว้ข้าง QR แทน (เป็นข้อความเดียวกับใน QR) แล้วทำงานเหมือนสแกนได้
+  $('camType').onclick = function () {
+    stop();
+    openModal('<h3>⌨ พิมพ์ข้อความใต้ QR</h3><p class="small muted">พิมพ์ตามตัวหนังสือที่อยู่ข้าง QR บนป้าย ให้ครบทุกตัว รวมเครื่องหมาย <b>*</b> เช่น <b>6001ZZ00096*2026121708*24*0001</b></p>' +
+      '<input id="camTxt" class="field big" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="รหัส*ล็อต*จำนวน*แพ็ค">' +
+      '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="mOk">ใช้ข้อความนี้</button></div>');
+    var inp = $('camTxt'); setTimeout(function () { inp.focus(); }, 50);
+    $('mCancel').onclick = closeModal;
+    function go() {
+      var v = inp.value.replace(/\s+/g, '').toUpperCase();
+      if (!v) { beep(false); inp.focus(); return; }
+      closeModal(); onResult(v);
+    }
+    $('mOk').onclick = go;
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
   };
   function hint() {
     var el = $('camHint'); if (!el || !ready) return;
@@ -3003,13 +3019,16 @@ function openCameraScanner(onResult, opts) {
       // อ่านไม่ได้นานเกิน 4 วินาที → แนะนำวิธีแก้ (แสงน้อย = เปิดไฟฉาย)
       var startAt = Date.now(), tipShown = '';
       function lowLightTip() {
+        if (Date.now() - startAt > 4000 && $('camType')) $('camType').classList.remove('hidden');
         var el = $('camHint'); if (!el || cont()) return;
         var dark = camLuma >= 0 && camLuma < 80, slow = Date.now() - startAt > 4000, torch = $('camTorch');
         var tip = dark && torch ? 'dark' : slow ? 'slow' : '';
         if (tip === tipShown) return; tipShown = tip;
         if (torch) torch.classList.toggle('pulse', tip === 'dark' && !torch.classList.contains('active'));
         if (tip === 'dark') el.innerHTML = '🌙 <b>แสงน้อย</b> — กด <b>🔦 ไฟฉาย</b> แล้วถือให้นิ่ง';
-        else if (tip === 'slow') el.innerHTML = 'ยังอ่านไม่ได้: <b>ถือให้นิ่ง</b> · ถอยออกเล็กน้อยให้ภาพชัด' + (torch ? ' · ที่มืดให้เปิด <b>🔦 ไฟฉาย</b>' : '') + ' · ให้ QR อยู่กลางกรอบ';
+        else if (tip === 'slow') el.innerHTML = 'ยังอ่านไม่ได้: <b>ถือให้นิ่ง</b> · ถอยออกเล็กน้อยให้ภาพชัด' + (torch ? ' · ที่มืดให้เปิด <b>🔦 ไฟฉาย</b>' : '') + ' · ให้ QR อยู่กลางกรอบ' +
+          '<br>📦 <b>ป้ายงอตรงมุมกล่อง:</b> เอียงกล้องไปทางสันมุม ให้เห็นป้ายสองด้านเท่า ๆ กัน หรือใช้นิ้วรีดป้ายให้เรียบ · ยังไม่ได้ กด <b>⌨ พิมพ์ข้อความใต้ QR</b>';
+        if (tip === 'slow' && $('camType')) $('camType').classList.remove('hidden'); // แสดงแล้วไม่ซ่อนอีก
         else hint();
       }
       function next() {
