@@ -134,6 +134,12 @@ function saleDupText(dup) {
     (dup.scanned_by ? ' โดย ' + esc(dup.scanned_by) : '') + ' (' + esc(hhmm(dup.scanned_at)) + ')';
 }
 function saleDupMsg(dup) { return '⚠ ' + saleDupText(dup) + ' — ถ้าเป็นคนละกล่อง กด <b>➕ คนละกล่อง บันทึกเพิ่ม</b>'; }
+// ป้ายซ้ำ: ถาม 2 รอบ — รอบแรกคือปุ่มบนการ์ด/รายการ รอบที่สองเป็นหน้าต่างยืนยันอีกครั้ง (กันกดพลาด)
+function saleDupConfirm(dup, part, onOk) {
+  confirmModal('⚠ ยืนยันอีกครั้ง (2/2)',
+    '<b>' + esc(part || '') + '</b><br>' + saleDupText(dup) + '<br><br>ตรวจป้ายกับกล่องแล้ว — <b>เป็นคนละกล่องจริง</b> ใช่ไหม? ถ้าเป็นกล่องเดิมกด ยกเลิก',
+    'ใช่ คนละกล่อง — บันทึกเพิ่ม', onOk);
+}
 // ถามเซิร์ฟเวอร์ว่า QR นี้เคยขายไปแล้วหรือยัง (วันก่อน ๆ / เครื่องอื่น)
 function saleCheckSrv(d) {
   if (!d || /^MANUAL\|/.test(d.qr_raw) || !apiUrl()) return;
@@ -174,13 +180,15 @@ function renderSaleDraft() {
     '<div class="draft-photo"><button type="button" class="btn small" id="sdCam">📷 ถ่ายรูปแนบ</button> ' + photoChip(d.scan_id, d) + '</div>' +
     '<input id="sdNote" class="field" maxlength="150" placeholder="หมายเหตุ (ไม่บังคับ) เช่น เลขบิล / ลูกค้า" value="' + esc(d.note || '') + '">' +
     (dup && !d.dupOk
-      ? '<div class="dup-box">' + saleDupMsg(dup) + '</div><div class="actions dup-actions"><button class="btn primary" id="sdDupOk">➕ คนละกล่อง (ป้ายเหมือนกัน) — บันทึกเพิ่ม</button><button class="btn" id="sdCancel2">ยกเลิก</button></div>'
+      ? '<div class="dup-box">' + saleDupMsg(dup) + '</div><div class="actions dup-actions"><button class="btn primary" id="sdDupOk">➕ คนละกล่อง (ป้ายเหมือนกัน) — บันทึกเพิ่ม (1/2)</button><button class="btn" id="sdCancel2">ยกเลิก</button></div>'
       : (SALE.truck ? '<button class="btn primary save-btn" id="sdSave">💾 บันทึกขึ้น' + esc(saleTruckName(SALE.truck)) + '</button>'
         : '<button class="btn warn save-btn" id="sdPick">🚚 เลือกรถก่อนบันทึก</button>')) +
   '</section>';
   $('sdCancel').onclick = function () { SALE.draft = null; renderSaleDraft(); saleSetMsg('idle', 'ยกเลิกแล้ว — สแกนรายการใหม่ได้เลย'); focusScan(); };
   if ($('sdCancel2')) $('sdCancel2').onclick = $('sdCancel').onclick;
-  if ($('sdDupOk')) $('sdDupOk').onclick = function () { d.dupOk = true; renderSaleDraft(); saleSave(); };
+  if ($('sdDupOk')) $('sdDupOk').onclick = function () {
+    saleDupConfirm(dup, d.part_code || d.qr_raw, function () { if (SALE.draft !== d) return; d.dupOk = true; renderSaleDraft(); saleSave(); });
+  };
   if ($('sdSave')) $('sdSave').onclick = saleSave;
   if ($('sdPick')) $('sdPick').onclick = saleOpenTruckPicker;
   $('sdQty').onclick = function () { saleEditQty(null); };
@@ -376,7 +384,7 @@ function renderSaleList() {
   el.innerHTML = rows.slice(0, 200).map(function (r) {
     var can = r.status === 'pending' || r.status === 'saved' || r.status === 'duplicate' || r.status === 'error', editable = r.status === 'pending' || r.status === 'saved';
     var extra = r.status === 'duplicate' && r.existing ? '<div class="dup">⚠ ' + saleDupText(r.existing) +
-        ' <button class="btn small" data-sdup="' + esc(r.scan_id) + '">➕ คนละกล่อง ส่งใหม่</button></div>'
+        ' <button class="btn small" data-sdup="' + esc(r.scan_id) + '">➕ คนละกล่อง ส่งใหม่ (1/2)</button></div>'
       : r.status === 'error' && r.error ? '<div class="dup">' + esc(r.error) + '</div>' : '';
     if (r.qty_original !== '' && r.qty_original != null && r.qty_original !== r.qty) extra += '<div class="small muted">✏️ แก้จาก ' + esc(fmtQty(r.qty_original, r.unit)) + (r.edited_by ? ' โดย ' + esc(r.edited_by) : '') + (r.edit_note ? ' · ' + esc(r.edit_note) : '') + '</div>';
     return '<div class="row st-' + r.status + '"><div class="row-main">' +
@@ -391,7 +399,13 @@ function renderSaleList() {
   Array.prototype.forEach.call(el.querySelectorAll('[data-sdel]'), function (b) { b.onclick = function () { saleDelete(b.getAttribute('data-sdel')); }; });
   Array.prototype.forEach.call(el.querySelectorAll('[data-sqty]'), function (b) { b.onclick = function () { saleEditQty(b.getAttribute('data-sqty')); }; });
   Array.prototype.forEach.call(el.querySelectorAll('[data-sdup]'), function (b) {
-    b.onclick = function () { var r = saleFindRecent(b.getAttribute('data-sdup')); if (!r) return; r.allow_dup = 1; r.status = 'pending'; delete r.existing; saleSaveRecent(); renderSaleParts(); saleFlush(); };
+    b.onclick = function () {
+      var r = saleFindRecent(b.getAttribute('data-sdup')); if (!r || !r.existing) return;
+      saleDupConfirm(r.existing, r.part_code || r.qr_raw, function () {
+        if (r.status !== 'duplicate') return;
+        r.allow_dup = 1; r.status = 'pending'; delete r.existing; saleSaveRecent(); renderSaleParts(); saleFlush();
+      });
+    };
   });
   bindPhotoButtons(el, function (id) { return saleFindRecent(id) || saleSrvRow(id) || null; });
 }
