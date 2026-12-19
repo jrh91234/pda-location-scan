@@ -235,4 +235,4 @@
   }
   root.decodePartialQR = decodePartial;
   root.findQRFinders = findFinders;
-})(typeof window !== 'undefined' ? window : module.exports);
+})(typeof window !== 'undefined' ? window : typeof self !== 'undefined' ? self : module.exports);
