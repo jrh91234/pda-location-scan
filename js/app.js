@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1156'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1244'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6841,13 +6841,14 @@ function stkDashCompute() {
     return P[k] || (P[k] = { part: k, name: '', spec: '', unit: '', kLoc: 0, kPub: 0, aLoc: 0, aPub: 0, aTag: 0, n: 0, locs: {}, clocs: {}, whs: {} });
   }
   function meta(e, r) { if (!e.name) e.name = r[5] || ''; if (!e.spec) e.spec = r[6] || ''; if (!e.unit) e.unit = r[4] || ''; if (r[7]) e.whs[r[7]] = 1; }
+  var xb = kdCompute().bins; function npl(loc) { return locNoCount(loc) && !(xb[loc] && xb[loc].outPlan); } // ไม่นับ และไม่มีใครนับนอกผัง
   KD.rows.forEach(function (r) {
-    if (r[0] === 'Public area' || !LOCATION_SET[r[0]] || whSkipped(r[7]) || locNoCount(r[0])) return;
+    if (r[0] === 'Public area' || !LOCATION_SET[r[0]] || whSkipped(r[7]) || npl(r[0])) return;
     var e = g(r[1]); if (!e) return; e.kLoc += Number(r[3]) || 0; e.locs[r[0]] = 1; meta(e, r);
   });
   xs.forEach(function (r) { if (whSkipped(r[7])) return; var e = g(r[1]); if (!e) return; e.kPub += Number(r[3]) || 0; meta(e, r); });
   items.forEach(function (it) {
-    if (isTestUser(it.by) || whSkipped(whOf(it.loc)) || locNoCount(it.loc)) return; // ช่องที่กำหนดเป็นคลังที่ไม่ต้องนับ
+    if (isTestUser(it.by) || whSkipped(whOf(it.loc)) || npl(it.loc)) return; // ช่องที่กำหนดเป็นคลังที่ไม่ต้องนับ (นับนอกผัง → รวมด้วย)
     var q = kdNum(it.qty), e = g(it.part); if (q == null || !e) return;
     if (isPubLoc(it.loc)) e.aPub += q; else if (isTagLoc(it.loc)) e.aTag += q; else e.aLoc += q;
     e.n++; if (!isVirtLoc(it.loc)) e.clocs[it.loc] = 1; if (!e.unit) e.unit = it.unit || '';
@@ -7053,11 +7054,14 @@ function kdCompute() {
     var q = kdNum(it.qty); if (q == null) return;
     var fb = F[it.loc] || (F[it.loc] = {}), fx = kk(it.part, it.lot); fb[fx] = (fb[fx] || 0) + q;
   });
-  var map = (MAP.data && MAP.data.map) || {}, out = {}, sum = { todo: 0, match: 0, diff: 0, missing: 0, extra: 0, kBins: 0, kHave: 0, counted: 0, recount: 0, fixed: 0, check: 0 };
+  var map = (MAP.data && MAP.data.map) || {}, out = {}, sum = { todo: 0, match: 0, diff: 0, missing: 0, extra: 0, kBins: 0, kHave: 0, counted: 0, recount: 0, fixed: 0, check: 0, outPlan: 0 };
   // นับสต๊อก: ต้องนับทุกช่องจริง (รวมช่องที่ Kingdee ไม่มีของ เพราะอาจมีของวางอยู่) · แท็บ Kingdee: เฉพาะช่องที่ Kingdee มีของ
   var allLocs = stockMode ? (window.LOCATIONS || []) : [];
   Object.keys(K).concat(Object.keys(A), allLocs).forEach(function (loc) {
-    if (out[loc] || isVirtLoc(loc) || (stockMode && locNoCount(loc))) return; // ช่องที่ตั้งว่าไม่ต้องนับ · ป้ายงาน Public ไม่ใช่ช่องชั้นวาง — ไม่ปนในสถิติผัง
+    if (out[loc] || isVirtLoc(loc)) return; // ป้ายงาน Public ไม่ใช่ช่องชั้นวาง — ไม่ปนในสถิติผัง
+    // ช่องที่ตั้งว่าไม่ต้องนับ: ยังไม่มีใครนับ → ข้าม · มีคนนับ (นอกผัง) → เทียบยอดปกติ แต่ไม่รวมในความคืบหน้า (sum) · Dashboard บอกจำนวนแยก
+    var outPlan = stockMode && locNoCount(loc);
+    if (outPlan && !A[loc] && !marks[loc]) return;
     var k = K[loc] || {}, a = A[loc] || {}, keys = [], nd = 0;
     Object.keys(k).concat(Object.keys(a)).forEach(function (x) {
       if (keys.some(function (y) { return y.key === x; })) return;
@@ -7090,7 +7094,8 @@ function kdCompute() {
     // ขั้นนับซ้ำ: ไม่ตรง + กดนับรอบแรกแล้ว → ต้องนับซ้ำ (ไม่ตรงอีกก็นับซ้ำต่อจนกว่าจะตรง) · ตรงหลังนับซ้ำ = เสร็จ
     var stage = bad ? (marked ? 'recount' : null) : (st === 'match' && (marked2 || (adopted && adopted[0])) ? 'fixed' : null);
     var sc = stockMode ? LOCATION_SET[loc] || nk > 0 : nk > 0; // อยู่ในขอบเขตที่ต้องนับ (ตัวหารความคืบหน้า)
-    out[loc] = { loc: loc, st: st, keys: keys, nk: nk, na: na, nd: nd, marked: marked, marked2: marked2, adopted: adopted, rc: marked2 ? marked2.length : 0, stage: stage, counted: counted, last: last, sc: !!sc };
+    out[loc] = { loc: loc, st: st, keys: keys, nk: nk, na: na, nd: nd, marked: marked, marked2: marked2, adopted: adopted, rc: marked2 ? marked2.length : 0, stage: stage, counted: counted, last: last, sc: !!sc && !outPlan, outPlan: outPlan };
+    if (outPlan) { sum.outPlan++; return; }
     sum[st]++; if (stage) sum[stage]++; else if (bad) sum.check++;
     if (nk) sum.kHave++;
     if (sc) { sum.kBins++; if (st !== 'todo') sum.counted++; }
@@ -7907,6 +7912,9 @@ function stkProgHtml(x) {
     (T.n ? '<div class="sp-card sp-tag"><div class="sp-h">🏷 กอง/พาเลท Active <b>' + f(T.n) + '</b></div><div class="sp-chips">' +
       '<span class="sp-chip ok">ตรง(จบ) <b>' + T.ok + '</b></span><span class="sp-chip rc">ต้องนับซ้ำ <b>' + T.bad + '</b></span><span class="sp-chip prog">กำลังนับ <b>' + T.prog + '</b></span><span class="sp-chip todo">ยังไม่นับ <b>' + T.todo + '</b></span></div>' + tagDeptBreakHtml(T) + '</div>' : '') +
     etaHtml +
+    (s.outPlan ? '<div class="sp-card sp-outplan"><div class="sp-h">➕ นับนอกผัง <b>' + f(s.outPlan) + '</b> ช่อง</div><div class="small">ช่องที่ตั้งว่า "ไม่ต้องนับ" แต่มีคนนับ — เทียบยอดตามปกติ (ไม่รวมในความคืบหน้าด้านบน): ' +
+      Object.keys(x.bins).filter(function (l) { return x.bins[l].outPlan; }).sort().slice(0, 30).map(function (l) { var b = x.bins[l]; return '<span class="sp-op ' + esc(b.st) + '">' + esc(l) + '</span>'; }).join(' ') +
+      (s.outPlan > 30 ? ' …' : '') + '</div></div>' : '') +
     '<div class="sp-meta">ช่องในผัง <b>' + f(s.kBins) + '</b> · Kingdee มีของ <b>' + f(s.kHave) + '</b> · ⚪ ยังไม่นับ ' + f(s.todo) +
       (nNoCnt() ? ' · 🚫 ไม่นับ <b>' + f(nNoCnt()) + '</b> ช่อง' : '') + (T.n ? ' · รวมกอง/พาเลท ' + T.n : '') + '</div>' +
     (MAP.err ? '<div class="err-text small">อัปเดตผังไม่ได้: ' + esc(MAP.err) + '</div>' : '') +
@@ -8017,7 +8025,7 @@ function kdCellHtml(code, x) {
     if (!rd) cls = 'cell ' + (b.na ? 'kd-prog' : b.nk ? 'kd-stk-todo' : 'empty kd-stk-none'); // Kingdee ไม่มีของ + ยังไม่ได้สแกน = สีขาว
     else cls = 'cell kd-rd ' + (b.st === 'match' ? 'kd-rd-ok' : 'kd-rd' + Math.min(rd, 4));
   }
-  if (S.view === 'stock' && locNoCount(code)) cls += ' kd-nocnt';
+  if (S.view === 'stock' && locNoCount(code)) cls += b && b.outPlan ? ' kd-outplan' : ' kd-nocnt'; // นับนอกผัง → สีผลนับปกติ + กรอบประ
   var cw = whOf(code);
   if (KDW.wh && cw === KDW.wh) cls += ' wh-own';   // ช่องที่กำหนดเป็นคลังที่เลือก
   else if (KDW.wh && (cw ? cw !== KDW.wh : b && !((kdWhIndex().locs[code] || {})[KDW.wh]))) cls += ' wh-dim';
