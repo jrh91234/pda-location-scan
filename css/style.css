@@ -1524,3 +1524,6 @@ body.sdb-tv .sdb-t .sdb-wh { white-space: normal; min-width: 90px; max-width: 20
 .sp-dbar i { display: block; height: 100%; } .sp-dbar i.ok { background: #22a35a; } .sp-dbar i.rc { background: #f08a1c; } .sp-dbar i.prog { background: #3b82f6; }
 body.sdb-tv .sp-dt { font-size: 15px; }
 .btn.tag-deact { color: var(--red); border-color: #f2c2c2; }
+/* นับสต๊อก: ใช้รหัสที่พิมพ์เอง (ไม่พบในระบบ) */
+.ac-item.ac-new { background: #fff8e6; border-top: 1px dashed #e0b84a; }
+.ac-item.ac-new.active { background: #ffefc2; }

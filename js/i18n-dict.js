@@ -8264,4 +8264,13 @@ window.I18N_DICT = {
 "แยกตามแผนก": ["By department", "按部门"],
 "จบแล้ว": ["Done", "已完成"],
 "ยังไม่ได้กำหนดแผนก — กำหนดได้ที่ผังกอง/พาเลท (🏢 เลือกกอง → กำหนดแผนก)": ["No departments assigned yet — assign them on the stack/pallet map (🏢 Select stacks → Assign department)", "尚未指定部门 — 可在堆/托盘图中指定（🏢 选择堆 → 指定部门）"],
+"ใช้รหัสที่พิมพ์เอง": ["Use typed code", "使用手动输入的编码"],
+"ตามที่พิมพ์": ["as typed", "（按输入）"],
+"ไม่ใช่รายการด้านบน": ["Not in the list above", "不是上面的项目"],
+"ไม่มี QR code → พิมพ์รหัส + ใส่จำนวนเอง": ["No QR code → type code + enter qty", "无二维码 → 手动输入编码和数量"],
+"ใช้รหัสนี้": ["Use this code", "使用此编码"],
+"แก้รหัส": ["Edit code", "修改编码"],
+"รหัสพิมพ์เอง": ["Typed code", "手动编码"],
+"ตรวจตัวสะกดให้ถูกต้องก่อน — กดยืนยันแล้วใส่จำนวนที่นับได้ ระบบจะใส่หมายเหตุ \"ไม่มี QR code\" ให้อัตโนมัติ (แก้ได้)": ["Check the spelling first — confirm, then enter the counted qty. The note \"No QR code\" is added automatically (editable)", "请先检查拼写 — 确认后输入盘点数量，系统会自动添加备注“无二维码”（可修改）"],
+"ไม่พบรหัสนี้ในระบบ (BOM / Kingdee)": ["Code not found in system (BOM / Kingdee)", "系统中未找到此编码（BOM / Kingdee）"],
 };

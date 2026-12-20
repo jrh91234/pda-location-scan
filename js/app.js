@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1005'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1050'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -302,18 +302,21 @@ function scanSuggestShow(q) {
   var box = $('scanSug'); if (!box) return;
   q = String(q || '');
   if (looksLikeScan(q)) { scanSuggestHide(); return; }
-  var list = scanSuggestList(q, 8);
-  if (!list.length) { scanSuggestHide(); return; }
+  var list = scanSuggestList(q, 8), nw = scanNewCode(q);
+  if (nw && list.some(function (e) { return String(e.part).toUpperCase() === nw; })) nw = '';
+  if (!list.length && !nw) { scanSuggestHide(); return; }
   box.innerHTML = list.map(function (e, i) {
     var code = e.part, b = partNameSpec(code), name = e.name || b[0], spec = e.spec || b[1];
     return '<button type="button" class="ac-item' + (i === 0 ? ' active' : '') + '" data-code="' + esc(code) + '">' +
       '<span class="ac-code">' + markQ(code, q) + (e.n ? ' <span class="small muted">· Kingdee ' + e.n + ' ช่อง</span>' : '') + '</span>' + (name ? '<span class="ac-name">' + markQ(name, q) + '</span>' : '') +
       (spec ? '<span class="ac-spec">' + markQ(spec, q) + '</span>' : '') + pkwChipHtml(code, q) + '</button>';
-  }).join('');
+  }).join('') +
+    (nw ? '<button type="button" class="ac-item ac-new' + (list.length ? '' : ' active') + '" data-code="' + esc(nw) + '" data-new="1">' +
+      '<span class="ac-code">➕ ใช้รหัส <b>' + esc(nw) + '</b> ตามที่พิมพ์</span><span class="ac-name small muted">' + (list.length ? 'ไม่ใช่รายการด้านบน' : 'ไม่พบในระบบ') + ' · ไม่มี QR code → พิมพ์รหัส + ใส่จำนวนเอง</span></button>' : '');
   box.classList.remove('hidden');
   Array.prototype.forEach.call(box.querySelectorAll('.ac-item'), function (b) {
     b.onmousedown = function (e) { e.preventDefault(); };
-    b.onclick = function () { pickScanPart(b.getAttribute('data-code')); };
+    b.onclick = function () { if (b.getAttribute('data-new')) scanPickNewCode(b.getAttribute('data-code')); else pickScanPart(b.getAttribute('data-code')); };
   });
   scanSuggestReveal(box);
 }
@@ -335,16 +338,36 @@ function scanSuggestList(q, max) {
   if (out.length < max) suggestParts(q, max).forEach(function (c) { if (out.length < max && !seen[String(c).toUpperCase()]) { seen[String(c).toUpperCase()] = 1; out.push({ part: c, n: 0 }); } });
   return out;
 }
-function pickScanPart(code) {
+// นับสต๊อก: พิมพ์รหัสที่หาในระบบไม่เจอ (ไม่มีใน BOM / Kingdee) และไม่มี QR → ใช้รหัสตามที่พิมพ์ได้ (ยืนยันก่อน กันพิมพ์ผิด)
+function scanNewCode(q) {
+  if (!isStockScan()) return '';
+  var c = String(q || '').trim().toUpperCase().replace(/\s+/g, '');
+  return c.length >= 3 && c.length <= 40 && /^[A-Z0-9][A-Z0-9._\-\/#+()]*$/.test(c) ? c : '';
+}
+function scanPickNewCode(code) {
+  var inp = $('scanInput'); scanSuggestHide();
+  if (inp) inp.blur();
+  if (partKnown(code)) { pickScanPart(code); return; }
+  openModal('<h3>➕ ใช้รหัสที่พิมพ์เอง</h3>' +
+    '<p>รหัส <b style="font-size:1.2em">' + esc(code) + '</b><br><span class="warn-text small">⚠ ไม่พบรหัสนี้ในระบบ (BOM / Kingdee)</span></p>' +
+    '<p class="small muted">ตรวจตัวสะกดให้ถูกต้องก่อน — กดยืนยันแล้วใส่จำนวนที่นับได้ ระบบจะใส่หมายเหตุ "ไม่มี QR code" ให้อัตโนมัติ (แก้ได้)</p>' +
+    '<div class="actions"><button class="btn primary" id="snYes">✔ ใช้รหัสนี้</button><button class="btn" id="snNo">แก้รหัส</button></div>');
+  $('snYes').onclick = function () { closeModal(); pickScanPart(code, { remark: 'ไม่มี QR code' }); };
+  $('snNo').onclick = function () {
+    closeModal();
+    if (inp) { inp.value = code; inp.setAttribute('inputmode', 'text'); setTimeout(function () { inp.focus(); scanSuggestShow(code); }, 30); }
+  };
+}
+function pickScanPart(code, opt) {
   var inp = $('scanInput'); scanSuggestHide();
   if (inp) { inp.value = ''; inp.setAttribute('inputmode', 'none'); inp.blur(); }
   if (S.view === 'sale') { salePickPart(code); return; }
   if (!isStockScan()) { pickPartForMode(code); return; }
   var id = uid();
   setDraft({ qr_raw: ['MANUAL', code, '', '', '', id.slice(0, 8)].join('|'), part_code: code, lot_no: '', qty: '', unit: '', pkg_ref: '',
-    scanned_at: new Date().toISOString(), dupChecked: false, dup: null });
+    scanned_at: new Date().toISOString(), dupChecked: false, dup: null, remark: (opt && opt.remark) || '' });
   beep(true);
-  setMsg('warn', 'เลือก <b>' + esc(code) + '</b> แล้ว — ใส่ยอดที่นับได้ แล้วกด <b>บันทึก</b>');
+  setMsg('warn', 'เลือก <b>' + esc(code) + '</b> แล้ว' + (opt && opt.remark ? ' <span class="small">(รหัสพิมพ์เอง · ไม่พบในระบบ)</span>' : '') + ' — ใส่ยอดที่นับได้ แล้วกด <b>บันทึก</b>');
   editDraftQty();
 }
 function commitScanInput() {
@@ -354,6 +377,7 @@ function commitScanInput() {
     var t = inp.value.trim();
     if (t.length >= 2 && !looksLikeScan(t)) {
       var act = document.querySelector('#scanSug .ac-item.active'), one = scanSuggestList(t, 2);
+      if (act && act.getAttribute('data-new')) { scanPickNewCode(act.getAttribute('data-code')); return; }
       var code = act ? act.getAttribute('data-code') : (partKnown(t.toUpperCase()) ? t.toUpperCase() : (one.length === 1 ? one[0].part : ''));
       if (code) { pickScanPart(code); return; }
       if (isStockScan() || one.length) { scanSuggestShow(t); return; } // ยังไม่ชัดเจน → เลือกจากรายการ
