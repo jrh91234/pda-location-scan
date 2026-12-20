@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-0855'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1005'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -1021,7 +1021,7 @@ function draftSuggestHtml(d) {
 }
 
 // ---------- หมายเหตุตอนนับสต๊อก (dropdown + อื่นๆ พิมพ์เอง) ----------
-var COUNT_REMARKS = ['Pilot run (งานทดลอง)', 'NG', 'อื่นๆ'];
+var COUNT_REMARKS = ['ไม่มี QR code', 'Pilot run (งานทดลอง)', 'NG', 'อื่นๆ'];
 function draftRemarkHtml(d) {
   var v = d.remark || '';
   return '<div class="draft-remark"><label for="dRemark">📝 หมายเหตุ</label>' +
