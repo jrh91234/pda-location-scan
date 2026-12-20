@@ -1511,6 +1511,8 @@ function deactivateTag(roundKey, loc, by, pin, reason) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
+    const busy = tagCountedIn_([loc]);
+    if (busy[loc]) throw new Error('กองนี้มีรายการนับแล้ว ' + busy[loc] + ' รายการ — ลบรายการนับก่อน');
     const ss = book_(), sh = ss.getSheetByName(TAGACT_SHEET);
     const vals = sh && sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues() : [];
     const rows = [];
@@ -1523,6 +1525,12 @@ function deactivateTag(roundKey, loc, by, pin, reason) {
     const at0 = first[0] instanceof Date ? fmt_(first[0]) : String(first[0] || '');
     lg.appendRow([fmt_(new Date()), loc, by, 'deactivate', owner, at0, String(first[3] || ''), reason]);
     for (let i = rows.length - 1; i >= 0; i--) sh.deleteRow(rows[i]);
+    const curDept = tagDeptMap_([roundKey, tagPrevFor_(roundKey)]);
+    if (curDept[loc]) {
+      let dsh = ss.getSheetByName(TAGDEPT_SHEET);
+      if (!dsh) { dsh = ss.insertSheet(TAGDEPT_SHEET); dsh.getRange(1, 1, dsh.getMaxRows(), 4).setNumberFormat('@'); dsh.getRange(1, 1, 1, 4).setValues([TAGDEPT_HEADERS]); dsh.setFrozenRows(1); }
+      dsh.appendRow([fmt_(new Date()), loc, '', by]);
+    }
   } finally { lock.releaseLock(); }
   return getTagActive(roundKey);
 }
@@ -1593,10 +1601,14 @@ function deactivateTags(roundKey, locs, by, pin, reason) {
         }
       }
       if (done.length) { // ล้างแผนก (TagDept แถวล่าสุดชนะ · แผนกว่าง = ไม่มีแผนก)
-        let dsh = ss.getSheetByName(TAGDEPT_SHEET);
-        if (!dsh) { dsh = ss.insertSheet(TAGDEPT_SHEET); dsh.getRange(1, 1, dsh.getMaxRows(), 4).setNumberFormat('@'); dsh.getRange(1, 1, 1, 4).setValues([TAGDEPT_HEADERS]); dsh.setFrozenRows(1); }
-        const now2 = fmt_(new Date());
-        dsh.getRange(dsh.getLastRow() + 1, 1, done.length, 4).setValues(done.map(function (l) { return [now2, l, '', by]; }));
+        const curDept = tagDeptMap_([roundKey, tagPrevFor_(roundKey)]);
+        const clrDept = done.filter(function (l) { return !!curDept[l]; });
+        if (clrDept.length) {
+          let dsh = ss.getSheetByName(TAGDEPT_SHEET);
+          if (!dsh) { dsh = ss.insertSheet(TAGDEPT_SHEET); dsh.getRange(1, 1, dsh.getMaxRows(), 4).setNumberFormat('@'); dsh.getRange(1, 1, 1, 4).setValues([TAGDEPT_HEADERS]); dsh.setFrozenRows(1); }
+          const now2 = fmt_(new Date());
+          dsh.getRange(dsh.getLastRow() + 1, 1, clrDept.length, 4).setValues(clrDept.map(function (l) { return [now2, l, '', by]; }));
+        }
       }
     }
   } finally { lock.releaseLock(); }

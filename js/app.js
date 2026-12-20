@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1958'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1310'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6548,20 +6548,20 @@ function tagDeactivate(loc, done) {
   if (tagActPending(loc)) { tagActFlush(); toast('⏳ Active ป้ายนี้ยังส่งไม่ถึงเซิร์ฟเวอร์ — รอสักครู่แล้วลองใหม่', 3500); return; }
   if (stockAllRawItems().some(function (it) { return it.loc === loc && !isTestUser(it.by); })) { toast('กองนี้เริ่มนับแล้ว — ยกเลิก Active ไม่ได้ (ลบรายการนับก่อน)', 4000); return; }
   var owner = rec[1] || '', mine = !owner || owner === S.user;
-  openModal('<h3>⛔ ยกเลิก Active · กอง ' + esc(tagNo(loc)) + '</h3>' +
-    '<p class="small muted">Active โดย <b>' + esc(owner || '-') + '</b>' + (rec[0] ? ' · ' + esc(String(rec[0]).slice(0, 16)) : '') + '<br>ป้ายนี้จะกลับเป็น "ยังไม่แปะ" และไม่นับรวมในความคืบหน้า · เก็บประวัติไว้ในชีต TagActiveLog</p>' +
+  openModal('<h3>🧹 ทำเป็นป้ายว่าง · กอง ' + esc(tagNo(loc)) + '</h3>' +
+    '<p class="small muted">Active โดย <b>' + esc(owner || '-') + '</b>' + (rec[0] ? ' · ' + esc(String(rec[0]).slice(0, 16)) : '') + '<br>ป้ายนี้จะกลับเป็น<b>ป้ายว่าง ไม่มีแผนก</b> (ยกเลิก Active + ล้างแผนก ไม่นับรวมในความคืบหน้า) · เก็บประวัติไว้ในชีต TagActiveLog / TagDept</p>' +
     '<input id="tdeWhy" class="field" maxlength="200" placeholder="เหตุผล (ไม่บังคับ) เช่น แปะผิดกอง / ไม่ได้ใช้ป้ายนี้" autocomplete="off">' +
     (!mine && !adminOn() ? '<input id="tdePin" class="field" type="password" inputmode="numeric" placeholder="ป้ายนี้ Active โดย ' + esc(owner) + ' — ใส่รหัสแอดมิน" autocomplete="off" style="margin-top:8px">' : '') +
-    '<div class="actions"><button class="btn danger" id="tdeYes">⛔ ยกเลิก Active</button><button class="btn" id="mCancel">ไม่ใช่</button></div>');
+    '<div class="actions"><button class="btn danger" id="tdeYes">🧹 ทำเป็นป้ายว่าง</button><button class="btn" id="mCancel">ไม่ใช่</button></div>');
   $('mCancel').onclick = closeModal;
   $('tdeYes').onclick = function () {
     var b = this, pin = adminOn() ? ADMIN_PIN : ($('tdePin') ? $('tdePin').value.trim() : '');
     if (!mine && !pin) { toast('ใส่รหัสแอดมินก่อน'); $('tdePin').focus(); return; }
     if (adminOn()) adminTouch();
-    b.disabled = true; b.textContent = 'กำลังยกเลิก…';
+    b.disabled = true; b.textContent = 'กำลังล้าง…';
     api('deactivateTag', rk, loc, S.user, pin, $('tdeWhy').value.trim()).then(function (d) {
       KD.tagActive = { rk: rk, map: tagActMerge(rk, d && d.active) }; if (d && d.depts) KD.tagDepts = { rk: rk, map: d.depts };
-      closeModal(); beep(true); toast('ยกเลิก Active กอง ' + tagNo(loc) + ' แล้ว', 3000); kdCompute.key = null;
+      closeModal(); beep(true); toast('ทำกอง ' + tagNo(loc) + ' เป็นป้ายว่างแล้ว', 3000); kdCompute.key = null;
       if (done) done();
     }, function (err) { b.disabled = false; b.textContent = '🧹 ทำเป็นป้ายว่าง'; beep(false); toast(err.message, 4500); });
   };
@@ -6668,8 +6668,7 @@ function tagVoidState(loc) {
   if (n) return { cls: 'err', msg: 'มีงานนับอยู่ ' + n + ' รายการ' };
   if (tagActPending(loc)) return { cls: 'warn', msg: 'Active ยังส่งไม่ถึงเซิร์ฟเวอร์' };
   var dp = tagDeptMapNow()[loc] || '';
-  if (!m[loc] && !dp) return { cls: 'warn', msg: 'เป็นป้ายว่างอยู่แล้ว' };
-  return { cls: 'ok', msg: [m[loc] ? 'Active' : '', dp].filter(String).join(' · ') };
+  return { cls: 'ok', msg: [m[loc] ? 'Active' : '', dp].filter(String).join(' · ') || 'ป้ายว่าง (ล้างแผนก)' };
 }
 function tagVoidListHtml() {
   var q = tagVoidQ(); if (!q.length) return '<div class="small muted">ยังไม่ได้สแกน</div>';
@@ -6703,7 +6702,7 @@ function openTagVoid(banner) {
     '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
   tagVoidWire();
-  if (!(KD.tagActive && KD.tagActive.rk === rk)) api('getTagActive', rk).then(function (d) { KD.tagActive = { rk: rk, map: tagActMerge(rk, d && d.active) }; KD.tagDepts = { rk: rk, map: (d && d.depts) || {} }; tagVoidRedraw(); }, function () {});
+  api('getTagActive', rk).then(function (d) { KD.tagActive = { rk: rk, map: tagActMerge(rk, d && d.active) }; KD.tagDepts = { rk: rk, map: (d && d.depts) || {} }; tagVoidRedraw(); }, function () {});
   setTimeout(function () { if ($('tagVoid')) $('tagVoid').focus(); }, 50);
 }
 function tagVoidWire() {
@@ -6756,7 +6755,7 @@ function tagVoidSubmit() {
         ? '<div class="msg err tv-alert">✅ ทำเป็นป้ายว่างแล้ว ' + done.length + ' ป้าย · ⚠ <b>ข้าม ' + bad.length + '</b><ul class="small">' + bad.map(function (l) { return '<li><b>' + esc(tagNo(l)) + '</b> — ' + esc(sk[l]) + '</li>'; }).join('') + '</ul></div>'
         : '<div class="msg ok">✅ ทำเป็นป้ายว่างแล้ว ' + done.length + ' ป้าย</div>');
       renderStockTags(); kdRefreshViews();
-    }, function (err) { b.disabled = false; b.textContent = '⛔ ยกเลิก Active'; beep(false); toast(err.message, 4500); });
+    }, function (err) { b.disabled = false; b.textContent = '🧹 ทำเป็นป้ายว่าง'; beep(false); toast(err.message, 4500); });
   };
 }
 // 🏢 เลือกหลายกองในผัง (แตะทีละกอง / ทั้งแถว / กดค้างแล้วลาก) → กำหนดแผนก
@@ -9566,7 +9565,7 @@ function renderKdLoc0() {
   var hasAny = isTagLoc(tl) && stockAllRawItems().some(function (it) { return it.loc === tl && !isTestUser(it.by); });
   if (isTagLoc(tl) && trk && !(KD.tagActive && KD.tagActive.rk === trk) && !kdActLoading) {   // เปิดหน้านับตรง ๆ (รีเฟรชแอป) → โหลดทะเบียน Active แล้ววาดใหม่
     kdActLoading = true;
-    api('getTagActive', trk).then(function (d) { KD.tagActive = { rk: trk, map: tagActMerge(trk, d && d.active) }; }, function () { KD.tagActive = { rk: trk, map: tagActMerge(trk, {}) }; /* เซิร์ฟเวอร์รุ่นเก่า/ออฟไลน์ → ไม่วนโหลดซ้ำ */ }).then(function () { kdActLoading = false; if (S.location === tl) renderKdLoc(); });
+    api('getTagActive', trk).then(function (d) { KD.tagActive = { rk: trk, map: tagActMerge(trk, d && d.active) }; if (d && d.depts) KD.tagDepts = { rk: trk, map: d.depts }; }, function () { KD.tagActive = { rk: trk, map: tagActMerge(trk, {}) }; /* เซิร์ฟเวอร์รุ่นเก่า/ออฟไลน์ → ไม่วนโหลดซ้ำ */ }).then(function () { kdActLoading = false; if (S.location === tl) renderKdLoc(); });
   }
   var actHasPhoto = !!(isAct && isAct[2]);   // นับแล้วก็ยังต้องดูรูปตำแหน่งป้ายได้
   if (S.backTo === 'stock' && isTagLoc(tl) && trk && (!hasAny || isAct)) {
