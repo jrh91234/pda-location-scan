@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1927'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1931'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6361,6 +6361,7 @@ function tagGridHtml(tags, open) {
     var ks = Object.keys(x).concat(Object.keys(y));
     return ks.every(function (k) { return kdQtyEq(x[k] || 0, y[k] || 0) || (!x[k] && !y[k]); });
   }
+  Object.keys(locs).forEach(function (l) { if (tagVoidOn(l) && !act[l] && !tags[l]) delete locs[l]; }); // แอดมินเอาออกจากผัง (ไม่ได้ใช้)
   var list = Object.keys(locs).sort(function (a, b) { var x = tagNo(a), y = tagNo(b); return x.length - y.length || (x < y ? -1 : x > y ? 1 : 0); });
   if (!list.length) return rg === null ? '<div class="small muted">กำลังโหลดทะเบียนป้าย…</div>' : '';
   // สี/กฎเดียวกับผังช่องบนชั้นวาง: เขียว = ตรง (จบ) เท่านั้น · นับครั้งเดียวยังไม่มีใครยืนยัน = ครั้งที่ 1 (น้ำเงิน) ต้องมีคนอื่นนับซ้ำ
@@ -6560,10 +6561,10 @@ function tagDeactivate(loc, done) {
     if (adminOn()) adminTouch();
     b.disabled = true; b.textContent = 'กำลังยกเลิก…';
     api('deactivateTag', rk, loc, S.user, pin, $('tdeWhy').value.trim()).then(function (d) {
-      KD.tagActive = { rk: rk, map: tagActMerge(rk, d && d.active) }; if (d && d.depts) KD.tagDepts = { rk: rk, map: d.depts };
+      KD.tagActive = { rk: rk, map: tagActMerge(rk, d && d.active) }; if (d && d.depts) KD.tagDepts = { rk: rk, map: d.depts }; tagVoidSet(rk, d);
       closeModal(); beep(true); toast('ยกเลิก Active กอง ' + tagNo(loc) + ' แล้ว', 3000); kdCompute.key = null;
       if (done) done();
-    }, function (err) { b.disabled = false; b.textContent = '⛔ ยกเลิก Active'; beep(false); toast(err.message, 4500); });
+    }, function (err) { b.disabled = false; b.textContent = '🗑 เอาออกจากผัง'; beep(false); toast(err.message, 4500); });
   };
 }
 // ลบรูปตำแหน่งป้าย Active: เจ้าของรูป (ชื่อตรงกับผู้ลง) หรือใส่รหัสแอดมิน
@@ -6616,7 +6617,7 @@ function renderStockTags() {
   if (rk0 && (!KD.tagRanges || KD.tagRanges.rk !== rk0) && !renderStockTags.loading) {   // โหลดทะเบียนป้ายที่ออกในรอบนี้ครั้งเดียว แล้ววาดผังใหม่
     renderStockTags.loading = true;
     api('getTagLabels', rk0).then(function (d) { tagSetRanges(rk0, d); }, function () { tagSetRanges(rk0, null); })
-      .then(function () { return api('getTagActive', rk0).then(function (d) { KD.tagActive = { rk: rk0, map: tagActMerge(rk0, d && d.active) }; KD.tagDepts = { rk: rk0, map: (d && d.depts) || {} }; }, function () { /* เซิร์ฟเวอร์ยังเป็นรุ่นเก่า */ }); })
+      .then(function () { return api('getTagActive', rk0).then(function (d) { KD.tagActive = { rk: rk0, map: tagActMerge(rk0, d && d.active) }; KD.tagDepts = { rk: rk0, map: (d && d.depts) || {} }; tagVoidSet(rk0, d); }, function () { /* เซิร์ฟเวอร์ยังเป็นรุ่นเก่า */ }); })
       .then(function () { renderStockTags.loading = false; renderStockTags(); });
   }
   var tags = tagCompute(), list = Object.keys(tags).sort(), open = store('pda_stk_tag') === '1';
@@ -6628,7 +6629,7 @@ function renderStockTags() {
       '<div class="kd-loc"><div class="small"><b>🏷 สแกนตอนแปะป้าย (Active)</b> — สแกนป้ายหนึ่งครั้งตอนแปะ เพื่อให้รู้ว่าเลขนี้ถูกใช้แล้วแต่ยังไม่ได้นับ <span class="muted">(ไม่ใช่การนับ)</span></div>' +
         '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="tagAct" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="สแกนป้ายที่แปะ (ต่อเนื่อง)"></div><button class="btn" id="tagActCam" title="สแกนด้วยกล้อง">📸</button></div>' +
         '<div class="small muted" id="tagActInfo"></div></div>' +
-      '<div class="actions"><button type="button" class="btn small" id="tagVoidOpen">🗑 สแกนป้ายที่ไม่ได้ใช้ออก (แอดมิน)</button></div>' +
+      '<div class="actions"><button type="button" class="btn small" id="tagVoidOpen">🗑 เอาป้ายที่ไม่ได้ใช้ออกจากผัง (แอดมิน)</button></div>' +
       '<div class="actions"><button type="button" class="btn small" id="tagPrint">🖨️ พิมพ์ป้ายเลข + QR</button></div>' +
       '' : '') + '</div>';
   $('stkTagT').onclick = function () { store('pda_stk_tag', open ? '0' : '1'); renderStockTags(); };
@@ -6662,47 +6663,67 @@ function renderStockTags() {
 // ===== 🗑 แอดมินไล่สแกนป้ายที่ไม่ได้ใช้ → รวมเป็นรายการ (เก็บในเครื่อง) แล้วยกเลิก Active ทีเดียว =====
 // กองที่มีงานนับอยู่ → ฟ้องทันที (เสียงเตือน + หน้าต่างแจ้ง) และไม่ใส่ในรายการ · เซิร์ฟเวอร์เช็กซ้ำอีกชั้น
 function tagVoidQ(v) { if (v === undefined) return storeJson('pda_tag_void') || []; storeJson('pda_tag_void', v.length ? v : null); }
+function tagVoidSet(rk, d) { if (d && d.void) KD.tagVoid = { rk: rk, map: d.void }; }
+function tagVoidMap() { var rk = tagRoundKey(); return (KD.tagVoid && KD.tagVoid.rk === rk && KD.tagVoid.map) || {}; }
+function tagVoidOn(loc) { return !!tagVoidMap()[loc]; }
 function tagVoidBusy(loc) { return stockAllRawItems().filter(function (it) { return it.loc === loc && !isTestUser(it.by); }).length; }
 function tagVoidState(loc) {
   var rk = tagRoundKey(), m = (KD.tagActive && KD.tagActive.rk === rk && KD.tagActive.map) || {}, n = tagVoidBusy(loc);
   if (n) return { cls: 'err', msg: 'มีงานนับอยู่ ' + n + ' รายการ' };
   if (tagActPending(loc)) return { cls: 'warn', msg: 'Active ยังส่งไม่ถึงเซิร์ฟเวอร์' };
-  if (!m[loc]) return { cls: 'warn', msg: 'ไม่ได้ Active อยู่' };
-  return { cls: 'ok', msg: '' };
+  if (!m[loc] && tagVoidOn(loc)) return { cls: 'warn', msg: 'เอาออกจากผังแล้ว' };
+  return { cls: 'ok', msg: m[loc] ? 'Active' : '' };
 }
 function tagVoidListHtml() {
   var q = tagVoidQ(); if (!q.length) return '<div class="small muted">ยังไม่ได้สแกน</div>';
   var ok = q.filter(function (l) { return tagVoidState(l).cls === 'ok'; }).length;
   return '<div class="kdp-chips">' + q.map(function (l) { var st = tagVoidState(l);
       return '<button type="button" class="kda-chip tv-' + st.cls + '" data-tvdel="' + esc(l) + '" title="แตะเพื่อเอาออกจากรายการ">' + (st.cls === 'err' ? '⚠ ' : '') + esc(tagNo(l)) + (st.msg ? ' <span class="small">' + esc(st.msg) + '</span>' : '') + ' ✕</button>'; }).join('') + '</div>' +
-    '<div class="actions"><button type="button" class="btn danger" id="tagVoidGo"' + (ok ? '' : ' disabled') + '>⛔ ยกเลิก Active ' + ok + ' ป้าย</button><button type="button" class="btn small" id="tagVoidClr">ล้างรายการ (' + q.length + ')</button></div>';
+    '<div class="actions"><button type="button" class="btn danger" id="tagVoidGo"' + (ok ? '' : ' disabled') + '>🗑 เอาออกจากผัง ' + ok + ' ป้าย</button><button type="button" class="btn small" id="tagVoidClr">ล้างรายการ (' + q.length + ')</button></div>';
 }
 // คืน { cls, html } (ใช้ทั้งช่องสแกนและกล้องโหมดต่อเนื่อง)
 function tagVoidAdd(raw) {
   tagCode.err = ''; var c = tagCode(raw);
   if (!c || !isTagLoc(c)) { beep(false); return { cls: 'err', html: '❌ ' + esc(tagCode.err || 'เลขกองไม่ถูกต้อง') }; }
   var q = tagVoidQ(), st = tagVoidState(c);
-  if (st.cls === 'err') { beep(false); return { cls: 'err', busy: 1, loc: c, html: '⚠ กอง <b>' + esc(tagNo(c)) + '</b> ' + esc(st.msg) + ' — ยกเลิกไม่ได้ (ลบรายการนับก่อน)' }; }
+  if (st.cls === 'err') { beep(false); return { cls: 'err', busy: 1, loc: c, html: '⚠ กอง <b>' + esc(tagNo(c)) + '</b> ' + esc(st.msg) + ' — เอาออกไม่ได้ (ลบรายการนับก่อน)' }; }
   if (q.indexOf(c) >= 0) { beep(false); return { cls: 'warn', html: 'กอง <b>' + esc(tagNo(c)) + '</b> สแกนไปแล้ว' }; }
-  if (st.cls === 'warn' && st.msg === 'ไม่ได้ Active อยู่') { beep(false); return { cls: 'warn', html: 'กอง <b>' + esc(tagNo(c)) + '</b> ไม่ได้ Active อยู่ — ไม่ต้องยกเลิก' }; }
+  if (st.cls === 'warn') { beep(false); return { cls: 'warn', html: 'กอง <b>' + esc(tagNo(c)) + '</b> ' + esc(st.msg) }; }
   q.push(c); tagVoidQ(q); beep(true);
   return { cls: 'ok', html: '🗑 กอง <b>' + esc(tagNo(c)) + '</b> · รวม ' + q.length + ' ป้าย' };
 }
-function tagVoidRedraw() { if ($('tagVoidList')) { $('tagVoidList').innerHTML = tagVoidListHtml(); tagVoidWireList(); } }
+function tagVoidRedraw() { if ($('tagVoidList')) { $('tagVoidList').innerHTML = tagVoidListHtml(); tagVoidWireList(); } if ($('tagVoidDone')) { $('tagVoidDone').innerHTML = tagVoidDoneHtml(); tagVoidWireDone(); } }
+// ป้ายที่เอาออกจากผังแล้ว → แตะเพื่อกู้คืนกลับเข้าผัง
+function tagVoidDoneHtml() {
+  var m = tagVoidMap(), ks = Object.keys(m).sort(); if (!ks.length) return '';
+  return '<details class="kdp"><summary class="small">↩ ป้ายที่เอาออกจากผังแล้ว <b>' + ks.length + '</b> ใบ (แตะป้ายเพื่อกู้คืน)</summary><div class="kdp-chips">' +
+    ks.map(function (l) { return '<button type="button" class="kda-chip" data-tvback="' + esc(l) + '" title="' + esc((m[l] || [])[1] || '') + ' · ' + esc((m[l] || [])[0] || '') + '">↩ ' + esc(tagNo(l)) + '</button>'; }).join('') + '</div></details>';
+}
+function tagVoidWireDone() {
+  var box = $('tagVoidDone'); if (!box) return;
+  Array.prototype.forEach.call(box.querySelectorAll('[data-tvback]'), function (b) { b.onclick = function () {
+    var l = b.getAttribute('data-tvback'), rk = tagRoundKey(); b.disabled = true; adminTouch();
+    api('deactivateTags', rk, [l], S.user, ADMIN_PIN, '', true).then(function (d) {
+      KD.tagActive = { rk: rk, map: tagActMerge(rk, d && d.active) }; tagVoidSet(rk, d); kdCompute.key = null; beep(true);
+      toast('↩ กู้คืนป้าย ' + tagNo(l) + ' กลับเข้าผังแล้ว', 2500); tagVoidRedraw(); renderStockTags();
+    }, function (err) { b.disabled = false; beep(false); toast(err.message, 4000); });
+  }; });
+}
 // หน้าต่างสแกนป้ายที่ไม่ได้ใช้ (เปิดจากปุ่มในกลุ่ม Public area หรือในการ์ดกอง/พาเลท) · ต้องเป็นแอดมิน
 function openTagVoid(banner) {
   if (!S.user) { openUserModal(); return; }
   if (!adminOn()) { adminAsk(function () { openTagVoid(); }); return; }
   var rk = tagRoundKey(); if (!rk) { toast('ยังไม่ได้ตั้งรอบนับ', 3000); return; }
   openModal('<h3>🗑 สแกนป้ายที่ไม่ได้ใช้ออก</h3>' +
-    '<p class="small muted">สแกนป้ายกอง/พาเลทที่ไม่ได้ใช้ทีละใบ (ยิงหัวสแกน PDA หรือ 📸 กล้องโหมดต่อเนื่อง) → กด <b>⛔ ยกเลิก Active</b> ทีเดียว · ป้ายกลับเป็น "ยังไม่แปะ" และไม่นับในความคืบหน้า · <b>กองที่มีงานนับอยู่จะเตือนและไม่ยกเลิก</b></p>' +
+    '<p class="small muted">สแกนป้ายกอง/พาเลทที่ไม่ได้ใช้ทีละใบ (ยิงหัวสแกน PDA หรือ 📸 กล้องโหมดต่อเนื่อง) → กด <b>🗑 เอาออกจากผัง</b> ทีเดียว · ป้ายหายจากผังกอง (ถ้า Active อยู่จะยกเลิก Active ด้วย) · <b>กองที่มีงานนับอยู่จะเตือนและไม่เอาออก</b></p>' +
     '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="tagVoid" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="สแกน / พิมพ์ เลขป้าย"></div><button class="btn" id="tagVoidCam" title="สแกนด้วยกล้อง (ต่อเนื่อง)">📸</button></div>' +
     '<div id="tvAlert">' + (banner || '') + '</div>' +
     '<div id="tagVoidList">' + tagVoidListHtml() + '</div>' +
+    '<div id="tagVoidDone">' + tagVoidDoneHtml() + '</div>' +
     '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
   tagVoidWire();
-  if (!(KD.tagActive && KD.tagActive.rk === rk)) api('getTagActive', rk).then(function (d) { KD.tagActive = { rk: rk, map: tagActMerge(rk, d && d.active) }; KD.tagDepts = { rk: rk, map: (d && d.depts) || {} }; tagVoidRedraw(); }, function () {});
+  if (!(KD.tagActive && KD.tagActive.rk === rk)) api('getTagActive', rk).then(function (d) { KD.tagActive = { rk: rk, map: tagActMerge(rk, d && d.active) }; KD.tagDepts = { rk: rk, map: (d && d.depts) || {} }; tagVoidSet(rk, d); tagVoidRedraw(); }, function () {});
   setTimeout(function () { if ($('tagVoid')) $('tagVoid').focus(); }, 50);
 }
 function tagVoidWire() {
@@ -6723,7 +6744,7 @@ function tagVoidWire() {
     openCameraScanner(function (raw) { openTagVoid(); one(checkScan(raw).text || raw); }, { locLabel: 'สแกนป้ายที่ไม่ใช้', onClose: function () { openTagVoid(last); },
       onEach: function (raw) { var r = tagVoidAdd(checkScan(raw).text || raw); if (r.busy) last = '<div class="msg err tv-alert">⚠ <b>กองนี้มีงานนับอยู่</b><br>' + r.html + '</div>'; return r; } });
   };
-  tagVoidWireList();
+  tagVoidWireList(); tagVoidWireDone();
 }
 function tagVoidWireList() {
   var box = $('tagVoidList'); if (!box) return;
@@ -6736,25 +6757,24 @@ function tagVoidSubmit() {
   if (!adminOn()) { toast('ต้องเข้าโหมดแอดมินก่อน (🔒 ที่หัวแอป)', 3000); return; }
   var rk = tagRoundKey(), q = tagVoidQ(), go = q.filter(function (l) { return tagVoidState(l).cls === 'ok'; }), busy = q.filter(function (l) { return tagVoidState(l).cls === 'err'; });
   if (!go.length) { toast('ไม่มีป้ายที่ยกเลิกได้'); return; }
-  openModal('<h3>⛔ ยกเลิก Active ' + go.length + ' ป้าย</h3><p class="small">' + go.map(function (l) { return esc(tagNo(l)); }).join(', ') + '</p>' +
+  openModal('<h3>🗑 เอาออกจากผัง ' + go.length + ' ป้าย</h3><p class="small">' + go.map(function (l) { return esc(tagNo(l)); }).join(', ') + '</p>' +
     (busy.length ? '<p class="small" style="color:#c62828">⚠ ข้าม ' + busy.length + ' กองที่มีงานนับอยู่: ' + busy.map(function (l) { return esc(tagNo(l)); }).join(', ') + '</p>' : '') +
-    '<p class="small muted">ป้ายจะกลับเป็น "ยังไม่แปะ" และไม่นับรวมในความคืบหน้า · เก็บประวัติในชีต TagActiveLog</p>' +
+    '<p class="small muted">ป้ายจะหายจากผังกอง (ถ้า Active อยู่จะยกเลิก Active ด้วย) และไม่นับรวมในความคืบหน้า · กู้คืนได้ในหน้าต่างนี้ · เก็บประวัติในชีต TagVoid / TagActiveLog</p>' +
     '<input id="tvWhy" class="field" maxlength="200" placeholder="เหตุผล (ไม่บังคับ) เช่น ป้ายไม่ได้ใช้ / กองไม่มีของ" autocomplete="off">' +
-    '<div class="actions"><button class="btn danger" id="tvYes">⛔ ยกเลิก Active</button><button class="btn" id="mCancel">กลับ</button></div>');
+    '<div class="actions"><button class="btn danger" id="tvYes">🗑 เอาออกจากผัง</button><button class="btn" id="mCancel">กลับ</button></div>');
   $('mCancel').onclick = function () { openTagVoid(); };
   $('tvYes').onclick = function () {
-    var b = this; b.disabled = true; b.textContent = 'กำลังยกเลิก…'; adminTouch();
+    var b = this; b.disabled = true; b.textContent = 'กำลังเอาออก…'; adminTouch();
     api('deactivateTags', rk, go, S.user, ADMIN_PIN, $('tvWhy').value.trim()).then(function (d) {
-      KD.tagActive = { rk: rk, map: tagActMerge(rk, d && d.active) }; if (d && d.depts) KD.tagDepts = { rk: rk, map: d.depts };
+      KD.tagActive = { rk: rk, map: tagActMerge(rk, d && d.active) }; if (d && d.depts) KD.tagDepts = { rk: rk, map: d.depts }; tagVoidSet(rk, d);
       var sk = (d && d.skipped) || {}, done = (d && d.done) || [], gone = {}; done.forEach(function (l) { gone[l] = 1; });
-      Object.keys(sk).forEach(function (l) { if (/ไม่ได้ Active/.test(sk[l])) gone[l] = 1; });
       tagVoidQ(tagVoidQ().filter(function (l) { return !gone[l]; }));
       kdCompute.key = null;
       var bad = Object.keys(sk).filter(function (l) { return !gone[l]; });
       beep(!bad.length);
       openTagVoid(bad.length
-        ? '<div class="msg err tv-alert">✅ ยกเลิกแล้ว ' + done.length + ' ป้าย · ⚠ <b>ข้าม ' + bad.length + '</b><ul class="small">' + bad.map(function (l) { return '<li><b>' + esc(tagNo(l)) + '</b> — ' + esc(sk[l]) + '</li>'; }).join('') + '</ul></div>'
-        : '<div class="msg ok">✅ ยกเลิก Active ' + done.length + ' ป้ายแล้ว</div>');
+        ? '<div class="msg err tv-alert">✅ เอาออกจากผังแล้ว ' + done.length + ' ป้าย · ⚠ <b>ข้าม ' + bad.length + '</b><ul class="small">' + bad.map(function (l) { return '<li><b>' + esc(tagNo(l)) + '</b> — ' + esc(sk[l]) + '</li>'; }).join('') + '</ul></div>'
+        : '<div class="msg ok">✅ เอาออกจากผังแล้ว ' + done.length + ' ป้าย</div>');
       renderStockTags(); kdRefreshViews();
     }, function (err) { b.disabled = false; b.textContent = '⛔ ยกเลิก Active'; beep(false); toast(err.message, 4500); });
   };
@@ -7657,7 +7677,7 @@ function renderKdRound() {
           STK ? '<button class="btn small" id="kdStkReport">📊 รายงานการนับ</button>' : '',
           STK ? '<button class="btn small" id="stkAccBtn">👤 สรุปคนนับผิด</button>' : '']) +
         (STK && r && !KD.viewRound ? g('หลังนับ', ['<button class="btn small" id="kdAdjust">📑 ใบปรับยอด</button>', '<button class="btn small" id="kdXferAll">📥 โอนยอดเข้าผัง</button>', '<button class="btn small" id="kdXferUndo">↩ กู้คืนที่ถูกเอาออก</button>']) : '') +
-        (STK ? g('Public area', ['<button class="btn small" id="kdTagBtn">🏷️ กอง / พาเลท</button>', KD.viewRound ? '' : '<button class="btn small" id="kdTagPrint">🖨️ พิมพ์ป้ายกอง</button>', r && !KD.viewRound ? '<button class="btn small" id="kdTagVoid">🗑 สแกนป้ายที่ไม่ได้ใช้ออก (แอดมิน)</button>' : '']) : '') +
+        (STK ? g('Public area', ['<button class="btn small" id="kdTagBtn">🏷️ กอง / พาเลท</button>', KD.viewRound ? '' : '<button class="btn small" id="kdTagPrint">🖨️ พิมพ์ป้ายกอง</button>', r && !KD.viewRound ? '<button class="btn small" id="kdTagVoid">🗑 เอาป้ายที่ไม่ได้ใช้ออกจากผัง (แอดมิน)</button>' : '']) : '') +
         (STK ? g('แสดงผล', ['<button type="button" class="btn small stk-helpbtn" id="stkHelpBtn"></button>', '<button type="button" class="btn small" id="stkTvBtn">📺 โหมด TV</button>']) : '') +
         '</div>';
     })();
@@ -9566,7 +9586,7 @@ function renderKdLoc0() {
   var hasAny = isTagLoc(tl) && stockAllRawItems().some(function (it) { return it.loc === tl && !isTestUser(it.by); });
   if (isTagLoc(tl) && trk && !(KD.tagActive && KD.tagActive.rk === trk) && !kdActLoading) {   // เปิดหน้านับตรง ๆ (รีเฟรชแอป) → โหลดทะเบียน Active แล้ววาดใหม่
     kdActLoading = true;
-    api('getTagActive', trk).then(function (d) { KD.tagActive = { rk: trk, map: tagActMerge(trk, d && d.active) }; }, function () { KD.tagActive = { rk: trk, map: tagActMerge(trk, {}) }; /* เซิร์ฟเวอร์รุ่นเก่า/ออฟไลน์ → ไม่วนโหลดซ้ำ */ }).then(function () { kdActLoading = false; if (S.location === tl) renderKdLoc(); });
+    api('getTagActive', trk).then(function (d) { KD.tagActive = { rk: trk, map: tagActMerge(trk, d && d.active) }; tagVoidSet(trk, d); }, function () { KD.tagActive = { rk: trk, map: tagActMerge(trk, {}) }; /* เซิร์ฟเวอร์รุ่นเก่า/ออฟไลน์ → ไม่วนโหลดซ้ำ */ }).then(function () { kdActLoading = false; if (S.location === tl) renderKdLoc(); });
   }
   var actHasPhoto = !!(isAct && isAct[2]);   // นับแล้วก็ยังต้องดูรูปตำแหน่งป้ายได้
   if (S.backTo === 'stock' && isTagLoc(tl) && trk && (!hasAny || isAct)) {

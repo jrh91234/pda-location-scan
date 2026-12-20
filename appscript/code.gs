@@ -1441,7 +1441,7 @@ function getTagActive(roundKey) {
   if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
   const act = tagActMap_(roundKey), pk = tagPrevFor_(roundKey);
   if (pk) { const pa = tagActMap_(pk); Object.keys(pa).forEach(function (l) { act[l] = pa[l]; }); } // ป้ายชุดรอบก่อนที่ยังใช้อยู่
-  return { round_key: roundKey, active: act, depts: tagDeptMap_([roundKey, pk]) };
+  return { round_key: roundKey, active: act, depts: tagDeptMap_([roundKey, pk]), void: tagVoidMap_([roundKey, pk]) };
 }
 // ===== แผนกของกอง/พาเลท (เลือกหลายกองในผังแล้วกำหนดแผนก) · แถวล่าสุดชนะ · dept ว่าง = ล้าง =====
 const TAGDEPT_SHEET = 'TagDept';
@@ -1526,6 +1526,27 @@ function deactivateTag(roundKey, loc, by, pin, reason) {
   } finally { lock.releaseLock(); }
   return getTagActive(roundKey);
 }
+// ===== ป้ายที่แอดมินเอาออกจากผังกอง (ไม่ได้ใช้) · ชีต TagVoid แถวล่าสุดชนะ · on = 1 เอาออก / '' กู้คืน =====
+const TAGVOID_SHEET = 'TagVoid';
+function tagVoidMap_(keys) {
+  const sh = book_().getSheetByName(TAGVOID_SHEET), out = {};
+  if (!sh || sh.getLastRow() < 2) return out;
+  const pres = keys.filter(String).map(function (k) { return 'TAG-' + k + '-'; });
+  sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach(function (r) {
+    const l = String(r[1] || '').toUpperCase();
+    if (!pres.some(function (p) { return l.indexOf(p) === 0; })) return;
+    if (String(r[3]) === '1') out[l] = [String(r[0] || ''), String(r[2] || '')]; else delete out[l];
+  });
+  return out;
+}
+function tagVoidWrite_(locs, by, on) {
+  if (!locs.length) return;
+  const ss = book_();
+  let sh = ss.getSheetByName(TAGVOID_SHEET);
+  if (!sh) { sh = ss.insertSheet(TAGVOID_SHEET); sh.getRange(1, 1, sh.getMaxRows(), 4).setNumberFormat('@'); sh.getRange(1, 1, 1, 4).setValues([['at', 'location', 'by', 'void']]); sh.setFrozenRows(1); }
+  const now = fmt_(new Date());
+  sh.getRange(sh.getLastRow() + 1, 1, locs.length, 4).setValues(locs.map(function (l) { return [now, l, by, on ? '1' : '']; }));
+}
 /** นับรายการนับที่ยังไม่ลบ ของรอบปัจจุบัน ต่อกอง (ค้นด้วย TextFinder ในคอลัมน์ location) → { loc: จำนวน } */
 function tagCountedIn_(locs) {
   const out = {}, sh = locs.length && book_().getSheetByName(COUNT_SCANS_SHEET);
@@ -1543,15 +1564,16 @@ function tagCountedIn_(locs) {
   });
   return out;
 }
-/** แอดมินไล่สแกนป้ายที่ไม่ได้ใช้ → ยกเลิก Active ทีละหลายป้ายในครั้งเดียว (ล็อกครั้งเดียว · อ่านชีตครั้งเดียว · ลบแถวเป็นช่วง)
- *  คืน { done: [loc], skipped: {loc: เหตุผล}, active, depts } · ป้ายที่ไม่ได้ Active อยู่ → ข้าม (ไม่ error ทั้งชุด) */
-function deactivateTags(roundKey, locs, by, pin, reason) {
+/** แอดมินไล่สแกนป้ายที่ไม่ได้ใช้ → เอาออกจากผังกองทีละหลายป้าย (ยกเลิก Active ด้วยถ้า Active อยู่)
+ *  restore = true → กู้คืนกลับเข้าผัง · กองที่มีรายการนับ (ยังไม่ลบ) ในรอบนี้ → ข้าม
+ *  คืน { done: [loc], deact: [loc], skipped: {loc: เหตุผล}, active, depts, void } */
+function deactivateTags(roundKey, locs, by, pin, reason, restore) {
   if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
   roundKey = clean_(roundKey, 20); by = clean_(by, 60); reason = clean_(reason, 200);
   if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
   if (!by) throw new Error('กรุณาระบุชื่อ');
   if (/^[=+\-@]/.test(reason)) reason = "'" + reason;
-  const want = {}, skipped = {}, done = [];
+  const want = {}, skipped = {}, done = [], deact = [];
   (Array.isArray(locs) ? locs : [locs]).slice(0, 1000).forEach(function (l) {
     l = clean_(l, 40).toUpperCase();
     if (!l) return;
@@ -1562,42 +1584,44 @@ function deactivateTags(roundKey, locs, by, pin, reason) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const ss = book_(), sh = ss.getSheetByName(TAGACT_SHEET);
-    const vals = sh && sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues() : [];
-    const rows = [], first = {};
-    vals.forEach(function (r, i) {
-      const l = String(r[1] || '').toUpperCase();
-      if (!want[l]) return;
-      rows.push(i + 2);
-      if (!first[l]) first[l] = r;
-    });
-    // กองที่มีรายการนับ (ยังไม่ลบ) ในรอบนี้ → ไม่ยกเลิก (ยอดนับยังนับกองนี้อยู่)
-    const busy = tagCountedIn_(Object.keys(want).filter(function (l) { return first[l]; }));
-    Object.keys(want).forEach(function (l) {
-      if (!first[l]) skipped[l] = 'ไม่ได้ Active อยู่';
-      else if (busy[l]) skipped[l] = 'กองนี้มีรายการนับแล้ว ' + busy[l] + ' รายการ — ลบรายการนับก่อน';
-      else done.push(l);
-    });
-    for (let k = rows.length - 1; k >= 0; k--) { const l = String(vals[rows[k] - 2][1] || '').toUpperCase(); if (busy[l]) rows.splice(k, 1); }
-    if (done.length) {
-      let lg = ss.getSheetByName(TAGACTLOG_SHEET);
-      if (!lg) { lg = ss.insertSheet(TAGACTLOG_SHEET); lg.getRange(1, 1, lg.getMaxRows(), 8).setNumberFormat('@'); lg.getRange(1, 1, 1, 8).setValues([['at', 'location', 'by', 'action', 'active_by', 'active_at', 'photo_sid', 'reason']]); lg.setFrozenRows(1); }
-      const now = fmt_(new Date());
-      lg.getRange(lg.getLastRow() + 1, 1, done.length, 8).setValues(done.map(function (l) {
-        const f = first[l];
-        return [now, l, by, 'deactivate-bulk', String(f[2] || ''), f[0] instanceof Date ? fmt_(f[0]) : String(f[0] || ''), String(f[3] || ''), reason];
-      }));
-      // ลบแถวจากล่างขึ้นบน รวมแถวที่ติดกันเป็นช่วงเดียว
-      for (let i = rows.length - 1; i >= 0;) {
-        let j = i;
-        while (j > 0 && rows[j - 1] === rows[j] - 1) j--;
-        sh.deleteRows(rows[j], i - j + 1);
-        i = j - 1;
+    if (restore) {
+      Object.keys(want).forEach(function (l) { done.push(l); });
+      tagVoidWrite_(done, by, false);
+    } else {
+      const ss = book_(), sh = ss.getSheetByName(TAGACT_SHEET);
+      const vals = sh && sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues() : [];
+      const first = {};
+      vals.forEach(function (r) { const l = String(r[1] || '').toUpperCase(); if (want[l] && !first[l]) first[l] = r; });
+      // กองที่มีรายการนับ (ยังไม่ลบ) ในรอบนี้ → ไม่เอาออก (ยอดนับยังนับกองนี้อยู่)
+      const busy = tagCountedIn_(Object.keys(want));
+      Object.keys(want).forEach(function (l) {
+        if (busy[l]) skipped[l] = 'กองนี้มีรายการนับแล้ว ' + busy[l] + ' รายการ — ลบรายการนับก่อน';
+        else { done.push(l); if (first[l]) deact.push(l); }
+      });
+      if (deact.length) {
+        let lg = ss.getSheetByName(TAGACTLOG_SHEET);
+        if (!lg) { lg = ss.insertSheet(TAGACTLOG_SHEET); lg.getRange(1, 1, lg.getMaxRows(), 8).setNumberFormat('@'); lg.getRange(1, 1, 1, 8).setValues([['at', 'location', 'by', 'action', 'active_by', 'active_at', 'photo_sid', 'reason']]); lg.setFrozenRows(1); }
+        const now = fmt_(new Date());
+        lg.getRange(lg.getLastRow() + 1, 1, deact.length, 8).setValues(deact.map(function (l) {
+          const f = first[l];
+          return [now, l, by, 'void', String(f[2] || ''), f[0] instanceof Date ? fmt_(f[0]) : String(f[0] || ''), String(f[3] || ''), reason];
+        }));
+        const dm = {}; deact.forEach(function (l) { dm[l] = 1; });
+        const rows = [];
+        vals.forEach(function (r, i) { if (dm[String(r[1] || '').toUpperCase()]) rows.push(i + 2); });
+        // ลบแถวจากล่างขึ้นบน รวมแถวที่ติดกันเป็นช่วงเดียว
+        for (let i = rows.length - 1; i >= 0;) {
+          let j = i;
+          while (j > 0 && rows[j - 1] === rows[j] - 1) j--;
+          sh.deleteRows(rows[j], i - j + 1);
+          i = j - 1;
+        }
       }
+      tagVoidWrite_(done, by, true);
     }
   } finally { lock.releaseLock(); }
   const st = getTagActive(roundKey);
-  return { done: done, skipped: skipped, active: st.active, depts: st.depts };
+  return { done: done, deact: deact, skipped: skipped, active: st.active, depts: st.depts, void: st.void };
 }
 /** ป้ายที่ Active ไว้แต่ไม่มีรูปตำแหน่ง (Active ก่อนบังคับรูป) → ผูกรูปที่ถ่ายเพิ่มทีหลัง (เฉพาะช่อง photo_sid ที่ยังว่าง) */
 function setTagActPhoto(roundKey, loc, by, photoSid) {
