@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1310'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1319'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -8069,6 +8069,28 @@ function bindNoCntBox() {
   if ($('ncbAdd')) $('ncbAdd').onclick = function () { var k = txt(); if (!k.length) { toast('พิมพ์รหัสช่องก่อน'); return; } noCntSave(k, true); };
   if ($('ncbDel')) $('ncbDel').onclick = function () { var k = txt(); if (!k.length) { toast('พิมพ์รหัสช่องก่อน'); return; } noCntSave(k, false); };
 }
+// คลัง (ช่องในผัง) แยกตามโลเคชั่น (โซน) → ตารางเล็ก: ช่อง · ตรง(จบ) · ต้องนับซ้ำ · กำลังนับ · ยังไม่นับ · % จบ
+function whZoneBreakHtml(x) {
+  var G = {};
+  Object.keys(x.bins).forEach(function (c) {
+    var b = x.bins[c]; if (!b.sc) return;
+    var z = locZone(c) || '';
+    var g = G[z] || (G[z] = { n: 0, ok: 0, bad: 0, prog: 0, todo: 0 });
+    g.n++;
+    if (b.marked) g[b.st === 'match' ? 'ok' : 'bad']++;
+    else if (b.na) g.prog++;
+    else g.todo++;
+  });
+  var keys = Object.keys(G).sort(function (a, b) { return (a ? 0 : 1) - (b ? 0 : 1) || G[b].n - G[a].n || (a < b ? -1 : 1); });
+  if (!keys.length) return '';
+  return '<div class="sp-dept"><div class="sp-dh">📍 แยกตามโลเคชั่น</div><table class="sp-dt"><thead><tr><th>โลเคชั่น</th><th class="num">ช่อง</th><th class="num">ตรง(จบ)</th><th class="num">ต้องนับซ้ำ</th><th class="num">กำลังนับ</th><th class="num">ยังไม่นับ</th><th>จบแล้ว</th></tr></thead><tbody>' +
+    keys.map(function (k) {
+      var g = G[k], p = g.n ? Math.round(g.ok * 100 / g.n) : 0, pok = g.n ? g.ok * 100 / g.n : 0, pb = g.n ? g.bad * 100 / g.n : 0, pp = g.n ? g.prog * 100 / g.n : 0;
+      var z = function (n, c) { return n ? '<b class="' + c + '">' + n + '</b>' : '<span class="sdb-z">–</span>'; };
+      return '<tr><td class="sp-dn">' + (k ? esc(k) : '<span class="muted">ไม่ระบุ</span>') + '</td><td class="num">' + g.n + '</td><td class="num">' + z(g.ok, 'c-ok') + '</td><td class="num">' + z(g.bad, 'c-rc') + '</td><td class="num">' + z(g.prog, 'c-prog') + '</td><td class="num">' + z(g.todo, '') + '</td>' +
+        '<td class="sp-dp"><span class="sp-dbar"><i class="ok" style="width:' + pok + '%"></i><i class="rc" style="width:' + pb + '%"></i><i class="prog" style="width:' + pp + '%"></i></span><b>' + p + '%</b></td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
 // กอง/พาเลท แยกตามแผนก (แผนกที่กำหนดในผังกอง/พาเลท) → ตารางเล็ก: ทั้งหมด · ตรง(จบ) · ต้องนับซ้ำ · กำลังนับ · ยังไม่นับ · % จบ
 function tagDeptBreakHtml(T) {
   var dm = tagDeptMapNow(), G = {}, any = false;
@@ -8139,7 +8161,7 @@ function stkProgHtml(x) {
   }
   var rdBox = maxRd > 1 ? '<div class="sp-card sp-rds"><div class="sp-h">🔁 ความคืบหน้าแยกตามรอบ<div class="sp-hint">รอบ 2 ขึ้นไป = เฉพาะช่องที่รอบก่อนยังไม่ตรง</div></div>' + rdHtml + '</div>' : '';
   var html = '<div class="sp">' +
-    spHero('wh', '🏬 คลัง (ช่องในผัง)', bDone, bProg, s.kBins, bOk, 'ช่อง', '') +
+    spHero('wh', '🏬 คลัง (ช่องในผัง)', bDone, bProg, s.kBins, bOk, 'ช่อง', whZoneBreakHtml(x)) +
     '<div class="sp-tiles">' +
       tile('ok', '🟢', s.match, 'ตรง') + tile('diff', '🟡', s.diff, 'ไม่ตรง') + tile('miss', '🔴', s.missing, 'หาไม่เจอ') + tile('extra', '🟣', s.extra, 'เกิน') +
       (s.recount || s.fixed ? '<div class="sp-rcbar">🔁 ต้องนับซ้ำ <b>' + f(s.recount) + '</b> ช่อง<span class="sp-rcok">นับซ้ำจนตรงแล้ว <b>' + f(s.fixed) + '</b></span></div>' : '') +
