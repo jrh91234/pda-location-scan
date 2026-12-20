@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1327'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1336'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6695,8 +6695,8 @@ function openTagVoid(banner) {
   if (!adminOn()) { adminAsk(function () { openTagVoid(); }); return; }
   var rk = tagRoundKey(); if (!rk) { toast('ยังไม่ได้ตั้งรอบนับ', 3000); return; }
   openModal('<h3>🧹 ล้างป้ายที่ไม่ได้ใช้</h3>' +
-    '<p class="small muted">สแกนป้ายกอง/พาเลทที่ไม่ได้ใช้ทีละใบ (ยิงหัวสแกน PDA หรือ 📸 กล้องโหมดต่อเนื่อง) → กด <b>🧹 ทำเป็นป้ายว่าง</b> ทีเดียว · ป้ายยังอยู่ในผัง แต่กลับเป็น<b>ป้ายว่าง ไม่มีแผนก</b> (ยกเลิก Active + ล้างแผนก) · <b>กองที่มีงานนับอยู่จะเตือนและไม่ล้าง</b></p>' +
-    '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="tagVoid" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="สแกน / พิมพ์ เลขป้าย"></div><button class="btn" id="tagVoidCam" title="สแกนด้วยกล้อง (ต่อเนื่อง)">📸</button></div>' +
+    '<p class="small muted">สแกนป้ายกอง/พาเลทที่ไม่ได้ใช้ทีละใบ (ยิง PDA / 📸 กล้อง) หรือพิมพ์หลายเลข / ช่วง เช่น <code>0001-0020</code> หรือ <code>1, 2, 5</code> → กด <b>🧹 ทำเป็นป้ายว่าง</b> ทีเดียว · ป้ายยังอยู่ในผัง แต่กลับเป็น<b>ป้ายว่าง ไม่มีแผนก</b> · <b>กองที่มีงานนับอยู่จะเตือนและไม่ล้าง</b></p>' +
+    '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="tagVoid" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="สแกน / พิมพ์เลขป้าย หรือ 0001-0020"></div><button class="btn primary" id="tagVoidAddBtn" type="button">เพิ่ม</button><button class="btn" id="tagVoidCam" title="สแกนด้วยกล้อง (ต่อเนื่อง)">📸</button></div>' +
     '<div id="tvAlert">' + (banner || '') + '</div>' +
     '<div id="tagVoidList">' + tagVoidListHtml() + '</div>' +
     '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
@@ -6705,19 +6705,51 @@ function openTagVoid(banner) {
   api('getTagActive', rk).then(function (d) { KD.tagActive = { rk: rk, map: tagActMerge(rk, d && d.active) }; KD.tagDepts = { rk: rk, map: (d && d.depts) || {} }; tagVoidRedraw(); }, function () {});
   setTimeout(function () { if ($('tagVoid')) $('tagVoid').focus(); }, 50);
 }
+function tagVoidExpand(raw) {
+  var out = [];
+  String(raw || '').trim().split(/[\s,;]+/).filter(String).forEach(function (tok) {
+    var m = tok.match(/^(\d{1,8})-(\d{1,8})$/);
+    if (m) {
+      var a = Number(m[1]), b = Number(m[2]), w = m[1].length > 1 && m[1][0] === '0' ? m[1].length : 0;
+      if (a <= b && b - a < 500) {
+        for (var i = a; i <= b; i++) { var s = String(i); while (w && s.length < w) s = '0' + s; out.push(s); }
+        return;
+      }
+    }
+    out.push(tok);
+  });
+  return out;
+}
 function tagVoidWire() {
   var inp = $('tagVoid');
   function one(v) {
     inp = $('tagVoid'); if (inp) inp.value = '';
-    var r = tagVoidAdd(v); tagVoidRedraw();
-    var al = $('tvAlert');
-    if (al) al.innerHTML = r.busy   // ฟ้อง: กองนี้มีงานนับ
-      ? '<div class="msg err tv-alert">⚠ <b>กองนี้มีงานนับอยู่</b><br>' + r.html + ' <button type="button" class="btn small" id="tvOpen">เปิดกองนี้</button></div>'
-      : '<div class="msg ' + (r.cls === 'ok' ? 'ok' : r.cls === 'warn' ? 'warn' : 'err') + ' small">' + r.html + '</div>';
-    if (r.busy && $('tvOpen')) $('tvOpen').onclick = function () { closeModal(); startCountCell(r.loc); };
+    var toks = tagVoidExpand(v), al = $('tvAlert');
+    if (toks.length <= 1) {
+      var r = tagVoidAdd(toks[0] || v); tagVoidRedraw();
+      if (al) al.innerHTML = r.busy   // ฟ้อง: กองนี้มีงานนับ
+        ? '<div class="msg err tv-alert">⚠ <b>กองนี้มีงานนับอยู่</b><br>' + r.html + ' <button type="button" class="btn small" id="tvOpen">เปิดกองนี้</button></div>'
+        : '<div class="msg ' + (r.cls === 'ok' ? 'ok' : r.cls === 'warn' ? 'warn' : 'err') + ' small">' + r.html + '</div>';
+      if (r.busy && $('tvOpen')) $('tvOpen').onclick = function () { closeModal(); startCountCell(r.loc); };
+    } else {
+      var nOk = 0, busys = [], nWarn = 0, nErr = 0;
+      toks.forEach(function (t) {
+        var r = tagVoidAdd(t);
+        if (r.cls === 'ok') nOk++;
+        else if (r.busy) busys.push(tagNo(r.loc));
+        else if (r.cls === 'warn') nWarn++;
+        else nErr++;
+      });
+      tagVoidRedraw(); beep(!busys.length && !nErr && nOk > 0);
+      if (al) al.innerHTML = '<div class="msg ' + (busys.length ? 'err tv-alert' : nOk ? 'ok' : 'warn') + ' small">' +
+        (nOk ? '✅ เพิ่มแล้ว <b>' + nOk + '</b> ป้าย' : 'ไม่มีป้ายที่เพิ่มได้') +
+        (busys.length ? ' · ⚠ <b>มีงานนับอยู่ ' + busys.length + ' กอง</b> (' + esc(busys.slice(0, 10).join(', ')) + (busys.length > 10 ? '…' : '') + ')' : '') +
+        (nWarn ? ' · ข้ามซ้ำ/รอส่ง ' + nWarn : '') + (nErr ? ' · เลขไม่ถูกต้อง ' + nErr : '') + '</div>';
+    }
     if (inp) inp.focus();
   }
   inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if (this.value.trim()) one(this.value); } });
+  if ($('tagVoidAddBtn')) $('tagVoidAddBtn').onclick = function () { if (inp && inp.value.trim()) one(inp.value); };
   $('tagVoidCam').onclick = function () {
     var last = '';
     openCameraScanner(function (raw) { openTagVoid(); one(checkScan(raw).text || raw); }, { locLabel: 'สแกนป้ายที่ไม่ใช้', onClose: function () { openTagVoid(last); },
@@ -6767,12 +6799,13 @@ function tagSelWire(card) {
   function paint() { var st = S0(); tiles().forEach(function (b) { b.classList.toggle('tag-sel', !!(st.on && st.set[b.getAttribute('data-tagno')])); }); grid.classList.toggle('tag-selmode', st.on); drawBar(); }
   function drawBar() {
     var st = S0();
-    if (!st.on) { bar.innerHTML = '<button type="button" class="btn small" id="tsOn">🏢 เลือกกอง → กำหนดแผนก' + (adminOn() ? ' / หมายเหตุ' : '') + '</button>'; $('tsOn').onclick = function () { st.on = true; st.set = {}; paint(); }; return; }
+    if (!st.on) { bar.innerHTML = '<button type="button" class="btn small" id="tsOn">🏢 เลือกกอง → กำหนดแผนก' + (adminOn() ? ' / หมายเหตุ / ทำเป็นป้ายว่าง' : '') + '</button>'; $('tsOn').onclick = function () { st.on = true; st.set = {}; paint(); }; return; }
     bar.innerHTML = '<div class="tag-selbox"><div class="small"><b>เลือกแล้ว ' + nSel() + ' กอง</b> <span class="muted">· แตะเพื่อเลือก/เอาออก · กดค้างแล้วลากเพื่อเลือกต่อกัน</span></div>' +
       '<div class="tag-selbtns"><span class="tag-seg"><button type="button" class="tag-chip' + (!st.row ? ' on' : '') + '" id="tsOne">ทีละกอง</button><button type="button" class="tag-chip' + (st.row ? ' on' : '') + '" id="tsRow">ทั้งแถว</button></span>' +
       '<button type="button" class="btn small" id="tsAll">เลือกทั้งหมด</button><button type="button" class="btn small" id="tsClr">ล้าง</button>' +
       '<button type="button" class="btn small primary" id="tsDept"' + (nSel() ? '' : ' disabled') + '>🏢 กำหนดแผนก</button>' +
-      (adminOn() ? '<button type="button" class="btn small" id="tsNote"' + (nSel() ? '' : ' disabled') + '>📝 หมายเหตุ (แอดมิน)</button>' : '') +
+      (adminOn() ? '<button type="button" class="btn small" id="tsNote"' + (nSel() ? '' : ' disabled') + '>📝 หมายเหตุ (แอดมิน)</button>' +
+        '<button type="button" class="btn small danger" id="tsVoid"' + (nSel() ? '' : ' disabled') + '>🧹 ทำเป็นป้ายว่าง (แอดมิน)</button>' : '') +
       '<button type="button" class="btn small" id="tsOff">✕ เสร็จ</button></div></div>';
     $('tsOne').onclick = function () { st.row = false; drawBar(); };
     $('tsRow').onclick = function () { st.row = true; drawBar(); };
@@ -6781,6 +6814,7 @@ function tagSelWire(card) {
     $('tsOff').onclick = function () { st.on = false; st.set = {}; paint(); };
     $('tsDept').onclick = function () { tagDeptPick(Object.keys(st.set)); };
     if ($('tsNote')) $('tsNote').onclick = function () { tagNotePick(Object.keys(st.set)); };
+    if ($('tsVoid')) $('tsVoid').onclick = function () { tagSelVoid(Object.keys(st.set)); };
   }
   function rowOf(b) { var top = b.offsetTop; return tiles().filter(function (x) { return Math.abs(x.offsetTop - top) < 4; }); }
   function tap(b) {
@@ -6824,6 +6858,48 @@ function tagSelWire(card) {
     };
   });
   paint();
+}
+// 🧹 แอดมินเลือกหลายกองในผัง → ทำเป็นป้ายว่าง ไม่มีแผนก พร้อมกันทีเดียว (กองที่มีงานนับอยู่จะเตือนและข้าม)
+function tagSelVoid(locs) {
+  if (!locs.length) return;
+  if (!S.user) { openUserModal(); return; }
+  if (!adminOn()) { adminAsk(function () { tagSelVoid(locs); }); return; }
+  var rk = tagRoundKey(); if (!rk) { toast('ยังไม่ได้ตั้งรอบนับ', 3000); return; }
+  var go = [], busy = [], pend = [];
+  locs.forEach(function (l) {
+    var st = tagVoidState(l);
+    if (st.cls === 'err') busy.push(l);
+    else if (st.cls === 'warn') pend.push(l);
+    else go.push(l);
+  });
+  if (!go.length) {
+    beep(false);
+    openModal('<h3>🧹 ทำเป็นป้ายว่าง</h3>' +
+      (busy.length ? '<div class="msg err tv-alert">⚠ <b>ทุกกองที่เลือกมีงานนับอยู่ (' + busy.length + ' กอง) — ล้างไม่ได้ (ลบรายการนับก่อน)</b><br><span class="small">' + esc(busy.slice(0, 40).map(tagNo).join(', ')) + (busy.length > 40 ? ' …' : '') + '</span></div>' : '') +
+      (pend.length ? '<div class="msg warn small">⏳ Active ยังส่งไม่ถึงเซิร์ฟเวอร์ ' + pend.length + ' กอง</div>' : '') +
+      '<div class="actions"><button type="button" class="btn" id="mCancel">ปิด</button></div>');
+    $('mCancel').onclick = closeModal;
+    return;
+  }
+  openModal('<h3>🧹 ทำเป็นป้ายว่าง ' + go.length + ' ป้าย</h3>' +
+    '<p class="small">' + esc(go.slice(0, 40).map(tagNo).join(', ')) + (go.length > 40 ? ' …' : '') + '</p>' +
+    (busy.length ? '<div class="msg err tv-alert small">⚠ <b>ข้าม ' + busy.length + ' กองที่มีงานนับอยู่</b> (ลบรายการนับก่อน): ' + esc(busy.slice(0, 30).map(tagNo).join(', ')) + (busy.length > 30 ? ' …' : '') + '</div>' : '') +
+    (pend.length ? '<p class="small muted">⏳ ข้าม ' + pend.length + ' กองที่ Active ยังส่งไม่ถึงเซิร์ฟเวอร์</p>' : '') +
+    '<p class="small muted">ป้ายยังอยู่ในผัง แต่กลับเป็น<b>ป้ายว่าง ไม่มีแผนก</b> (ยกเลิก Active + ล้างแผนก) · เก็บประวัติในชีต TagActiveLog / TagDept</p>' +
+    '<input id="tsvWhy" class="field" maxlength="200" placeholder="เหตุผล (ไม่บังคับ) เช่น ป้ายไม่ได้ใช้ / กองไม่มีของ" autocomplete="off">' +
+    '<div class="actions"><button type="button" class="btn danger" id="tsvYes">🧹 ทำเป็นป้ายว่าง ' + go.length + ' ป้าย</button><button type="button" class="btn" id="mCancel">ยกเลิก</button></div>');
+  $('mCancel').onclick = closeModal;
+  $('tsvYes').onclick = function () {
+    var b = this; b.disabled = true; b.textContent = 'กำลังล้าง…'; adminTouch();
+    api('deactivateTags', rk, go, S.user, ADMIN_PIN, $('tsvWhy').value.trim()).then(function (d) {
+      KD.tagActive = { rk: rk, map: tagActMerge(rk, d && d.active) }; if (d && d.depts) KD.tagDepts = { rk: rk, map: d.depts };
+      var sk = (d && d.skipped) || {}, done = (d && d.done) || [], bad = Object.keys(sk).filter(function (l) { return done.indexOf(l) < 0; });
+      if (KD.tagSel) { KD.tagSel.on = false; KD.tagSel.set = {}; }
+      kdCompute.key = null; closeModal(); beep(!bad.length);
+      toast(bad.length ? '✅ ทำเป็นป้ายว่างแล้ว ' + done.length + ' ป้าย · ⚠ ข้าม ' + bad.length + ' ป้ายที่มีงานนับ' : '✅ ทำเป็นป้ายว่างแล้ว ' + done.length + ' ป้าย', 4500);
+      renderStockTags(); kdRefreshViews();
+    }, function (err) { b.disabled = false; b.textContent = '🧹 ทำเป็นป้ายว่าง ' + go.length + ' ป้าย'; beep(false); toast(err.message, 4500); });
+  };
 }
 // 📝 แอดมินใส่หมายเหตุให้ทุกรายการที่นับแล้วของหลายกองพร้อมกัน (รอบนับปัจจุบัน · ทุกครั้งที่นับ) · ล้างได้
 function tagNotePick(locs) {
