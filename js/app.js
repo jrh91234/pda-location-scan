@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1750'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1802'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6456,14 +6456,14 @@ function tagActivateFlow(loc, done) {
   var sid = 'TAGACT~' + loc + '~' + uid(), notes = [];
   openModal('<h3>' + (addMode ? '📷 เพิ่มรูปตำแหน่งป้าย ' : '🏷 Active ป้าย ') + esc(tagNo(loc)) + '</h3>' +
     (addMode ? '<div class="msg warn small">ป้ายนี้ Active โดย ' + esc(cur[1] || '-') + ' แต่ยังไม่มีรูปตำแหน่ง — ถ่ายเพิ่มได้เลย</div>' : '') +
-    '<p class="small">ถ่ายรูปให้เห็นว่าป้ายนี้แปะไว้ที่ <b>ตำแหน่งไหน</b> (เห็นป้ายและของ/พื้นที่รอบ ๆ) เพื่อให้คนนับหาเจอ</p>' +
-    '<div class="draft-photo"><button type="button" class="btn" id="taCam">📷 ถ่ายรูปตำแหน่ง (บังคับ)</button> <button type="button" class="btn" id="taGal">🖼 เลือกรูป (หลายรูป)</button> <span id="taN" class="small muted">ยังไม่มีรูป</span></div>' +
+    '<p class="small">ถ่ายรูปให้เห็นว่าป้ายนี้แปะไว้ที่ <b>ตำแหน่งไหน</b> (เห็นป้ายและของ/พื้นที่รอบ ๆ) เพื่อให้คนนับหาเจอ' + (addMode ? '' : ' <span class="muted">— ไม่บังคับ กด Active ได้เลย</span>') + '</p>' +
+    '<div class="draft-photo"><button type="button" class="btn" id="taCam">📷 ถ่ายรูปตำแหน่ง' + (addMode ? '' : ' (ไม่บังคับ)') + '</button> <button type="button" class="btn" id="taGal">🖼 เลือกรูป (หลายรูป)</button> <span id="taN" class="small muted">ยังไม่มีรูป</span></div>' +
     '<div id="taThumbs" class="ta-thumbs"></div><div class="small muted">ถ่ายได้หลายรูป — กดปุ่มถ่ายซ้ำเพื่อเพิ่ม · หลังถ่ายจะวงด้วยนิ้ว / ใส่ข้อความบนรูปได้ว่างานอยู่ไหน</div>' +
-    '<div class="actions"><button class="btn primary" id="taYes" disabled>' + (addMode ? '✔ บันทึกรูป' : '✔ Active ป้ายนี้') + '</button><button class="btn" id="taNo">ยกเลิก</button></div>');
+    '<div class="actions"><button class="btn primary" id="taYes"' + (addMode ? ' disabled' : '') + '>' + (addMode ? '✔ บันทึกรูป' : '✔ Active ป้ายนี้') + '</button><button class="btn" id="taNo">ยกเลิก</button></div>');
   function cnt() { return S.photoQueue.filter(function (q) { return q.scan_id === sid; }).length; }
   function upd() {
-    if (!$('taYes')) return; var k = cnt(); $('taYes').disabled = !k; $('taN').textContent = k ? '✅ แนบแล้ว ' + k + ' รูป' : 'ยังไม่มีรูป';
-    $('taCam').textContent = k ? '📷 ถ่ายเพิ่ม' : '📷 ถ่ายรูปตำแหน่ง (บังคับ)';
+    if (!$('taYes')) return; var k = cnt(); $('taYes').disabled = addMode && !k; $('taN').textContent = k ? '✅ แนบแล้ว ' + k + ' รูป' : 'ยังไม่มีรูป';
+    $('taCam').textContent = k ? '📷 ถ่ายเพิ่ม' : '📷 ถ่ายรูปตำแหน่ง' + (addMode ? '' : ' (ไม่บังคับ)');
     $('taThumbs').innerHTML = S.photoQueue.filter(function (q) { return q.scan_id === sid; }).map(function (q) {
       return S.photoCache[q.photo_id] ? '<img class="ta-thumb" alt="" src="' + S.photoCache[q.photo_id] + '">' : '';
     }).join('');
@@ -6495,7 +6495,8 @@ function tagActivateFlow(loc, done) {
   $('taCam').onclick = function () { pick(true); };
   $('taGal').onclick = function () { pick(false); };
   $('taYes').onclick = function () {
-    if (!cnt()) { beep(false); toast('📷 ต้องถ่ายรูปตำแหน่งก่อน', 3000); return; }
+    if (addMode && !cnt()) { beep(false); toast('📷 ถ่ายรูปตำแหน่งก่อน', 3000); return; }
+    if (!cnt()) sid = ''; // ไม่ได้ถ่ายรูป → Active ได้เลย (เพิ่มรูปภายหลังได้จากปุ่ม "เพิ่มรูปตำแหน่ง")
     $('taYes').disabled = true;
     // เข้าคิวส่ง: ขึ้น Active ในเครื่องทันที แล้วส่งเซิร์ฟเวอร์เบื้องหลัง (เน็ตช้า/หลุด ส่งซ้ำให้เอง) — ไม่ต้องรอ
     var it = { rk: rk, lk: tagKeyOf(loc) || rk, loc: loc, by: S.user, sid: sid, note: notes.join(' / ').slice(0, 200), add: addMode, at: Date.now() };
