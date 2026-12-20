@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, endCountRound: endCountRound, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   getGeofence: getGeofence, setGeofence: setGeofence,
   getUserList: getUserList, userLogin: userLogin, adminListUsers: adminListUsers, adminSaveUser: adminSaveUser, adminDeleteUser: adminDeleteUser, adminSetUsersRequired: adminSetUsersRequired, adminImportUsers: adminImportUsers, adminUserStats: adminUserStats,
@@ -1455,6 +1455,33 @@ function activateTag(roundKey, loc, by, photoSid, note) {
     }
     return { new: false, active: cur };
   } finally { lock.releaseLock(); }
+}
+/** ยกเลิก Active ป้าย (แปะผิด / ไม่ได้ใช้) → ลบออกจากทะเบียน TagActive · เก็บประวัติในชีต TagActiveLog
+ *  ทำได้เฉพาะคนที่ Active ไว้ หรือใส่รหัสแอดมิน · ป้ายที่เริ่มนับแล้วแอปจะไม่ให้กด (ยอดนับยังนับกองนี้อยู่) */
+const TAGACTLOG_SHEET = 'TagActiveLog';
+function deactivateTag(roundKey, loc, by, pin, reason) {
+  roundKey = clean_(roundKey, 20); loc = clean_(loc, 40).toUpperCase(); by = clean_(by, 60); reason = clean_(reason, 200);
+  if (!/^\d{10}$/.test(roundKey)) throw new Error('รหัสรอบไม่ถูกต้อง');
+  if (!/^TAG-\d{10}-[A-Z0-9][A-Z0-9_-]{0,12}$/.test(loc)) throw new Error('เลขป้ายไม่ถูกต้อง');
+  if (!by) throw new Error('กรุณาระบุชื่อ');
+  if (/^[=+\-@]/.test(reason)) reason = "'" + reason;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = book_(), sh = ss.getSheetByName(TAGACT_SHEET);
+    const vals = sh && sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues() : [];
+    const rows = [];
+    vals.forEach(function (r, i) { if (String(r[1] || '').toUpperCase() === loc) rows.push(i + 2); });
+    if (!rows.length) throw new Error('ป้ายนี้ไม่ได้ Active อยู่');
+    const first = vals[rows[0] - 2], owner = String(first[2] || '');
+    if (owner && owner !== by && String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('ยกเลิกได้เฉพาะคนที่ Active ไว้ (' + owner + ') หรือใส่รหัสแอดมิน');
+    let lg = ss.getSheetByName(TAGACTLOG_SHEET);
+    if (!lg) { lg = ss.insertSheet(TAGACTLOG_SHEET); lg.getRange(1, 1, lg.getMaxRows(), 8).setNumberFormat('@'); lg.getRange(1, 1, 1, 8).setValues([['at', 'location', 'by', 'action', 'active_by', 'active_at', 'photo_sid', 'reason']]); lg.setFrozenRows(1); }
+    const at0 = first[0] instanceof Date ? fmt_(first[0]) : String(first[0] || '');
+    lg.appendRow([fmt_(new Date()), loc, by, 'deactivate', owner, at0, String(first[3] || ''), reason]);
+    for (let i = rows.length - 1; i >= 0; i--) sh.deleteRow(rows[i]);
+  } finally { lock.releaseLock(); }
+  return getTagActive(roundKey);
 }
 /** ป้ายที่ Active ไว้แต่ไม่มีรูปตำแหน่ง (Active ก่อนบังคับรูป) → ผูกรูปที่ถ่ายเพิ่มทีหลัง (เฉพาะช่อง photo_sid ที่ยังว่าง) */
 function setTagActPhoto(roundKey, loc, by, photoSid) {
