@@ -8261,4 +8261,7 @@ window.I18N_DICT = {
 "ความคืบหน้าต่อช่อง": ["Progress by bin", "按库位进度"],
 "ยอดรวมต่อพาร์ท": ["Totals by part", "按零件汇总"],
 "ออก TV": ["Exit TV", "退出 TV"],
+"แยกตามแผนก": ["By department", "按部门"],
+"จบแล้ว": ["Done", "已完成"],
+"ยังไม่ได้กำหนดแผนก — กำหนดได้ที่ผังกอง/พาเลท (🏢 เลือกกอง → กำหนดแผนก)": ["No departments assigned yet — assign them on the stack/pallet map (🏢 Select stacks → Assign department)", "尚未指定部门 — 可在堆/托盘图中指定（🏢 选择堆 → 指定部门）"],
 };
