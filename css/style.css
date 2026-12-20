@@ -1527,3 +1527,8 @@ body.sdb-tv .sp-dt { font-size: 15px; }
 /* นับสต๊อก: ใช้รหัสที่พิมพ์เอง (ไม่พบในระบบ) */
 .ac-item.ac-new { background: #fff8e6; border-top: 1px dashed #e0b84a; }
 .ac-item.ac-new.active { background: #ffefc2; }
+/* นับนอกผัง (ช่องที่ตั้งว่าไม่ต้องนับ แต่มีคนนับ) */
+.cell.kd-outplan { outline: 2px dashed #8a5cd6; outline-offset: -2px; }
+.sp-outplan { border-color: #d9c8f5; background: #faf6ff; }
+.sp-op { display: inline-block; padding: 1px 6px; margin: 2px 2px 0 0; border-radius: 6px; background: #eee; font-weight: 600; }
+.sp-op.match { background: #d9f2df; } .sp-op.diff { background: #fff1c7; } .sp-op.missing { background: #ffd9d9; } .sp-op.extra { background: #eadcff; }

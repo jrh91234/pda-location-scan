@@ -8273,4 +8273,6 @@ window.I18N_DICT = {
 "รหัสพิมพ์เอง": ["Typed code", "手动编码"],
 "ตรวจตัวสะกดให้ถูกต้องก่อน — กดยืนยันแล้วใส่จำนวนที่นับได้ ระบบจะใส่หมายเหตุ \"ไม่มี QR code\" ให้อัตโนมัติ (แก้ได้)": ["Check the spelling first — confirm, then enter the counted qty. The note \"No QR code\" is added automatically (editable)", "请先检查拼写 — 确认后输入盘点数量，系统会自动添加备注“无二维码”（可修改）"],
 "ไม่พบรหัสนี้ในระบบ (BOM / Kingdee)": ["Code not found in system (BOM / Kingdee)", "系统中未找到此编码（BOM / Kingdee）"],
+"นับนอกผัง": ["Counted outside plan", "计划外盘点"],
+"ช่องที่ตั้งว่า \"ไม่ต้องนับ\" แต่มีคนนับ — เทียบยอดตามปกติ (ไม่รวมในความคืบหน้าด้านบน)": ["Bins set as \"not counted\" but someone counted them — compared as usual (not included in progress above)", "设为“不盘点”但有人盘点的库位 — 照常对比（不计入上方进度）"],
 };
