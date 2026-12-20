@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1547'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1637'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -1046,32 +1046,58 @@ function draftSuggestHtml(d) {
 
 // ---------- หมายเหตุตอนนับสต๊อก (dropdown + อื่นๆ พิมพ์เอง) ----------
 var COUNT_REMARKS = ['ไม่มี QR code', 'Pilot run (งานทดลอง)', 'NG', 'อื่นๆ'];
+// เลือกได้หลายข้อ (แตะเพื่อเลือก/เอาออก) · d.remark = array (ของเดิมเป็นข้อความเดียว → แปลงให้)
+function remarkList(v) { return (Array.isArray(v) ? v : v ? [v] : []).filter(function (x) { return COUNT_REMARKS.indexOf(x) >= 0; }); }
+function remarkChipsHtml(sel, other, idp) {
+  return '<div class="rmk-chips" id="' + idp + 'Chips">' + COUNT_REMARKS.map(function (x) {
+    var on = sel.indexOf(x) >= 0;
+    return '<button type="button" class="rmk-chip' + (on ? ' on' : '') + '" data-rmk="' + esc(x) + '" aria-pressed="' + on + '">' + (on ? '✓ ' : '') + esc(x) + '</button>';
+  }).join('') + '</div>' +
+  '<input id="' + idp + 'Txt" class="field' + (sel.indexOf('อื่นๆ') >= 0 ? '' : ' hidden') + '" autocomplete="off" maxlength="150" placeholder="พิมพ์หมายเหตุ (อื่นๆ)" value="' + esc(other || '') + '">';
+}
+// ผูกปุ่มเลือกหลายข้อ · onChange(list) ทุกครั้งที่เปลี่ยน
+function remarkChipsBind(idp, sel, onChange) {
+  var box = $(idp + 'Chips'); if (!box) return;
+  Array.prototype.forEach.call(box.querySelectorAll('[data-rmk]'), function (b) {
+    b.onclick = function () {
+      var x = b.getAttribute('data-rmk'), i = sel.indexOf(x);
+      if (i >= 0) sel.splice(i, 1); else sel.push(x);
+      sel.sort(function (a, c) { return COUNT_REMARKS.indexOf(a) - COUNT_REMARKS.indexOf(c); });
+      var on = i < 0; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.textContent = (on ? '✓ ' : '') + x;
+      var t = $(idp + 'Txt'); if (t) { t.classList.toggle('hidden', sel.indexOf('อื่นๆ') < 0); if (x === 'อื่นๆ' && on) t.focus(); }
+      if (onChange) onChange(sel);
+    };
+  });
+}
+// ข้อความหมายเหตุจากรายการที่เลือก ('' = ไม่มี · null = เลือกอื่นๆ แต่ยังไม่พิมพ์)
+function remarkJoin(sel, other) {
+  var out = sel.filter(function (x) { return x !== 'อื่นๆ'; });
+  if (sel.indexOf('อื่นๆ') >= 0) { var t = String(other || '').trim(); if (!t) return null; out.push('อื่นๆ: ' + t); }
+  return out.join(' · ');
+}
+// แยกข้อความหมายเหตุที่บันทึกไว้ → { sel, other } (ใช้ตอนแก้)
+function remarkSplit(txt) {
+  var sel = [], other = [];
+  String(txt || '').split(' · ').map(function (x) { return x.trim(); }).filter(String).forEach(function (x) {
+    if (x.indexOf('อื่นๆ:') === 0) { if (sel.indexOf('อื่นๆ') < 0) sel.push('อื่นๆ'); other.push(x.replace(/^อื่นๆ:\s*/, '')); }
+    else if (COUNT_REMARKS.indexOf(x) >= 0 && sel.indexOf(x) < 0) sel.push(x);
+  });
+  sel.sort(function (a, c) { return COUNT_REMARKS.indexOf(a) - COUNT_REMARKS.indexOf(c); });
+  return { sel: sel, other: other.join(', ') };
+}
 function draftRemarkHtml(d) {
-  var v = d.remark || '';
-  return '<div class="draft-remark"><label for="dRemark">📝 หมายเหตุ</label>' +
-    '<select id="dRemark" class="field">' +
-      '<option value="">— ไม่มี —</option>' +
-      COUNT_REMARKS.map(function (x) { return '<option value="' + esc(x) + '"' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') +
-    '</select>' +
-    (v === 'อื่นๆ' ? '<input id="dRemarkTxt" class="field" autocomplete="off" maxlength="150" placeholder="พิมพ์หมายเหตุ" value="' + esc(d.remarkText || '') + '">' : '') +
-  '</div>';
+  return '<div class="draft-remark"><label>📝 หมายเหตุ <span class="small muted">(เลือกได้หลายข้อ)</span></label>' + remarkChipsHtml(remarkList(d.remark), d.remarkText, 'dRemark') + '</div>';
 }
 function bindDraftRemark() {
-  var sel = $('dRemark'); if (!sel) return;
-  sel.onchange = function () {
-    if (!S.draft) return;
-    S.draft.remark = sel.value; setDraft(S.draft);
-    var t = $('dRemarkTxt'); if (t) t.focus();
-  };
+  if (!$('dRemarkChips') || !S.draft) return;
+  S.draft.remark = remarkList(S.draft.remark);
+  remarkChipsBind('dRemark', S.draft.remark, function () { if (S.draft) storeJson('pda_draft', S.draft); });
   var txt = $('dRemarkTxt');
   if (txt) txt.oninput = function () { if (!S.draft) return; S.draft.remarkText = txt.value; storeJson('pda_draft', S.draft); };
 }
-// ข้อความหมายเหตุที่จะบันทึก ('' = ไม่มี · null = เลือกอื่นๆ แต่ยังไม่พิมพ์)
 function draftRemarkText(d) {
-  if (!d || !d.remark) return '';
-  if (d.remark !== 'อื่นๆ') return d.remark;
-  var t = String(d.remarkText || '').trim();
-  return t ? 'อื่นๆ: ' + t : null;
+  if (!d) return '';
+  return remarkJoin(remarkList(d.remark), d.remarkText);
 }
 
 function saveDraft() {
@@ -1597,16 +1623,14 @@ function editRecentRemark(id) {
   var r = findRecent(id); if (!r) return;
   if (!S.user) { openUserModal(); return; }
   if (String(r.scanned_by || '').trim().toLowerCase() !== String(S.user).trim().toLowerCase()) { toast('แก้ได้เฉพาะรายการที่ตัวเองนับ', 3000); return; }
-  var np = noteParts(r.note), cur = np.remark, sel = '', txt = '';
-  if (COUNT_REMARKS.indexOf(cur) >= 0 && cur !== 'อื่นๆ') sel = cur; else if (cur) { sel = 'อื่นๆ'; txt = cur.replace(/^อื่นๆ:\s*/, ''); }
-  openModal('<h3>📝 แก้หมายเหตุ</h3><div class="muted small">' + esc(r.part_code || '') + ' @ ' + esc(r.location || '') + '</div>' +
-    '<select id="rmSel" class="field"><option value="">— ไม่มี —</option>' + COUNT_REMARKS.map(function (x) { return '<option value="' + esc(x) + '"' + (x === sel ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select>' +
-    '<input id="rmTxt" class="field' + (sel === 'อื่นๆ' ? '' : ' hidden') + '" maxlength="150" autocomplete="off" placeholder="พิมพ์หมายเหตุ" value="' + esc(txt) + '">' +
+  var np = noteParts(r.note), sp = remarkSplit(np.remark), sel = sp.sel;
+  openModal('<h3>📝 แก้หมายเหตุ</h3><div class="muted small">' + esc(r.part_code || '') + ' @ ' + esc(r.location || '') + ' · เลือกได้หลายข้อ</div>' +
+    remarkChipsHtml(sel, sp.other, 'rm') +
     '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="mOk">บันทึก</button></div>');
-  $('rmSel').onchange = function () { $('rmTxt').classList.toggle('hidden', $('rmSel').value !== 'อื่นๆ'); if ($('rmSel').value === 'อื่นๆ') $('rmTxt').focus(); };
+  remarkChipsBind('rm', sel);
   $('mCancel').onclick = closeModal;
   $('mOk').onclick = function () {
-    var v = $('rmSel').value, t = $('rmTxt').value.trim(), rm = v === 'อื่นๆ' ? (t ? 'อื่นๆ: ' + t : null) : v;
+    var rm = remarkJoin(sel, $('rmTxt').value);
     if (rm === null) { beep(false); toast('เลือก "อื่นๆ" แล้ว กรุณาพิมพ์หมายเหตุ', 3000); $('rmTxt').focus(); return; }
     var note = [rm, noteParts(r.note).rest].filter(function (x) { return x && String(x).trim(); }).join(' · ');
     function done() { r.note = note; saveActiveRecent(); kdCompute.key = null; closeModal(); toast('แก้หมายเหตุแล้ว', 1800); refreshScanParts(); try { loadCountScans(true); } catch (e) { /* ไม่ใช่หน้านับ */ } }
@@ -6641,17 +6665,20 @@ function tagSelWire(card) {
   function paint() { var st = S0(); tiles().forEach(function (b) { b.classList.toggle('tag-sel', !!(st.on && st.set[b.getAttribute('data-tagno')])); }); grid.classList.toggle('tag-selmode', st.on); drawBar(); }
   function drawBar() {
     var st = S0();
-    if (!st.on) { bar.innerHTML = '<button type="button" class="btn small" id="tsOn">🏢 เลือกกอง → กำหนดแผนก</button>'; $('tsOn').onclick = function () { st.on = true; st.set = {}; paint(); }; return; }
+    if (!st.on) { bar.innerHTML = '<button type="button" class="btn small" id="tsOn">🏢 เลือกกอง → กำหนดแผนก' + (adminOn() ? ' / หมายเหตุ' : '') + '</button>'; $('tsOn').onclick = function () { st.on = true; st.set = {}; paint(); }; return; }
     bar.innerHTML = '<div class="tag-selbox"><div class="small"><b>เลือกแล้ว ' + nSel() + ' กอง</b> <span class="muted">· แตะเพื่อเลือก/เอาออก · กดค้างแล้วลากเพื่อเลือกต่อกัน</span></div>' +
       '<div class="tag-selbtns"><span class="tag-seg"><button type="button" class="tag-chip' + (!st.row ? ' on' : '') + '" id="tsOne">ทีละกอง</button><button type="button" class="tag-chip' + (st.row ? ' on' : '') + '" id="tsRow">ทั้งแถว</button></span>' +
       '<button type="button" class="btn small" id="tsAll">เลือกทั้งหมด</button><button type="button" class="btn small" id="tsClr">ล้าง</button>' +
-      '<button type="button" class="btn small primary" id="tsDept"' + (nSel() ? '' : ' disabled') + '>🏢 กำหนดแผนก</button><button type="button" class="btn small" id="tsOff">✕ เสร็จ</button></div></div>';
+      '<button type="button" class="btn small primary" id="tsDept"' + (nSel() ? '' : ' disabled') + '>🏢 กำหนดแผนก</button>' +
+      (adminOn() ? '<button type="button" class="btn small" id="tsNote"' + (nSel() ? '' : ' disabled') + '>📝 หมายเหตุ (แอดมิน)</button>' : '') +
+      '<button type="button" class="btn small" id="tsOff">✕ เสร็จ</button></div></div>';
     $('tsOne').onclick = function () { st.row = false; drawBar(); };
     $('tsRow').onclick = function () { st.row = true; drawBar(); };
     $('tsAll').onclick = function () { tiles().forEach(function (b) { st.set[b.getAttribute('data-tagno')] = 1; }); paint(); };
     $('tsClr').onclick = function () { st.set = {}; paint(); };
     $('tsOff').onclick = function () { st.on = false; st.set = {}; paint(); };
     $('tsDept').onclick = function () { tagDeptPick(Object.keys(st.set)); };
+    if ($('tsNote')) $('tsNote').onclick = function () { tagNotePick(Object.keys(st.set)); };
   }
   function rowOf(b) { var top = b.offsetTop; return tiles().filter(function (x) { return Math.abs(x.offsetTop - top) < 4; }); }
   function tap(b) {
@@ -6695,6 +6722,41 @@ function tagSelWire(card) {
     };
   });
   paint();
+}
+// 📝 แอดมินใส่หมายเหตุให้ทุกรายการที่นับแล้วของหลายกองพร้อมกัน (รอบนับปัจจุบัน · ทุกครั้งที่นับ) · ล้างได้
+function tagNotePick(locs) {
+  if (!locs.length) return;
+  if (!S.user) { openUserModal(); return; }
+  if (!adminOn()) { toast('เฉพาะแอดมิน — กด 🔒 ที่หัวแอปก่อน', 3000); return; }
+  var want = {}; locs.forEach(function (l) { want[l] = 1; });
+  var items = stockAllRawItems().filter(function (it) { return want[it.loc] && it.id && !it.pending; }), got = {};
+  items.forEach(function (it) { got[it.loc] = 1; });
+  var nHas = Object.keys(got).length, nEmpty = locs.length - nHas;
+  openModal('<h3>📝 หมายเหตุ · ' + locs.length + ' กอง</h3>' +
+    '<div class="small muted">' + locs.slice(0, 40).map(tagNo).map(esc).join(', ') + (locs.length > 40 ? ' …' : '') + '</div>' +
+    '<div class="small">จะใส่ให้ <b>' + items.length + '</b> รายการใน <b>' + nHas + '</b> กอง' + (nEmpty ? ' <span class="muted">(อีก ' + nEmpty + ' กองยังไม่มีรายการที่นับ — ไม่มีผล)</span>' : '') + ' · หมายเหตุเดิมจะถูกแทนที่ (ข้อความอื่น เช่นสูตรนับกล่อง คงไว้)</div>' +
+    '<label>หมายเหตุ <span class="small muted">(เลือกได้หลายข้อ)</span></label>' + remarkChipsHtml([], '', 'tn') +
+    '<div class="actions"><button type="button" class="btn primary" id="tnOk">📝 ใส่หมายเหตุ</button><button type="button" class="btn" id="tnClr">ล้างหมายเหตุ</button><button type="button" class="btn" id="tnX">ปิด</button></div>');
+  $('tnX').onclick = closeModal;
+  var tnSel = []; remarkChipsBind('tn', tnSel);
+  var busy = false;
+  function save(note) {
+    if (busy) return; if (!items.length) { toast('กองที่เลือกยังไม่มีรายการที่นับ', 3000); return; }
+    busy = true; $('tnOk').disabled = $('tnClr').disabled = true; toast('กำลังบันทึก…', 1500);
+    api('adminSetCountNotes', locs, note, S.user, ADMIN_PIN, COUNT_REMARKS).then(function (d) {
+      if (KD.tagSel) { KD.tagSel.on = false; KD.tagSel.set = {}; }
+      closeModal(); beep(true);
+      toast((note ? '📝 ใส่หมายเหตุ "' + note + '"' : 'ล้างหมายเหตุ') + ' แล้ว ' + ((d && d.updated) || 0) + ' รายการ · ' + ((d && d.locs) || 0) + ' กอง', 3500);
+      loadCountScans(true); renderStockTags();
+    }, function (e) { busy = false; if ($('tnOk')) $('tnOk').disabled = $('tnClr').disabled = false; beep(false); toast('บันทึกไม่ได้: ' + e.message, 5000); });
+  }
+  $('tnOk').onclick = function () {
+    var v = remarkJoin(tnSel, $('tnTxt').value);
+    if (v === null) { toast('เลือก "อื่นๆ" แล้ว กรุณาพิมพ์หมายเหตุ'); $('tnTxt').focus(); return; }
+    if (!v) { toast('ยังไม่ได้เลือกหมายเหตุ'); return; }
+    save(v);
+  };
+  $('tnClr').onclick = function () { save(''); };
 }
 function tagDeptPick(locs) {
   if (!locs.length) return;

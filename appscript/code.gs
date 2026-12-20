@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, endCountRound: endCountRound, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, uploadPhotos: uploadPhotos, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminSetCountNotes: adminSetCountNotes, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   getGeofence: getGeofence, setGeofence: setGeofence,
   getUserList: getUserList, userLogin: userLogin, adminListUsers: adminListUsers, adminSaveUser: adminSaveUser, adminDeleteUser: adminDeleteUser, adminSetUsersRequired: adminSetUsersRequired, adminImportUsers: adminImportUsers, adminUserStats: adminUserStats,
@@ -2426,6 +2426,44 @@ function updateCountNote(scanId, note, by) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/** แอดมินใส่หมายเหตุให้ทุกรายการ (ยังไม่ลบ) ของหลายกอง/ช่องพร้อมกันในรอบนับปัจจุบัน · note ว่าง = ล้างหมายเหตุ
+ *  แทนที่เฉพาะส่วน "หมายเหตุ" (remarks = รายการตัวเลือกจากเครื่อง หรือขึ้นต้น "อื่นๆ:") · ข้อความอื่นใน note (เช่นสูตรกล่อง) คงไว้
+ *  อ่าน/เขียนคอลัมน์ note ทั้งคอลัมน์ครั้งเดียว (เร็วแม้หลายร้อยรายการ) */
+function adminSetCountNotes(locs, note, by, pin, remarks) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  const who = clean_(by, 60); if (!who) throw new Error('กรุณาระบุชื่อ');
+  const want = {};
+  (Array.isArray(locs) ? locs : []).slice(0, 2000).forEach(function (l) { l = clean_(l, 40).toUpperCase(); if (l) want[l] = 1; });
+  if (!Object.keys(want).length) throw new Error('ยังไม่ได้เลือกกอง');
+  note = clean_(note, 150);
+  const rmk = {}; (Array.isArray(remarks) ? remarks : []).forEach(function (x) { x = String(x || '').trim(); if (x && x !== 'อื่นๆ') rmk[x] = 1; });
+  if (note) rmk[note] = 1;
+  const isRm = function (x) { return !!rmk[x] || x.indexOf('อื่นๆ:') === 0; };
+  const merge = function (cur) {
+    const rest = String(cur || '').split(' · ').map(function (x) { return x.trim(); }).filter(function (x) { return x && !isRm(x); });
+    return (note ? [note] : []).concat(rest).join(' · ').slice(0, 300);
+  };
+  const round = countRound_(), rs = String((round && round.start) || '');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = countScansSheet_(), rows = readCountKeys_(sh);
+    if (!rows.length) return { updated: 0, locs: 0 };
+    const cN = COUNT_SCANS_HEADERS.indexOf('note') + 1;
+    const notes = sh.getRange(2, cN, rows.length, 1).getValues();
+    let n = 0; const hit = {};
+    rows.forEach(function (r, i) {
+      if (String(r.status || '') === 'deleted' || String(r.round_start || '') !== rs || !want[String(r.location || '').toUpperCase()]) return;
+      hit[String(r.location).toUpperCase()] = 1;
+      const nv = merge(notes[i][0]);
+      if (String(notes[i][0] || '') === nv) return;
+      notes[i][0] = nv; n++;
+    });
+    if (n) sh.getRange(2, cN, rows.length, 1).setValues(notes);
+    return { updated: n, locs: Object.keys(hit).length };
+  } finally { lock.releaseLock(); }
 }
 
 function updateCountLocation(scanId, newLoc, by, note) {
