@@ -33,6 +33,9 @@ const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outSca
 
 // ===== รองรับคนนับพร้อมกันเยอะ: เลขเวอร์ชันข้อมูล + แคชผลลัพธ์ (ไม่ต้องอ่านชีตทุกครั้งที่มีคนถาม) =====
 const READ_ACTION_RE = /^(get|list|find|ping)/;
+// คำสั่งเขียนที่ไม่กระทบข้อมูลนับ (CountScans / CountMarks / CountAdopt / รอบนับ) → ไม่ต้องเปลี่ยนเวอร์ชัน
+// (เดิมส่งรูป 1 รูป = ทุกเครื่องต้องดึงข้อมูลนับใหม่หมด → ตอนคนนับเยอะเซิร์ฟเวอร์ทำงานเกินโควตาพร้อมกัน จนบันทึกช้า/ค้าง)
+const NO_BUMP_RE = /^(uploadPhoto|deletePhoto|activateTag|deactivateTag|setTagActPhoto|setTagDepts|issueTagLabels|userLogin|adminSaveUser|adminDeleteUser|adminImportUsers|addPartKeywords|deletePartKeyword|setGeofence|saveScans|updateQty|updateLocation|outScan|undoOut|deleteScan|saveSaleScans|deleteSaleScan|updateSaleQty|setSaleTrucks|scrap)/;
 function curCountVer_() {
   const c = CacheService.getScriptCache().get('cver');
   return c || PropertiesService.getScriptProperties().getProperty('CNT_VER') || '0';
@@ -125,7 +128,7 @@ function doPost(e) {
     if (!isRead && req.action !== 'setGeofence') geoGuard_(req.geo); // นอกพื้นที่ปฏิบัติงาน → ไม่รับการบันทึก
     if (!isRead && !/^(userLogin|admin)/.test(String(req.action)) && req.action !== 'setGeofence') userGuard_(req.auth); // บังคับล็อกอิน → ต้องมี token ที่ยังใช้ได้
     out = { ok: true, data: fn.apply(null, Array.isArray(req.args) ? req.args : []) };
-    if (!READ_ACTION_RE.test(String(req.action))) bumpCountVer_(); // มีการเขียน → เครื่องอื่นรู้ทันทีว่าต้องดึงใหม่
+    if (!READ_ACTION_RE.test(String(req.action)) && !NO_BUMP_RE.test(String(req.action))) bumpCountVer_(); // มีการเขียนข้อมูลนับ → เครื่องอื่นรู้ทันทีว่าต้องดึงใหม่
   } catch (err) {
     out = { ok: false, error: (err && err.message) || String(err) };
   }
@@ -977,7 +980,19 @@ function photoFolder_() {
   return folder;
 }
 
-/** p: { photo_id, scan_id, data (base64 ไม่มี prefix), mime, uploaded_by } — ส่งซ้ำได้ (photo_id เดิมจะไม่สร้างไฟล์ใหม่) */
+// หาแถวของ photo_id ด้วย TextFinder (คอลัมน์แรก) — ไม่ต้องอ่านทั้งชีตรูป
+function photoFindRow_(sh, id) {
+  const last = sh.getLastRow(); if (last < 2 || !id) return 0;
+  const c = sh.getRange(2, 1, last - 1, 1).createTextFinder(String(id)).matchEntireCell(true).findNext();
+  return c ? c.getRow() : 0;
+}
+// หารายการนับด้วย scan_id (คอลัมน์แรกของ CountScans) แล้วอ่านแถวเดียว
+function countFindById_(scanId) {
+  const sh = countScansSheet_(), last = sh.getLastRow(); if (last < 2 || !scanId) return null;
+  const c = sh.getRange(2, 1, last - 1, 1).createTextFinder(String(scanId)).matchEntireCell(true).findNext();
+  return c ? countRowFull_(sh, c.getRow()) : null;
+}
+/** p: { photo_id, scan_id, data (base64 ไม่มี prefix), mime, uploaded_by, loc?, part? } — ส่งซ้ำได้ (photo_id เดิมจะไม่สร้างไฟล์ใหม่) */
 function uploadPhoto(p) {
   p = p || {};
   const id = clean_(p.photo_id, 64), scanId = clean_(p.scan_id, 64), by = clean_(p.uploaded_by, 60);
@@ -988,12 +1003,14 @@ function uploadPhoto(p) {
 
   // งานหนัก (อ่านชีต + สร้างไฟล์ใน Drive) ทำนอกล็อก → ล็อกแค่ตอนเช็กซ้ำ + เขียนแถว (ไม่ให้คนอื่นที่ส่งยอดนับต้องรอนานจน "หมดเวลาการล็อก")
   const sh = photoSheet_();
-  const pre = readPhotos_(sh).filter(function (r) { return String(r.photo_id) === id; })[0];
-  if (pre) return { photo_id: id, scan_id: String(pre.scan_id), result: 'exists' };
+  const pre = photoFindRow_(sh, id);
+  if (pre) return { photo_id: id, scan_id: String(sh.getRange(pre, 2).getValue()), result: 'exists' };
   const tga = scanId.match(/^TAGACT~([^~]+)~/); // รูปตำแหน่งป้ายกองที่แปะ (Active)
   const emp = tga ? null : scanId.match(/^EMPTY~([^~]+)~(\d+)~/); // รูปยืนยันช่องว่าง (ปิดโดยไม่พบของ)
-  const scan = (tga || emp) ? null : readAll_(sheet_()).filter(function (r) { return String(r.scan_id) === scanId; })[0];
-  const cscan = (scan || tga || emp) ? null : readCountScans_(countScansSheet_()).filter(function (r) { return String(r.scan_id) === scanId; })[0];
+  // เครื่องส่ง Location / รหัสของรายการมาด้วย → ไม่ต้องอ่านชีต Scans / CountScans ทั้งชีตเพื่อตั้งชื่อไฟล์ (งานหนักที่สุดตอนคนนับเยอะ)
+  const hint = (!tga && !emp && p.loc && p.part) ? { location: clean_(p.loc, 40), part_code: clean_(p.part, 60) } : null;
+  const scan = (tga || emp || hint) ? null : readAll_(sheet_()).filter(function (r) { return String(r.scan_id) === scanId; })[0];
+  const cscan = hint || ((scan || tga || emp) ? null : countFindById_(scanId));
   const sale = (scan || cscan || tga || emp) ? null : saleFind_(scanId); // รูปของรายการนับงานขาย (ขึ้นรถ)
   const pallet = (scan || cscan || sale || tga || emp) ? null : scrapFind_(scanId); // รูปของพาเลท Scrap ใช้ระบบรูปเดียวกัน (scan_id = เลขพาเลท)
   const loc = scan ? String(scan.location) : cscan ? String(cscan.location) : sale ? 'SALE-' + String(sale.truck) : pallet ? 'SCRAP' : tga ? tga[1] : emp ? emp[1] : '';
@@ -1008,8 +1025,8 @@ function uploadPhoto(p) {
   const lock = LockService.getScriptLock();
   try { lock.waitLock(30000); } catch (e) { try { file.setTrashed(true); } catch (e2) {} throw e; } // รอไม่ได้ → ทิ้งไฟล์ (เครื่องจะส่งรูปใหม่เอง)
   try {
-    const existing = readPhotos_(sh).filter(function (r) { return String(r.photo_id) === id; })[0];
-    if (existing) { try { file.setTrashed(true); } catch (e) {} return { photo_id: id, scan_id: String(existing.scan_id), result: 'exists' }; } // ส่งซ้ำพร้อมกัน → ทิ้งไฟล์ที่เพิ่งสร้าง
+    const existing = photoFindRow_(sh, id);
+    if (existing) { try { file.setTrashed(true); } catch (e) {} return { photo_id: id, scan_id: String(sh.getRange(existing, 2).getValue()), result: 'exists' }; } // ส่งซ้ำพร้อมกัน → ทิ้งไฟล์ที่เพิ่งสร้าง
     const rec = { photo_id: id, scan_id: scanId, location: loc, part_code: part, file_id: file.getId(), file_url: file.getUrl(),
                   uploaded_at: now, uploaded_by: by, status: 'active', deleted_by: '', deleted_at: '' };
     sh.getRange(sh.getLastRow() + 1, 1, 1, PHOTO_HEADERS.length).setValues([PHOTO_HEADERS.map(function (h) { return rec[h]; })]);
