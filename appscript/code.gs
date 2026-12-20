@@ -62,6 +62,16 @@ function cachePutBig_(key, obj, ttl) {
     cache.put(key, String(n), ttl);
   } catch (e) { /* ใหญ่เกินแคช → ไม่เก็บ */ }
 }
+/** สถานะรอบนับ (นับเสร็จ / ยึดยอด) ของเวอร์ชันล่าสุด · อ่านชีต marks (เล็ก) · แคชตามเวอร์ชัน + คำนวณไม่ถี่กว่า 2 วิ */
+function freshCountState_(ver, have) {
+  if (have) return have;
+  const c = cacheGetBig_('cs:' + ver); if (c) return c;
+  const lo = cacheGetBig_('cs:latest');
+  if (lo && lo.st && Date.now() - lo.at < 2000) return lo.st;
+  const st = getCountState();
+  cachePutBig_('cs:' + ver, st, 120); cachePutBig_('cs:latest', { at: Date.now(), ver: ver, st: st }, 60);
+  return st;
+}
 /** รวม getCountState + getCountScans ในคำขอเดียว · ข้อมูลไม่เปลี่ยน (เวอร์ชันเดิม) → ตอบสั้น ๆ ไม่อ่านชีต */
 function getCountSync(knownVer, knownSig, baseVer) {
   const ver = curCountVer_();
@@ -92,6 +102,7 @@ function getCountSync(knownVer, knownSig, baseVer) {
     } finally { if (got) lock.releaseLock(); }
   }
   const sc = pay.scans || {};
+  pay = { state: freshCountState_(ver, pver === ver ? pay.state : null), scans: sc };   // สถานะนับเสร็จ (เล็ก) ใช้ของล่าสุดเสมอ แม้รายการสแกน (ใหญ่) จะเป็นผลที่เพิ่งคำนวณ
   if (knownSig && sc.sig === String(knownSig)) return { ver: pver, state: pay.state, scans: { same: true, sig: sc.sig, roundStart: sc.roundStart } };
   // ส่งเฉพาะแถวที่เปลี่ยน: เครื่องมีข้อมูลของเวอร์ชัน baseVer อยู่แล้ว → เทียบกับผลเวอร์ชันนั้นที่ยังอยู่ในแคช
   if (baseVer && String(baseVer) !== pver) {
@@ -1763,19 +1774,18 @@ function getCountRoundView(roundStart) {
 function markBinCounted(loc, done, by, pass, mid) {
   loc = clean_(loc, 30); mid = clean_(mid, 64);
   if (!/^(?:[A-Z]{2}-\d{2}(?:-\d{2}[A-Z]?)?|[A-Z]\d{2})$/.test(loc) && !/^(PUB|TAG)-[A-Z0-9][A-Z0-9_-]{0,30}$/.test(loc)) throw new Error('Location ไม่ถูกต้อง');
-  // ล็อกสั้น ๆ กันสองเครื่องเขียนแถวเดียวกันทับกัน · mid = รหัสคำสั่งจากเครื่อง (ส่งซ้ำได้ ไม่บันทึกซ้ำ)
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  try {
-    const sh = markSheet_();
+  if (countRoundEnded_(countRound_())) throw new Error('รอบนับนี้จบแล้ว (' + String(countRound_().end).slice(0, 16) + ') — กดนับเสร็จเพิ่มไม่ได้ ให้แอดมินเปิดรอบอีกครั้งถ้าจำเป็น');
+  // ไม่ใช้ล็อกรวม (ล็อกเดียวกับการบันทึกยอดของทุกคน → ต้องรอคิวนาน) · appendRow เขียนแถวใหม่แบบอะตอมมิกอยู่แล้ว
+  // mid = รหัสคำสั่งจากเครื่อง (ส่งซ้ำได้ ไม่บันทึกซ้ำ) · เช็กทั้งแคช (เร็ว) และในชีต
+  const sh = markSheet_(), cache = CacheService.getScriptCache();
+  if (mid) {
+    if (cache.get('mk:' + mid)) return getCountState();
     const last = sh.getLastRow();
-    if (countRoundEnded_(countRound_())) throw new Error('รอบนับนี้จบแล้ว (' + String(countRound_().end).slice(0, 16) + ') — กดนับเสร็จเพิ่มไม่ได้ ให้แอดมินเปิดรอบอีกครั้งถ้าจำเป็น');
-    if (mid && last > 1 && sh.getLastColumn() >= 6 && sh.getRange(2, 6, last - 1, 1).createTextFinder(mid).matchEntireCell(true).findNext()) return getCountState();
-    const row = last + 1;
-    sh.getRange(row, 1).setNumberFormat('@'); // เก็บเวลาเป็นข้อความ ไม่ให้ชีตแปลงโซนเวลา
-    sh.getRange(row, 1, 1, MARK_HEADERS.length).setValues([[fmt_(new Date()), loc, done ? 1 : 0, clean_(by, 60), Number(pass) === 2 ? 2 : 1]]);
-    if (mid) sh.getRange(row, 6).setValue(mid);
-  } finally { lock.releaseLock(); }
+    if (last > 1 && sh.getLastColumn() >= 6 && sh.getRange(2, 6, last - 1, 1).createTextFinder(mid).matchEntireCell(true).findNext()) return getCountState();
+    try { cache.put('mk:' + mid, '1', 21600); } catch (e) { /* แคชไม่พร้อม */ }
+  }
+  sh.appendRow(["'" + fmt_(new Date()), loc, done ? 1 : 0, clean_(by, 60), Number(pass) === 2 ? 2 : 1, mid || '']);
+  try { cache.remove('cs:latest'); } catch (e) { /* แคชไม่พร้อม */ }   // เครื่องอื่นถามครั้งหน้า → อ่านสถานะใหม่ทันที
   return getCountState();
 }
 
