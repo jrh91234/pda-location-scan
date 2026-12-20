@@ -1523,3 +1523,4 @@ body.sdb-tv .sdb-t .sdb-wh { white-space: normal; min-width: 90px; max-width: 20
 .sp-dbar { flex: 1; display: flex; height: 8px; border-radius: 99px; background: #e8ecf2; overflow: hidden; min-width: 60px; }
 .sp-dbar i { display: block; height: 100%; } .sp-dbar i.ok { background: #22a35a; } .sp-dbar i.rc { background: #f08a1c; } .sp-dbar i.prog { background: #3b82f6; }
 body.sdb-tv .sp-dt { font-size: 15px; }
+.btn.tag-deact { color: var(--red); border-color: #f2c2c2; }

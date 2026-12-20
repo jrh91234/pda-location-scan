@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-0751'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-0855'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6392,6 +6392,30 @@ function tagActivateFlow(loc, done) {
     }, function (err) { $('taYes').disabled = false; beep(false); toast(err.message, 4000); });
   };
 }
+// ยกเลิก Active ป้าย: คนที่ Active ไว้ยกเลิกเองได้ · คนอื่นต้องอยู่โหมดแอดมินหรือใส่รหัสแอดมิน · ป้ายที่นับแล้วยกเลิกไม่ได้
+function tagDeactivate(loc, done) {
+  if (!S.user) { openUserModal(); return; }
+  var rk = tagRoundKey(), rec = KD.tagActive && KD.tagActive.map && KD.tagActive.map[loc]; if (!rk || !rec) { toast('ป้ายนี้ไม่ได้ Active อยู่'); return; }
+  if (stockAllRawItems().some(function (it) { return it.loc === loc && !isTestUser(it.by); })) { toast('กองนี้เริ่มนับแล้ว — ยกเลิก Active ไม่ได้ (ลบรายการนับก่อน)', 4000); return; }
+  var owner = rec[1] || '', mine = !owner || owner === S.user;
+  openModal('<h3>⛔ ยกเลิก Active · กอง ' + esc(tagNo(loc)) + '</h3>' +
+    '<p class="small muted">Active โดย <b>' + esc(owner || '-') + '</b>' + (rec[0] ? ' · ' + esc(String(rec[0]).slice(0, 16)) : '') + '<br>ป้ายนี้จะกลับเป็น "ยังไม่แปะ" และไม่นับรวมในความคืบหน้า · เก็บประวัติไว้ในชีต TagActiveLog</p>' +
+    '<input id="tdeWhy" class="field" maxlength="200" placeholder="เหตุผล (ไม่บังคับ) เช่น แปะผิดกอง / ไม่ได้ใช้ป้ายนี้" autocomplete="off">' +
+    (!mine && !adminOn() ? '<input id="tdePin" class="field" type="password" inputmode="numeric" placeholder="ป้ายนี้ Active โดย ' + esc(owner) + ' — ใส่รหัสแอดมิน" autocomplete="off" style="margin-top:8px">' : '') +
+    '<div class="actions"><button class="btn danger" id="tdeYes">⛔ ยกเลิก Active</button><button class="btn" id="mCancel">ไม่ใช่</button></div>');
+  $('mCancel').onclick = closeModal;
+  $('tdeYes').onclick = function () {
+    var b = this, pin = adminOn() ? ADMIN_PIN : ($('tdePin') ? $('tdePin').value.trim() : '');
+    if (!mine && !pin) { toast('ใส่รหัสแอดมินก่อน'); $('tdePin').focus(); return; }
+    if (adminOn()) adminTouch();
+    b.disabled = true; b.textContent = 'กำลังยกเลิก…';
+    api('deactivateTag', rk, loc, S.user, pin, $('tdeWhy').value.trim()).then(function (d) {
+      KD.tagActive = { rk: rk, map: (d && d.active) || {} }; if (d && d.depts) KD.tagDepts = { rk: rk, map: d.depts };
+      closeModal(); beep(true); toast('ยกเลิก Active กอง ' + tagNo(loc) + ' แล้ว', 3000); kdCompute.key = null;
+      if (done) done();
+    }, function (err) { b.disabled = false; b.textContent = '⛔ ยกเลิก Active'; beep(false); toast(err.message, 4500); });
+  };
+}
 // ลบรูปตำแหน่งป้าย Active: เจ้าของรูป (ชื่อตรงกับผู้ลง) หรือใส่รหัสแอดมิน
 function tagActPhotoDelete(id, loc) {
   if (!S.user) { openUserModal(); return; }
@@ -9229,6 +9253,14 @@ function renderKdLoc0() {
     actB.textContent = isAct ? (hasAny ? '📍 ดูรูปตำแหน่งป้าย (Active โดย ' + (isAct[1] || '-') + ')' : '🏷 ป้ายนี้ Active แล้ว ✔ — ดูรูปตำแหน่ง') : '🏷 Active ป้ายนี้ (ถ่ายรูปตำแหน่งที่แปะ)';
     actB.style.display = ''; actB.classList.toggle('done', !!isAct);
   } else if (actB) actB.style.display = 'none';
+  // ปุ่ม "ยกเลิก Active": ป้ายที่ Active แล้วแต่ยังไม่มีใครนับ (แปะผิด / ไม่ได้ใช้) → กลับเป็นป้ายว่าง
+  var deB = $('kdDeactBtn'), canDe = S.backTo === 'stock' && !!isAct && !hasAny;
+  if (canDe && !deB) {
+    deB = document.createElement('button'); deB.className = 'btn back-stock tag-deact'; deB.id = 'kdDeactBtn'; deB.type = 'button';
+    (actB && actB.parentNode ? actB.parentNode : el.parentNode).insertBefore(deB, actB ? actB.nextSibling : el);
+    deB.onclick = function () { tagDeactivate(S.location, function () { render(); }); };
+  }
+  if (deB) { deB.style.display = canDe ? '' : 'none'; if (canDe) deB.textContent = '⛔ ยกเลิก Active ป้ายนี้ (แปะผิด / ไม่ได้ใช้)'; }
   // มีคนสแกนครั้งนี้ไว้แล้วแต่ยังไม่กด "นับช่องนี้เสร็จ" → บอกชัดๆ ว่าครั้งนี้ยังไม่ปิด (ไม่ใช่รอบ 2) เพื่อไม่ให้ปนกัน
   var roNote = $('kdRoNote'), roLb = S.backTo === 'stock' ? kdSameCounter(S.location) : null;
   if (roLb && !roNote) { roNote = document.createElement('div'); roNote.id = 'kdRoNote'; roNote.className = 'msg err small'; el.parentNode.insertBefore(roNote, el); }
