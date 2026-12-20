@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1326'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1359'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6164,7 +6164,19 @@ function stockAllItems() {
   return all.filter(function (it) { var a = ad[it.loc]; return it.pass === (a && a[0] ? a[0] : (maxPass[it.loc] || 1)); }); // แอดมินยึดครั้งไหน ใช้ครั้งนั้น
 }
 // ===== โหมด blind (นับสต๊อก): คนนับเห็นเฉพาะยอดที่ตัวเองสแกนในครั้งปัจจุบันของแต่ละช่อง — ไม่เห็นยอดของคนอื่น / ครั้งก่อน · แอดมินเห็นทั้งหมด =====
-function stkBlind() { return !adminOn() && !KD.viewRound; }
+function stkBlind() { return !adminOn() && !KD.viewRound && !stkBlindOff(); }
+// แอดมินปลดโหมด blind ให้ทุกคนในรอบนี้ (เก็บที่เซิร์ฟเวอร์ใน round.blindOff · ทุกเครื่องได้ตามรอบซิงก์)
+function stkBlindOff() { var r = KD.count && KD.count.round; return !!(r && r.blindOff); }
+function stkBlindToggle(off) {
+  if (!S.user) { openUserModal(); return; }
+  confirmModal(off ? '👁 ปลดโหมด Blind ให้ทุกคน?' : '🙈 กลับมาใช้โหมด Blind?',
+    off ? 'ทุกคนจะเห็นยอดที่คนอื่นนับ · Dashboard · รายงาน ของรอบนี้ (มีผลกับทุกเครื่องภายในไม่กี่วินาที)' : 'คนนับจะเห็นเฉพาะยอดที่ตัวเองนับอีกครั้ง · Dashboard / รายงาน / ยอดของคนอื่น เห็นได้เฉพาะแอดมิน',
+    off ? 'ปลด Blind' : 'ใช้ Blind', function () {
+      api('setRoundBlind', off, S.user, ADMIN_PIN).then(function (d) {
+        setKdCount(d); kdRefreshViews(); render(); toast(off ? '👁 ปลดโหมด Blind ให้ทุกคนแล้ว' : '🙈 กลับมาใช้โหมด Blind แล้ว');
+      }, function (err) { toast(err.message, 3500); });
+    });
+}
 // Blind count: ทุกคนเห็นยอด Kingdee · ไม่เห็นยอดที่คนอื่นนับ (ช่องที่จบงานแล้ว = เปิดยอดให้ทุกคนเห็น · แอดมินเห็นทั้งหมด)
 function stkBlindLoc(loc) { return stkBlind() && !kdLocDone(loc); }
 var BLIND_LOCK = '<span class="small muted blind-lock">🔒 ซ่อนยอด</span>';
@@ -7213,7 +7225,8 @@ function stockTopHtml() {
     '<div id="kdRound" class="kd-round"></div>' +
     '<div class="small muted stock-how stk-help">ขั้นตอน: <b>1</b> แตะช่อง (หรือสแกน QR ช่อง / สแกน-พิมพ์ชื่อพาร์ทในช่องค้นหา) แล้วสแกนของได้เลย (บันทึกลงชีท <code>CountScans</code> แยกต่างหาก ไม่กระทบยอดเก่า) → <b>2</b> กด "✔ สแกนครบ นับช่องนี้เสร็จ" → <b>3</b> ช่องที่ไม่ตรงไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' +
     (stkBlind() ? '<div class="msg small blind-note">🙈 <b>โหมด blind</b> — ทุกคนเห็นยอด Kingdee แต่เห็นเฉพาะยอดที่ตัวเองนับ (ไม่เห็นยอดของกันและกัน) · Dashboard / รายงาน / ยอดของคนอื่น เห็นได้เฉพาะแอดมิน (กด 🔒 ที่หัวแอป)</div>'
-      : '<button type="button" class="btn stk-dash-btn" id="stkDashBtn">📊 Dashboard — ยอดรวมต่อพาร์ท (Kingdee vs นับได้)</button>') +
+      : (stkBlindOff() && !KD.viewRound ? '<div class="msg small">👁 แอดมินปลดโหมด Blind แล้ว — ทุกคนเห็นยอดที่คนอื่นนับ / Dashboard / รายงาน' + (KD.count.round.blindBy ? ' (โดย ' + esc(KD.count.round.blindBy) + ')' : '') + '</div>' : '') +
+        '<button type="button" class="btn stk-dash-btn" id="stkDashBtn">📊 Dashboard — ยอดรวมต่อพาร์ท (Kingdee vs นับได้)</button>') +
     '<button type="button" class="btn primary stk-pick" id="stkPick">📍 เลือก Location ที่จะนับ' + (S.location ? ' <span class="muted small">(ล่าสุด ' + esc(S.location) + ')</span>' : '') + '</button>' +
     '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="kdfQ" class="field" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="สแกน / พิมพ์ รหัส · Lot · ชื่อพาร์ท · Spec · ช่อง" value="' + esc(KDF.q) + '">' +
       '<div id="kdfSug" class="ac-list hidden" role="listbox"></div></div>' +
@@ -7431,7 +7444,8 @@ function renderKdRound() {
         g('รอบนับ', [KD.viewRound ? '' : '<button class="btn small" id="kdRoundBtn">' + (r ? 'เริ่มรอบใหม่' : '▶ เริ่มรอบนับ') + '</button>',
           STK && r && !KD.viewRound ? '<button class="btn small' + (r.end ? '' : ' kd-endbtn') + '" id="kdRoundEnd">' + (r.end ? '↩ เปิดรอบอีกครั้ง' : '🏁 จบรอบนับ') + '</button>' : '',
           '<button class="btn small" id="kdRoundsHist">🗂 รอบที่ผ่านมา</button>',
-          '<button class="btn small" id="kdBaseBtn">⚖ เทียบกับ: <b>' + (kdBase() === 'first' ? 'รอบแรก' : 'Kingdee') + '</b></button>']) +
+          '<button class="btn small" id="kdBaseBtn">⚖ เทียบกับ: <b>' + (kdBase() === 'first' ? 'รอบแรก' : 'Kingdee') + '</b></button>',
+          STK && r && !KD.viewRound && adminOn() ? '<button class="btn small" id="kdBlindTgl" data-off="' + (stkBlindOff() ? '0' : '1') + '">' + (stkBlindOff() ? '🙈 กลับมาใช้ Blind' : '👁 ปลด Blind ให้ทุกคน') + '</button>' : '']) +
         g('รายงาน', ['<button class="btn small primary" id="kdExportStock">⬇ Excel นับสต๊อก</button>',
           STK ? '<button class="btn small" id="kdStkReport">📊 รายงานการนับ</button>' : '',
           STK ? '<button class="btn small" id="stkAccBtn">👤 สรุปคนนับผิด</button>' : '']) +
@@ -7453,6 +7467,7 @@ function renderKdRound() {
     var c = $('stkTagCard'); if (c) { c.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(function () { if ($('tagNo')) $('tagNo').focus(); }, 400); }
   };
   if ($('kdBaseBtn')) $('kdBaseBtn').onclick = openKdBase;
+  if ($('kdBlindTgl')) $('kdBlindTgl').onclick = function () { stkBlindToggle(this.getAttribute('data-off') === '1'); };
   if ($('kdExportStock')) $('kdExportStock').onclick = openExportStockPick;
   if ($('stkHelpBtn')) stkHelpInit();
   if ($('stkAccBtn')) $('stkAccBtn').onclick = kdAccuracyModal;
