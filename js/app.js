@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1247'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1254'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -1243,16 +1243,24 @@ function flushCount(manual) {
   });
   api('saveCountScans', payload, roundStart, roundName).then(function (results) {
     S.online = true;
-    var dupCount = 0;
+    var dupCount = 0, movedPass = [];
     results.forEach(function (res) {
       var r = S.countRecent.filter(function (x) { return x.scan_id === res.scan_id; })[0]; if (!r) return;
-      if (res.result === 'saved' || res.result === 'exists') { r.status = 'saved'; delete r.error; }
+      if (res.result === 'saved' || res.result === 'exists') {
+        r.status = 'saved'; delete r.error;
+        if (res.pass && res.pass_from) { r.count_pass = res.pass; movedPass.push(r.location + ' → ครั้งที่ ' + res.pass); }
+      }
       else if (res.result === 'duplicate') { r.status = 'duplicate'; r.existing = res.existing; dupCount++; }
       else { r.status = 'error'; r.error = res.error || 'บันทึกไม่ได้'; dupCount++; }
     });
     if (dupCount) {
       beep(false);
       setMsg('err', '⚠ มี ' + dupCount + ' รายการที่บันทึกไม่ได้ (QR ซ้ำในรอบนับนี้) — ดูในรายการด้านล่าง');
+    }
+    if (movedPass.length) {
+      var mp = movedPass.filter(function (x, i) { return movedPass.indexOf(x) === i; });
+      toast('ℹ ครั้งก่อนของช่องนี้ปิดไปแล้ว — บันทึกเป็นครั้งถัดไปให้อัตโนมัติ (' + mp.slice(0, 3).join(', ') + ')', 5000);
+      stkSync(true);
     }
     S.countSyncing = false; saveCountRecent(); kdCompute.key = null; refreshScanParts();
     if (S.countRecent.some(function (r) { return r.status === 'pending'; })) setTimeout(flushCount, 200);
@@ -8530,8 +8538,27 @@ function startCountCell(code) {
   if (locLocked(code)) { closeModal(); beep(false); toast(lockedLocMsg(code), 3500); return; }
   closeModal();
   var ro = kdSameCounter(code); // คนเดิม: เข้าไปดูได้ แต่บันทึก / กดนับเสร็จไม่ได้
-  S.location = code; store('pda_loc', code); setBackTo('stock'); setDraft(null); S.view = 'scan'; render(); stkSync(true);
+  S.location = code; store('pda_loc', code); setBackTo('stock'); setDraft(null); S.view = 'scan'; render(); stkSync(true); if (!ended) kdBinFresh(code);
   toast(ended ? '👁 ดูช่อง ' + code + ' ได้อย่างเดียว — จบรอบนับแล้ว บันทึกเพิ่มไม่ได้' : ro ? '👁 ดูช่อง ' + code + ' ได้อย่างเดียว — คุณนับครั้งก่อนแล้ว บันทึกไม่ได้' : 'นับช่อง ' + code + ' — สแกนของได้เลย', ended || ro ? 4000 : undefined);
+}
+// เปิดช่องแล้วถามสถานะ "นับเสร็จ" ล่าสุดจากเซิร์ฟเวอร์ทันที (เบา: อ่านแค่ชีตกดเสร็จ) — คนที่รอนับต่อจะเห็นว่าคนก่อนปิดแล้ว
+// ไม่ต้องรอรอบซิงก์ถัดไป · ครั้งที่เปลี่ยน → แจ้ง และถ้าคุณเป็นคนนับครั้งก่อนเอง → ดูได้อย่างเดียว
+function kdBinFresh(loc) {
+  if (!apiUrl() || KD.viewRound || !loc) return;
+  var before = kdCurrentPass(loc);
+  api('getCountState').then(function (d) {
+    if (KD.viewRound) return;
+    var changed = JSON.stringify([d.round, d.marks, d.marks2 || {}]) !== JSON.stringify([KD.count.round, KD.count.marks, KD.count.marks2 || {}]);
+    if (!changed) return;
+    setKdCount(d); kdRefreshViews();
+    if (S.view !== 'scan' || S.location !== loc) return;
+    var now = kdCurrentPass(loc);
+    render();
+    if (now !== before) {
+      if (kdSameCounter(loc)) { beep(false); toast('👁 ' + loc + ' — คุณนับครั้งที่ ' + (now - 1) + ' แล้ว ครั้งที่ ' + now + ' ต้องเป็นคนอื่น (ดูได้อย่างเดียว)', 4500); }
+      else toast('ℹ ' + loc + ' ครั้งที่ ' + before + ' ปิดแล้ว — ตอนนี้คุณกำลังนับ' + kdPassText(now), 4500);
+    }
+  }, function () {});
 }
 function openKdCell(code) {
   if (locLocked(code)) { beep(false); toast(lockedLocMsg(code), 3500); return; }
