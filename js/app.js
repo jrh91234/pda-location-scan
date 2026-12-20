@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1050'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1058'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6300,7 +6300,7 @@ function tagGridHtml(tags, open) {
   var dBar = open && dKeys.length ? '<div class="tag-dfil small">แผนก: <button type="button" class="tag-chip' + (!dF ? ' on' : '') + '" data-tdf="">ทั้งหมด</button>' +
     dKeys.map(function (d) { return '<button type="button" class="tag-chip' + (dF === d ? ' on' : '') + '" data-tdf="' + esc(d) + '">' + esc(d) + ' (' + dCnt[d] + ')</button>'; }).join('') +
     (nNoD ? '<button type="button" class="tag-chip' + (dF === '-' ? ' on' : '') + '" data-tdf="-">ไม่ระบุ (' + nNoD + ')</button>' : '') + '</div>' : '';
-  return '<div class="small tag-sum">ผังกอง/พาเลท · 🟢 ตรง(จบ) <b>' + done + '</b> · 🔁 ต้องนับซ้ำ <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · 🏷 แปะแล้วยังไม่นับ <b>' + nAct + '</b> · ⬜ ยังไม่แปะ <b>' + none + '</b>' + (open ? ' <span class="muted">(สีเหมือนผังช่อง: เขียว = ตรงกัน · น้ำเงิน/ส้ม/แดง/ม่วง = นับครั้งที่ 1/2/3/4+ ยังไม่ตรง ต้องนับซ้ำ · ตัวเลข = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ · กดค้างแล้วลาก = เลือกหลายกองเพื่อกำหนดแผนก)</span>' : '') + '</div>' + dBar + (open ? '<div class="tag-grid' + (sel ? ' tag-selmode' : '') + '" id="tagGrid">' + tiles + '</div>' : '');
+  return '<div class="small tag-sum">ผังกอง/พาเลท · 🟢 ตรง(จบ) <b>' + done + '</b> · 🔁 ต้องนับซ้ำ <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · 🏷 แปะแล้วยังไม่นับ <b>' + nAct + '</b> · ⬜ ยังไม่แปะ <b>' + none + '</b>' + (open ? ' <span class="muted">(สีเหมือนผังช่อง: เขียว = ตรงกัน · น้ำเงิน/ส้ม/แดง/ม่วง = นับครั้งที่ 1/2/3/4+ ยังไม่ตรง ต้องนับซ้ำ · ตัวเลข = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ · กด 🏢 เลือกกอง แล้วกดค้างลาก = เลือกหลายกองเพื่อกำหนดแผนก)</span>' : '') + '</div>' + dBar + (open ? '<div class="tag-grid' + (sel ? ' tag-selmode' : '') + '" id="tagGrid">' + tiles + '</div>' : '');
 }
 // ✏️ แก้รูปก่อนแนบ: วงด้วยนิ้ว / ขีดเส้น (แดง เหลือง น้ำเงิน) + ข้อความบนรูป → คืน Promise<{file, text}|null> (null = ยกเลิก)
 function annotatePhoto(file) {
@@ -6563,7 +6563,7 @@ function tagSelWire(card) {
   var drag = null, lpT = 0, sx = 0, sy = 0, sup = false;
   function tileAt(x, y) { var e = document.elementFromPoint(x, y); e = e && e.closest && e.closest('[data-tagno]'); return e && grid.contains(e) ? e : null; }
   function dragStart(b) {
-    var st = S0(); if (!st.on) { st.on = true; st.set = {}; }
+    var st = S0(); if (!st.on) return;
     var all = tiles(); drag = { all: all, i0: all.indexOf(b), add: !st.set[b.getAttribute('data-tagno')], base: Object.assign({}, st.set) };
     sup = true; if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) { /* ไม่รองรับ */ }
     dragTo(b);
@@ -6574,7 +6574,7 @@ function tagSelWire(card) {
     for (var i = Math.min(drag.i0, i1); i <= Math.max(drag.i0, i1); i++) { var k = drag.all[i].getAttribute('data-tagno'); if (drag.add) st.set[k] = 1; else delete st.set[k]; }
     paint();
   }
-  function down(x, y, t) { var b = t && t.closest && t.closest('[data-tagno]'); if (!b) return; sx = x; sy = y; clearTimeout(lpT); lpT = setTimeout(function () { lpT = 0; dragStart(b); }, 380); }
+  function down(x, y, t) { var b = t && t.closest && t.closest('[data-tagno]'); if (!b || !S0().on) return; /* ยังไม่ได้กด 🏢 เลือกกอง → กดค้างไม่เข้าโหมดเลือก (คนชอบกดค้าง) */ sx = x; sy = y; clearTimeout(lpT); lpT = setTimeout(function () { lpT = 0; dragStart(b); }, 380); }
   function move(x, y, e) {
     if (lpT && (Math.abs(x - sx) > 8 || Math.abs(y - sy) > 8)) { clearTimeout(lpT); lpT = 0; }
     if (drag) { if (e.cancelable) e.preventDefault(); dragTo(tileAt(x, y)); }
