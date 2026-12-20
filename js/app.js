@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1058'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1100'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6407,19 +6407,54 @@ function tagActivateFlow(loc, done) {
   $('taYes').onclick = function () {
     if (!cnt()) { beep(false); toast('📷 ต้องถ่ายรูปตำแหน่งก่อน', 3000); return; }
     $('taYes').disabled = true;
-    var lk = tagKeyOf(loc) || rk;
-    (addMode ? api('setTagActPhoto', lk, loc, S.user, sid) : api('activateTag', lk, loc, S.user, sid, notes.join(' / ').slice(0, 200))).then(function (d) {
-      var mp = (KD.tagActive && KD.tagActive.rk === rk && KD.tagActive.map) || {}, na = (d && d.active) || {};
-      Object.keys(na).forEach(function (l) { mp[l] = na[l]; }); KD.tagActive = { rk: rk, map: mp }; beep(true); closeModal(); flushPhotos();
-      toast(addMode ? '📷 บันทึกรูปตำแหน่งป้าย ' + tagNo(loc) + ' แล้ว' : '🏷 ป้าย ' + tagNo(loc) + ' Active แล้ว (ยังไม่นับ)', 2500);
-      if (done) done();
-    }, function (err) { $('taYes').disabled = false; beep(false); toast(err.message, 4000); });
+    // เข้าคิวส่ง: ขึ้น Active ในเครื่องทันที แล้วส่งเซิร์ฟเวอร์เบื้องหลัง (เน็ตช้า/หลุด ส่งซ้ำให้เอง) — ไม่ต้องรอ
+    var it = { rk: rk, lk: tagKeyOf(loc) || rk, loc: loc, by: S.user, sid: sid, note: notes.join(' / ').slice(0, 200), add: addMode, at: Date.now() };
+    var q = tagActQ(); q.push(it); tagActQ(q);
+    var mp = (KD.tagActive && KD.tagActive.rk === rk && KD.tagActive.map) || {};
+    if (addMode) { if (mp[loc]) mp[loc][2] = sid; } else mp[loc] = tagActRec(it);
+    KD.tagActive = { rk: rk, map: mp };
+    beep(true); closeModal(); flushPhotos();
+    toast(addMode ? '📷 บันทึกรูปตำแหน่งป้าย ' + tagNo(loc) + ' แล้ว (กำลังส่ง)' : '🏷 ป้าย ' + tagNo(loc) + ' Active แล้ว (ยังไม่นับ) · กำลังส่งในคิว', 2500);
+    if (done) done();
+    tagActFlush();
   };
+}
+// ----- คิวส่ง Active ป้าย (เก็บในเครื่อง pda_tagact_q) -----
+function tagActQ(v) { if (v === undefined) return storeJson('pda_tagact_q') || []; storeJson('pda_tagact_q', v.length ? v : null); }
+function tagActRec(it) { var d = new Date(it.at), z = function (n) { return (n < 10 ? '0' : '') + n; }; return [d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds()), it.by, it.sid, it.note]; }
+function tagActPending(loc) { return tagActQ().some(function (x) { return x.loc === loc; }); }
+// ทะเบียนจากเซิร์ฟเวอร์ยังไม่มีป้ายที่รอส่งในคิว → เติมจากคิวไว้ ไม่ให้ป้ายที่เพิ่งกดหายไปจากผัง
+function tagActMerge(rk, map) {
+  map = map || {};
+  tagActQ().forEach(function (x) { if (x.rk !== rk) return; if (x.add) { if (map[x.loc] && !map[x.loc][2]) map[x.loc][2] = x.sid; } else if (!map[x.loc]) map[x.loc] = tagActRec(x); });
+  return map;
+}
+function tagActFlush() {
+  if (tagActFlush.busy) return;
+  var q = tagActQ(); if (!q.length || !apiUrl()) return;
+  var it = q[0]; tagActFlush.busy = true;
+  function next(ok) { tagActQ(tagActQ().filter(function (x) { return !(x.loc === it.loc && x.at === it.at); })); tagActFlush.busy = false; if (ok) tagActFlush(); }
+  (it.add ? api('setTagActPhoto', it.lk, it.loc, it.by, it.sid) : api('activateTag', it.lk, it.loc, it.by, it.sid, it.note)).then(function (d) {
+    var na = (d && d.active) || {};
+    if (KD.tagActive && KD.tagActive.rk === it.rk) { var mp = KD.tagActive.map || (KD.tagActive.map = {}); Object.keys(na).forEach(function (l) { mp[l] = na[l]; }); }
+    if (!it.add && d && d.new === false && na[it.loc] && na[it.loc][1] !== it.by) toast('🏷 ป้าย ' + tagNo(it.loc) + ' ถูก Active ไว้ก่อนแล้วโดย ' + na[it.loc][1], 3500);
+    next(true); tagActRedraw();
+  }, function (err) {
+    if (err && err.network) { tagActFlush.busy = false; return; }   // เน็ตหลุด/ช้า → เก็บไว้ในคิว ส่งใหม่รอบถัดไป
+    next(true);   // เซิร์ฟเวอร์ปฏิเสธ (ข้อมูลไม่ถูกต้อง) → เอาออกจากคิว แล้วถอน Active ในเครื่อง
+    if (!it.add && KD.tagActive && KD.tagActive.rk === it.rk && KD.tagActive.map && KD.tagActive.map[it.loc] && KD.tagActive.map[it.loc][2] === it.sid) delete KD.tagActive.map[it.loc];
+    beep(false); toast('❌ Active ป้าย ' + tagNo(it.loc) + ' ไม่สำเร็จ: ' + err.message, 5000); tagActRedraw();
+  });
+}
+function tagActRedraw() {
+  try { if ($('stkTagCard')) renderStockTags(); } catch (e) { /* ไม่อยู่หน้าผัง */ }
+  try { if (isTagLoc(S.location) && $('kdLoc')) renderKdLoc(); } catch (e) { /* ไม่อยู่หน้านับ */ }
 }
 // ยกเลิก Active ป้าย: คนที่ Active ไว้ยกเลิกเองได้ · คนอื่นต้องอยู่โหมดแอดมินหรือใส่รหัสแอดมิน · ป้ายที่นับแล้วยกเลิกไม่ได้
 function tagDeactivate(loc, done) {
   if (!S.user) { openUserModal(); return; }
   var rk = tagRoundKey(), rec = KD.tagActive && KD.tagActive.map && KD.tagActive.map[loc]; if (!rk || !rec) { toast('ป้ายนี้ไม่ได้ Active อยู่'); return; }
+  if (tagActPending(loc)) { tagActFlush(); toast('⏳ Active ป้ายนี้ยังส่งไม่ถึงเซิร์ฟเวอร์ — รอสักครู่แล้วลองใหม่', 3500); return; }
   if (stockAllRawItems().some(function (it) { return it.loc === loc && !isTestUser(it.by); })) { toast('กองนี้เริ่มนับแล้ว — ยกเลิก Active ไม่ได้ (ลบรายการนับก่อน)', 4000); return; }
   var owner = rec[1] || '', mine = !owner || owner === S.user;
   openModal('<h3>⛔ ยกเลิก Active · กอง ' + esc(tagNo(loc)) + '</h3>' +
@@ -6434,7 +6469,7 @@ function tagDeactivate(loc, done) {
     if (adminOn()) adminTouch();
     b.disabled = true; b.textContent = 'กำลังยกเลิก…';
     api('deactivateTag', rk, loc, S.user, pin, $('tdeWhy').value.trim()).then(function (d) {
-      KD.tagActive = { rk: rk, map: (d && d.active) || {} }; if (d && d.depts) KD.tagDepts = { rk: rk, map: d.depts };
+      KD.tagActive = { rk: rk, map: tagActMerge(rk, d && d.active) }; if (d && d.depts) KD.tagDepts = { rk: rk, map: d.depts };
       closeModal(); beep(true); toast('ยกเลิก Active กอง ' + tagNo(loc) + ' แล้ว', 3000); kdCompute.key = null;
       if (done) done();
     }, function (err) { b.disabled = false; b.textContent = '⛔ ยกเลิก Active'; beep(false); toast(err.message, 4500); });
@@ -6490,7 +6525,7 @@ function renderStockTags() {
   if (rk0 && (!KD.tagRanges || KD.tagRanges.rk !== rk0) && !renderStockTags.loading) {   // โหลดทะเบียนป้ายที่ออกในรอบนี้ครั้งเดียว แล้ววาดผังใหม่
     renderStockTags.loading = true;
     api('getTagLabels', rk0).then(function (d) { tagSetRanges(rk0, d); }, function () { tagSetRanges(rk0, null); })
-      .then(function () { return api('getTagActive', rk0).then(function (d) { KD.tagActive = { rk: rk0, map: (d && d.active) || {} }; KD.tagDepts = { rk: rk0, map: (d && d.depts) || {} }; }, function () { /* เซิร์ฟเวอร์ยังเป็นรุ่นเก่า */ }); })
+      .then(function () { return api('getTagActive', rk0).then(function (d) { KD.tagActive = { rk: rk0, map: tagActMerge(rk0, d && d.active) }; KD.tagDepts = { rk: rk0, map: (d && d.depts) || {} }; }, function () { /* เซิร์ฟเวอร์ยังเป็นรุ่นเก่า */ }); })
       .then(function () { renderStockTags.loading = false; renderStockTags(); });
   }
   var tags = tagCompute(), list = Object.keys(tags).sort(), open = store('pda_stk_tag') === '1';
@@ -9261,7 +9296,7 @@ function renderKdLoc0() {
   var hasAny = isTagLoc(tl) && stockAllRawItems().some(function (it) { return it.loc === tl && !isTestUser(it.by); });
   if (isTagLoc(tl) && trk && !(KD.tagActive && KD.tagActive.rk === trk) && !kdActLoading) {   // เปิดหน้านับตรง ๆ (รีเฟรชแอป) → โหลดทะเบียน Active แล้ววาดใหม่
     kdActLoading = true;
-    api('getTagActive', trk).then(function (d) { KD.tagActive = { rk: trk, map: (d && d.active) || {} }; }, function () { KD.tagActive = { rk: trk, map: {} }; /* เซิร์ฟเวอร์รุ่นเก่า/ออฟไลน์ → ไม่วนโหลดซ้ำ */ }).then(function () { kdActLoading = false; if (S.location === tl) renderKdLoc(); });
+    api('getTagActive', trk).then(function (d) { KD.tagActive = { rk: trk, map: tagActMerge(trk, d && d.active) }; }, function () { KD.tagActive = { rk: trk, map: tagActMerge(trk, {}) }; /* เซิร์ฟเวอร์รุ่นเก่า/ออฟไลน์ → ไม่วนโหลดซ้ำ */ }).then(function () { kdActLoading = false; if (S.location === tl) renderKdLoc(); });
   }
   var actHasPhoto = !!(isAct && isAct[2]);   // นับแล้วก็ยังต้องดูรูปตำแหน่งป้ายได้
   if (S.backTo === 'stock' && isTagLoc(tl) && trk && (!hasAny || isAct)) {
@@ -10558,9 +10593,9 @@ window.addEventListener('resize', function () { if (S.view === 'count' && CNT.sr
     }
   }, true);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { focusScan(); flush(); } });
-  window.addEventListener('online', function () { S.online = true; flush(); saleFlush(); refreshHeader(); });
+  window.addEventListener('online', function () { S.online = true; flush(); saleFlush(); tagActFlush(); refreshHeader(); });
   window.addEventListener('offline', function () { S.online = false; refreshScanParts(); });
-  setInterval(function () { flush(); saleFlush(); flushPhotos(); flushMarks(); }, 8000);
+  setInterval(function () { flush(); saleFlush(); flushPhotos(); flushMarks(); tagActFlush(); }, 8000);
   setInterval(function () { if (S.view === 'sale' && !document.hidden) saleLoad(); }, 30000); // ของเครื่องอื่นที่ขึ้นรถคันเดียวกัน
   hintInit();
   flush(); saleFlush(); flushPhotos();
