@@ -1776,6 +1776,9 @@ function saveCountScans(items, roundStart, roundName) {
     const allowDup = allowDuplicate_();
     const now = new Date();
     const results = [], toAppend = [];
+    // ครั้งที่ปิดไปแล้วของแต่ละช่อง (marks) — ใช้แก้ count_pass ของเครื่องที่ยังไม่รู้ว่าคนก่อนกด "นับเสร็จ" แล้ว
+    let cst = null;
+    try { cst = getCountState(); } catch (e) { cst = null; }
 
     items.forEach(function (it) {
       const id = clean_(it.scan_id, 64);
@@ -1792,7 +1795,11 @@ function saveCountScans(items, roundStart, roundName) {
       if (byId[id]) { results.push({ scan_id: id, result: 'exists' }); return; }
       const itemRs = clean_(it.round_start != null ? it.round_start : rs, 30);
       const itemRn = clean_(it.round_name != null ? it.round_name : rName, 60);
-      const pass = Math.max(1, Number(it.count_pass) || 1);
+      let pass = Math.max(1, Number(it.count_pass) || 1), passFrom = 0;
+      if (cst && itemRs === rs) {
+        const fixed = countFixPass_(cst, loc, pass, it.scanned_at, it.scanned_by);
+        if (fixed !== pass) { passFrom = pass; pass = fixed; }
+      }
       const dup = itemRs === rs ? activeByQr[qr + '|' + pass] : null;
       if (dup && !allowDup && !it.allow_dup) { // allow_dup = ผู้นับยืนยันว่าคนละกล่อง (ป้ายเหมือนกัน)
         results.push({ scan_id: id, result: 'duplicate', existing: toCountClient_(dup._row ? countRowFull_(sh, dup._row) : dup) });
@@ -1812,7 +1819,7 @@ function saveCountScans(items, roundStart, roundName) {
       toAppend.push(COUNT_SCANS_HEADERS.map(function (h) { return rec[h]; }));
       byId[id] = rec;
       if (itemRs === rs) activeByQr[qr + '|' + pass] = rec;
-      results.push({ scan_id: id, result: 'saved', record: toCountClient_(rec) });
+      results.push(passFrom ? { scan_id: id, result: 'saved', record: toCountClient_(rec), pass: pass, pass_from: passFrom } : { scan_id: id, result: 'saved', record: toCountClient_(rec) });
     });
 
     if (toAppend.length) {
@@ -1822,6 +1829,25 @@ function saveCountScans(items, roundStart, roundName) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/** ครั้งที่ควรเป็นจริงของรายการ: ถ้าครั้งที่ส่งมา "ปิดไปแล้ว" (มีคนกดนับเสร็จก่อนเวลาสแกน) และคนสแกนไม่ใช่คนที่กดปิด
+ *  แปลว่าเครื่องนั้นยังไม่ได้ข้อมูลล่าสุด → เลื่อนไปครั้งถัดไปที่ยังเปิดอยู่ (ไม่ให้ยอดปนกับครั้งที่ปิดแล้ว)
+ *  รายการของคนที่กดปิดเอง (ส่งค้างจากตอนออฟไลน์) หรือสแกนก่อนเวลาปิด คงครั้งเดิม */
+function countFixPass_(st, loc, pass, scannedAt, by) {
+  const m1 = st.marks && st.marks[loc];
+  if (!m1) return pass;
+  const closes = [m1].concat((st.marks2 && st.marks2[loc]) || []);
+  const d = new Date(scannedAt);
+  if (isNaN(d.getTime())) return pass;
+  const at = fmt_(d), who = String(by || '').trim().toLowerCase();
+  let p = pass;
+  while (p <= closes.length) {
+    const c = closes[p - 1];
+    if (!c || at <= String(c[0] || '') || String(c[1] || '').trim().toLowerCase() === who) break;
+    p++;
+  }
+  return p;
 }
 
 /** ดึงรายการนับสต๊อกจากชีต CountScans สำหรับรอบนับที่ระบุ (ไม่ยุ่งกับชีต Scans หลัก) */
