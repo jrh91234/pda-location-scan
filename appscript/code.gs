@@ -20,7 +20,7 @@ const MAX_BATCH = 50;
 
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, endCountRound: endCountRound, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
-  uploadPhoto: uploadPhoto, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
+  uploadPhoto: uploadPhoto, uploadPhotos: uploadPhotos, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
   getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   getGeofence: getGeofence, setGeofence: setGeofence,
@@ -1040,6 +1040,19 @@ function uploadPhoto(p) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/** ส่งหลายรูปในคำขอเดียว (สูงสุด 4) · ลดจำนวนคำขอที่แย่งคิวเซิร์ฟเวอร์กับงานสำคัญ (ส่งยอด / Active / นับเสร็จ)
+ *  ผลแยกรายรูป: saved / exists / error (busy = ส่งใหม่ภายหลังได้) / skipped (เกินเวลาที่ให้ต่อคำขอ ยังอยู่ในคิวของเครื่อง) */
+function uploadPhotos(list) {
+  const items = (Array.isArray(list) ? list : []).slice(0, 4), t0 = Date.now(), out = [];
+  items.forEach(function (p) {
+    const id = clean_(p && p.photo_id, 64);
+    if (Date.now() - t0 > 20000) { out.push({ photo_id: id, result: 'skipped' }); return; }
+    try { out.push(uploadPhoto(p)); }
+    catch (e) { const m = String(e && e.message || e); out.push({ photo_id: id, result: 'error', error: m, busy: /lock|ล็อก|timed out|Service invoked too many|ไม่ว่าง/i.test(m) }); }
+  });
+  return out;
 }
 
 /** คืนรหัสรูป (ที่ยังไม่ถูกลบ) ของแต่ละ scan_id — ใช้ดูรูปแนบของรายการนับสต๊อก */

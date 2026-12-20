@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1359'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1547'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5447,7 +5447,7 @@ function openPartPackages(partCode, back) {
 }
 
 // ======================= รูปถ่าย =======================
-// ถ่ายด้วยกล้องเครื่อง (capture=environment) หรือเลือกจากแกลเลอรี → ย่อเป็น JPEG ≤1280px → เก็บใน IndexedDB → อัปโหลดทีละรูป
+// ถ่ายด้วยกล้องเครื่อง (capture=environment) หรือเลือกจากแกลเลอรี → ย่อเป็น JPEG ≤1024px → เก็บใน IndexedDB → อัปโหลดทีละรูป
 var PhotoStore = (function () {
   var dbp = null, mem = {};
   function db() {
@@ -5553,12 +5553,12 @@ function compressImage(file) {
     // iPhone: createImageBitmap กับรูปกล้องใหญ่ ๆ บางครั้งไม่ตอบ → ครบ 8 วิ ใช้วิธีสำรอง
     bmpP = Promise.race([bmpP, new Promise(function (res, rej) { setTimeout(function () { rej(new Error('timeout')); }, 8000); })]);
     return bmpP.then(function (bmp) {
-      var max = 1280, w = bmp.width, h = bmp.height, k = Math.min(1, max / Math.max(w, h));
+      var max = 1024, w = bmp.width, h = bmp.height, k = Math.min(1, max / Math.max(w, h));
       var c = document.createElement('canvas');
       c.width = Math.round(w * k); c.height = Math.round(h * k);
       c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
       if (bmp.close) bmp.close();
-      return c.toDataURL('image/jpeg', 0.72);
+      return c.toDataURL('image/jpeg', 0.65);
     }).catch(function () { return compressImageEl(file); });
   }
   return compressImageEl(file);
@@ -5567,12 +5567,12 @@ function compressImageEl(file) {
   return new Promise(function (res, rej) {
     var url = URL.createObjectURL(file), img = new Image();
     img.onload = function () {
-      var max = 1280, w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, max / Math.max(w, h));
+      var max = 1024, w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, max / Math.max(w, h));
       var c = document.createElement('canvas');
       c.width = Math.round(w * k); c.height = Math.round(h * k);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      res(c.toDataURL('image/jpeg', 0.72));
+      res(c.toDataURL('image/jpeg', 0.65));
     };
     img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('อ่านไฟล์รูปไม่ได้')); };
     img.src = url;
@@ -5604,8 +5604,23 @@ function afterPhotoChange(scanId, row) {
   if (openPhotos.current && openPhotos.current.scanId === scanId) openPhotos(scanId, row || openPhotos.current.row);
 }
 
+// ส่งรูปเบื้องหลังแบบไม่แย่งงานสำคัญ:
+// 1) ข้อมูลไปก่อน — มียอดนับ / Active / นับเสร็จ รอส่งอยู่ → พักรูปไว้ก่อน (ยกเว้นรูปป้าย Active ซึ่งขึ้นหน้าคิว)
+// 2) ส่งครั้งละหลายรูป (uploadPhotos ≤ 4 รูป/คำขอ) 3) เซิร์ฟเวอร์ตอบช้า → เว้นระยะก่อนส่งชุดถัดไป
+var PHOTO_BATCH = 4;
+function photoIsTagAct(q) { return /^TAGACT~/.test(String(q.scan_id || '')); }
+function photoDataBusy() {
+  if (S.syncing || S.countSyncing || pendingCount()) return true;
+  try { if (markQueue().length || tagActQ().length) return true; } catch (e) {}
+  return false;
+}
+function flushPhotosLater(ms) {
+  if (flushPhotos.t) return;
+  flushPhotos.t = setTimeout(function () { flushPhotos.t = null; flushPhotos(); }, ms);
+}
 function flushPhotos(manual) {
   if (S.photoSyncing || !S.photoQueue.length || !apiUrl()) return;
+  if (!manual && flushPhotos.waitUntil && Date.now() < flushPhotos.waitUntil) { flushPhotosLater(flushPhotos.waitUntil - Date.now()); return; }
   // เลือกรูปแรกที่พร้อมส่ง (รูปที่ยังต้องรอ ไม่ขวางรูปอื่นในคิว — เช่น รูปพาเลท Scrap ไม่ต้องรอรายการสแกนที่ค้าง)
   function waiting(q) {
     var rec = findRecent(q.scan_id);
@@ -5614,35 +5629,62 @@ function flushPhotos(manual) {
     if (S.draft && S.draft.scan_id === q.scan_id && !rec) return true; // รูปแนบรายการที่ยังไม่กดบันทึก → รอก่อน
     return false;
   }
-  var q = S.photoQueue.filter(function (x) { return !waiting(x); })[0];
-  if (!q) { if (manual) toast('รูปที่ค้างรอให้รายการสแกนของรูปนั้นส่งขึ้นระบบก่อน', 3000); return; }
+  var ready = S.photoQueue.filter(function (x) { return !waiting(x); });
+  if (!ready.length) { if (manual) toast('รูปที่ค้างรอให้รายการสแกนของรูปนั้นส่งขึ้นระบบก่อน', 3000); return; }
+  var tagFirst = ready.filter(photoIsTagAct), busy = !manual && photoDataBusy();
+  if (busy && !tagFirst.length) { flushPhotosLater(3000); return; } // ข้อมูลสำคัญรอส่งอยู่ → ให้ไปก่อน
+  var batch = (busy ? tagFirst : tagFirst.concat(ready.filter(function (x) { return !photoIsTagAct(x); }))).slice(0, flushPhotos.single ? 1 : PHOTO_BATCH);
   S.photoSyncing = true; renderSync();
-  PhotoStore.get(q.photo_id).then(function (dataUrl) {
-    if (!dataUrl) return { lost: true };
-    var rec = findRecent(q.scan_id); // ส่ง Location / รหัสไปด้วย → เซิร์ฟเวอร์ไม่ต้องค้นทั้งชีต (เร็วขึ้นมากตอนคนนับเยอะ)
-    return api('uploadPhoto', { photo_id: q.photo_id, scan_id: q.scan_id, data: dataUrl.split(',')[1], mime: 'image/jpeg', uploaded_by: S.user, loc: rec && rec.location || '', part: rec && rec.part_code || '' });
-  }).then(function (res) {
-    S.online = true;
-    S.photoQueue = S.photoQueue.filter(function (x) { return x.photo_id !== q.photo_id; });
+  var t0 = Date.now();
+  function drop(q) { S.photoQueue = S.photoQueue.filter(function (x) { return x.photo_id !== q.photo_id; }); PhotoStore.del(q.photo_id); }
+  Promise.all(batch.map(function (q) { return PhotoStore.get(q.photo_id); })).then(function (urls) {
+    var send = [], lost = [];
+    batch.forEach(function (q, i) {
+      if (!urls[i]) { lost.push(q); return; }
+      var rec = findRecent(q.scan_id); // ส่ง Location / รหัสไปด้วย → เซิร์ฟเวอร์ไม่ต้องค้นทั้งชีต (เร็วขึ้นมากตอนคนนับเยอะ)
+      send.push({ q: q, p: { photo_id: q.photo_id, scan_id: q.scan_id, data: urls[i].split(',')[1], mime: 'image/jpeg', uploaded_by: S.user, loc: rec && rec.location || '', part: rec && rec.part_code || '' } });
+    });
+    lost.forEach(function (q) { drop(q); var r = findRecent(q.scan_id); if (r) { r.photos = (r.photos || []).filter(function (x) { return x !== q.photo_id; }); saveRecent(); } afterPhotoChange(q.scan_id, null); });
+    if (!send.length) return [];
+    var call = flushPhotos.single
+      ? api('uploadPhoto', send[0].p).then(function (r) { return [r]; })
+      : api('uploadPhotos', send.map(function (x) { return x.p; })).then(null, function (err) {
+          if (/ไม่รู้จักคำสั่ง/.test(String(err && err.message))) { flushPhotos.single = true; return api('uploadPhoto', send[0].p).then(function (r) { return [r]; }); } // เซิร์ฟเวอร์รุ่นเก่า
+          throw err;
+        });
+    return call.then(function (res) { return { send: send, res: res || [] }; });
+  }).then(function (o) {
+    S.online = true; S.photoSyncing = false;
+    var ms = Date.now() - t0, errs = [], again = false;
+    ((o && o.send) || []).forEach(function (x) {
+      var r = o.res.filter(function (y) { return y && y.photo_id === x.q.photo_id; })[0];
+      if (r && (r.result === 'saved' || r.result === 'exists')) { drop(x.q); afterPhotoChange(x.q.scan_id, null); return; }
+      if (!r || r.result === 'skipped' || r.busy) { again = true; return; } // ยังอยู่ในคิว ส่งใหม่ภายหลัง
+      errs.push(r.error || 'อัปโหลดรูปไม่สำเร็จ'); // ส่งไม่ผ่าน → ย้ายไปท้ายคิว (ไม่ขวางรูปอื่น)
+      S.photoQueue = S.photoQueue.filter(function (y) { return y.photo_id !== x.q.photo_id; }).concat([x.q]);
+    });
     storeJson('pda_photo_queue', S.photoQueue);
-    PhotoStore.del(q.photo_id);
-    if (res && res.lost) {
-      var r = findRecent(q.scan_id); if (r) { r.photos = (r.photos || []).filter(function (x) { return x !== q.photo_id; }); saveRecent(); }
-    }
-    S.photoSyncing = false; S.photoErr = '';
-    afterPhotoChange(q.scan_id, null);
-    if (S.photoQueue.length) setTimeout(flushPhotos, 200);
+    if (errs.length) {
+      var em = errs[0];
+      if (!manual && (em !== S.photoErr || Date.now() - (flushPhotos.errAt || 0) > 60000)) { flushPhotos.errAt = Date.now(); toast('🖼 ส่งรูปไม่สำเร็จ: ' + em, 5000); }
+      S.photoErr = em;
+    } else S.photoErr = '';
+    renderSync();
+    // เซิร์ฟเวอร์ช้า → เว้นระยะให้งานอื่นได้คิวก่อน (ต่อรูป ≈ ms / จำนวนรูป)
+    var per = ms / Math.max(1, ((o && o.send) || []).length), gap = again ? 8000 : per > 8000 ? 10000 : per > 4000 ? 5000 : per > 2500 ? 2000 : 300;
+    flushPhotos.waitUntil = Date.now() + gap;
+    if (S.photoQueue.length) flushPhotosLater(gap);
   }, function (err) {
     S.photoSyncing = false;
     if (err.network) S.online = false;
-    else if (err.busy) setTimeout(flushPhotos, 8000); // เซิร์ฟเวอร์ยุ่ง → ส่งรูปใหม่เองเงียบ ๆ
+    else if (err.busy) { flushPhotos.waitUntil = Date.now() + 8000; flushPhotosLater(8000); } // เซิร์ฟเวอร์ยุ่ง → ส่งรูปใหม่เองเงียบ ๆ
     else {
       setMsg('err', 'อัปโหลดรูปไม่สำเร็จ: ' + esc(err.message));
-      // ส่งไม่ผ่าน → ย้ายรูปนี้ไปท้ายคิว (ไม่ขวางรูปอื่น) · แจ้งเหตุผลทุกหน้า (เช่นหน้า Scrap) ไม่เกินนาทีละครั้ง
-      S.photoQueue = S.photoQueue.filter(function (x) { return x.photo_id !== q.photo_id; }).concat([q]); storeJson('pda_photo_queue', S.photoQueue);
+      var ids = batch.map(function (q) { return q.photo_id; });
+      S.photoQueue = S.photoQueue.filter(function (x) { return ids.indexOf(x.photo_id) < 0; }).concat(batch); storeJson('pda_photo_queue', S.photoQueue);
       var em = String(err.message || '');
       if (!manual && (em !== S.photoErr || Date.now() - (flushPhotos.errAt || 0) > 60000)) { flushPhotos.errAt = Date.now(); toast('🖼 ส่งรูปไม่สำเร็จ: ' + em, 5000); }
-      S.photoErr = em; afterPhotoChange(q.scan_id, null);
+      S.photoErr = em; afterPhotoChange(batch[0].scan_id, null);
     }
     if (manual) toast('🖼 ส่งรูปไม่สำเร็จ: ' + err.message, 5000);
     refreshScanParts();
