@@ -1539,3 +1539,8 @@ body.sdb-tv .sp-dt { font-size: 15px; }
 .sp-outplan { border-color: #d9c8f5; background: #faf6ff; }
 .sp-op { display: inline-block; padding: 1px 6px; margin: 2px 2px 0 0; border-radius: 6px; background: #eee; font-weight: 600; }
 .sp-op.match { background: #d9f2df; } .sp-op.diff { background: #fff1c7; } .sp-op.missing { background: #ffd9d9; } .sp-op.extra { background: #eadcff; }
+/* 🗑 แอดมินไล่สแกนป้ายที่ไม่ได้ใช้ */
+.tag-void { border-color: #f5c2c0; background: #fff8f7; }
+.kdp-chips .kda-chip.tv-ok { border-color: #f04438; color: #b42318; }
+.kdp-chips .kda-chip.tv-err { background: #fee4e2; border-color: #d92d20; color: #912018; font-weight: 600; }
+.kdp-chips .kda-chip.tv-warn { background: #fffaeb; border-color: #fdb022; color: #93370d; }
