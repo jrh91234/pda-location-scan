@@ -2067,25 +2067,30 @@ function deleteCountScan(scanId, by, reason) {
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
-    const sh = countScansSheet_();
-    const rows = readCountScans_(sh);
-    const hit = rows.find(function (r) { return String(r.scan_id) === String(scanId); });
-    if (!hit) throw new Error('ไม่พบรายการนับนี้');
-    const now = new Date();
-    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('status') + 1).setValue('deleted');
-    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('deleted_by') + 1).setValue(clean_(by, 60));
-    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('deleted_at') + 1).setValue(now);
-    sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('delete_reason') + 1).setValue(clean_(reason, 200));
-    hit.status = 'deleted'; hit.deleted_by = clean_(by, 60); hit.deleted_at = now; hit.delete_reason = clean_(reason, 200);
-    const out = toCountClient_(hit);
-    // ลบรายการของครั้งนับที่กด "นับเสร็จ" ไปแล้ว → เปิดครั้งนั้นกลับเป็นยังไม่ปิด
-    // (กันกรณีลบของที่นับไปแล้วช่องยังขึ้นว่านับแล้ว แล้วคนถัดไปกลายเป็นนับครั้งที่ 2)
-    out.reopened = reopenPassIfClosed_(hit, by);
+    const out = countDeleteOne_(countScansSheet_(), scanId, by, reason, new Date());
+    if (!out) throw new Error('ไม่พบรายการนับนี้');
     if (out.reopened) out.countState = getCountState();
     return out;
   } finally {
     lock.releaseLock();
   }
+}
+/** ลบ 1 รายการ (ต้องถือล็อกอยู่แล้ว) · หาแถวด้วย TextFinder + เขียน 4 คอลัมน์ในครั้งเดียว (ไม่อ่านทั้งชีต → เร็ว) */
+function countDeleteOne_(sh, scanId, by, reason, now) {
+  const last = sh.getLastRow(); if (last < 2 || !scanId) return null;
+  const c = sh.getRange(2, 1, last - 1, 1).createTextFinder(String(scanId)).matchEntireCell(true).findNext();
+  if (!c) return null;
+  const hit = countRowFull_(sh, c.getRow());
+  if (String(hit.status || '') === 'deleted') { const o0 = toCountClient_(hit); o0.reopened = 0; return o0; }
+  const who = clean_(by, 60), why = clean_(reason, 200);
+  // status, deleted_by, deleted_at, delete_reason อยู่ติดกัน
+  sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('status') + 1, 1, 4).setValues([['deleted', who, now, why]]);
+  hit.status = 'deleted'; hit.deleted_by = who; hit.deleted_at = now; hit.delete_reason = why;
+  const out = toCountClient_(hit);
+  // ลบรายการของครั้งนับที่กด "นับเสร็จ" ไปแล้ว → เปิดครั้งนั้นกลับเป็นยังไม่ปิด
+  // (กันกรณีลบของที่นับไปแล้วช่องยังขึ้นว่านับแล้ว แล้วคนถัดไปกลายเป็นนับครั้งที่ 2)
+  out.reopened = reopenPassIfClosed_(hit, by);
+  return out;
 }
 
 /** แอดมินลบยอดที่ผู้นับบันทึกไว้ (หลายรายการพร้อมกัน) · ต้องมีรหัสแอดมิน + หมายเหตุ — ทำเครื่องหมาย deleted ในชีต (ไม่หายจริง) */
@@ -2095,8 +2100,13 @@ function adminDeleteCountScans(scanIds, by, pin, note) {
   if (!note) throw new Error('กรุณาใส่หมายเหตุ');
   const ids = (Array.isArray(scanIds) ? scanIds : []).map(function (x) { return String(x); }).filter(String).slice(0, 200);
   if (!ids.length) throw new Error('ไม่ได้เลือกรายการ');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
   let n = 0;
-  ids.forEach(function (id) { deleteCountScan(id, by, '[แอดมินลบ] ' + note); n++; });
+  try {
+    const sh = countScansSheet_(), now = new Date();
+    ids.forEach(function (id) { if (countDeleteOne_(sh, id, by, '[แอดมินลบ] ' + note, now)) n++; });
+  } finally { lock.releaseLock(); }
   return { deleted: n, countState: getCountState() };
 }
 
@@ -2119,10 +2129,15 @@ function adminEditCountScans(edits, by, pin, note) {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    const sh = countScansSheet_(), rows = readCountScans_(sh), now = new Date();
+    const sh = countScansSheet_(), now = new Date(), last = sh.getLastRow();
     const cQ = COUNT_SCANS_HEADERS.indexOf('qty') + 1, cO = COUNT_SCANS_HEADERS.indexOf('qty_original') + 1;
     const cB = COUNT_SCANS_HEADERS.indexOf('edited_by') + 1;   // edited_by, edited_at, edit_note ติดกัน
     let n = 0;
+    // หาแถวด้วย TextFinder ทีละรายการ (ไม่อ่านทั้งชีต → เร็วขึ้นมากเมื่อชีตใหญ่)
+    const rows = last < 2 ? [] : Object.keys(want).map(function (id) {
+      const c = sh.getRange(2, 1, last - 1, 1).createTextFinder(id).matchEntireCell(true).findNext();
+      return c ? countRowFull_(sh, c.getRow()) : null;
+    }).filter(Boolean);
     rows.forEach(function (r) {
       const id = String(r.scan_id);
       if (want[id] === undefined || String(r.status || '') === 'deleted') return;
