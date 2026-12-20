@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1244'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1247'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -9395,7 +9395,8 @@ function exportKdDiff() {
           'นับได้ จำนวน': y.a && !y.a.noQty ? y.a.q : '', 'นับได้ หน่วย': y.a ? y.a.unit : '', 'กล่อง': y.a ? y.a.n : '',
           'ผลต่าง (นับ − Kingdee)': y.k && y.a && !y.a.noQty && !y.unitBad ? y.a.q - y.k.q : '',
           'คลัง (Kingdee)': y.k ? y.k.wh : '', 'นับรอบแรกโดย': b.marked ? b.marked[1] : '', 'นับซ้ำ (ครั้ง)': b.rc || '', 'นับซ้ำล่าสุดโดย': b.marked2 ? kdLastBy(b)[1] : '',
-          'ผลสรุป': b.stage ? KD_STAGE[b.stage][1] : (b.st === 'diff' || b.st === 'missing' || b.st === 'extra') ? 'ยังไม่กดนับรอบแรก' : ''
+          'ผลสรุป': b.stage ? KD_STAGE[b.stage][1] : (b.st === 'diff' || b.st === 'missing' || b.st === 'extra') ? 'ยังไม่กดนับรอบแรก' : '',
+          'นอกผัง': b.outPlan ? '➕ นับนอกผัง' : ''
         });
       });
     });
@@ -9407,7 +9408,7 @@ function exportKdDiff() {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
       ['ยอด Kingdee ณ', kdSnapText()], ['รอบนับ', r ? (r.name || '') + ' เริ่ม ' + r.start : '(ไม่ได้ตั้ง)'], ['เทียบระดับ', KD.mode === 'lot' ? 'รหัส + Lot' : 'รหัส'],
       ['ช่องที่ Kingdee มีของ', s.kBins], ['นับแล้ว', s.counted], ['ตรง', s.match], ['ไม่ตรง', s.diff], ['หาไม่เจอ', s.missing], ['เกิน', s.extra], ['ยังไม่นับ', s.todo],
-      ['ยังต้องนับซ้ำ', s.recount], ['นับซ้ำจนตรงแล้ว', s.fixed],
+      ['ยังต้องนับซ้ำ', s.recount], ['นับซ้ำจนตรงแล้ว', s.fixed], ['นับนอกผัง (ไม่รวมในตัวเลขด้านบน)', s.outPlan || 0],
       ['ส่งออกโดย', S.user || ''], ['เวลา', new Date().toLocaleString('th-TH')]
     ]), 'สรุป');
     var d = new Date();
@@ -9670,6 +9671,7 @@ function exportStockCount() {
           row['นับครั้งที่ ' + p + ' (คนนับ)'] = names.join(', ');
         }
         row['ผลสรุป'] = b.stage ? KD_STAGE[b.stage][1] : (b.st === 'diff' || b.st === 'missing' || b.st === 'extra') ? 'ยังไม่กดนับรอบแรก' : '';
+        row['นอกผัง'] = b.outPlan ? '➕ นับนอกผัง (ช่องที่ตั้งว่าไม่ต้องนับ)' : '';
         rows.push(row);
       });
     });
@@ -9720,9 +9722,16 @@ function exportStockCount() {
     var ws1 = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Location': '(ไม่มีข้อมูล)' }]);
     var cols1 = [12, 20, 30, 16, 48, 20, 14, 28, 18, 14, 18, 12, 14, 16, 8];
     for (var p = 1; p <= maxPass; p++) { cols1.push(14, 12, 18, 18); }
-    cols1.push(16);
+    cols1.push(16, 30);
     ws1['!cols'] = cols1.map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws1, 'ผลนับสต๊อก');
+    // ➕ ช่องที่นับนอกผัง (ตั้งว่าไม่ต้องนับ แต่มีคนนับ) — แยกชีตให้ตรวจง่าย (แถวเดียวกับในชีต "ผลนับสต๊อก")
+    var opRows = rows.filter(function (r0) { return r0['นอกผัง']; });
+    if (opRows.length) {
+      var wop = XLSX.utils.json_to_sheet(opRows);
+      wop['!cols'] = cols1.map(function (w) { return { wch: w }; });
+      XLSX.utils.book_append_sheet(wb, wop, 'นับนอกผัง');
+    }
 
     var ws2 = XLSX.utils.json_to_sheet(detailRows.length ? detailRows : [{ 'Location': '(ยังไม่มีรายการสแกน)' }]);
     ws2['!cols'] = [12, 10, 14, 14, 10, 8, 14, 16, 16, 28, 10].map(function (w) { return { wch: w }; });
@@ -9788,6 +9797,7 @@ function exportStockCount() {
       ['ช่องทั้งหมดที่ต้องนับ', s.kBins], ['ช่องที่ Kingdee มีของ', s.kHave], ['นับแล้ว', s.counted], ['ตรง', s.match], ['ไม่ตรง', s.diff],
       ['หาไม่เจอ', s.missing], ['เกิน', s.extra], ['ยังไม่นับ', s.todo],
       ['ยังต้องนับซ้ำ', s.recount], ['นับซ้ำจนตรงแล้ว', s.fixed],
+      ['นับนอกผัง (ช่องที่ตั้งว่าไม่ต้องนับ แต่มีคนนับ · ไม่รวมในตัวเลขด้านบน)', s.outPlan || 0],
       [], ['สาเหตุที่ไม่ตรง (จำนวนรายการ)', '']
     ].concat(Object.keys(reasonCount).sort(function (a, b) { return reasonCount[b] - reasonCount[a]; }).map(function (k) { return ['  ' + k, reasonCount[k]]; }))
      .concat([[],
