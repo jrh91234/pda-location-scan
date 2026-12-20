@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1319'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1327'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7123,7 +7123,6 @@ function stkDashRowHtml(e, i) {
 }
 function renderStockDash() {
   var main = $('main'); if (!main) return;
-  if (stkBlind()) { SDB.on = false; renderMap(); return; } // โหมด blind: เฉพาะแอดมิน
   var v = stkDashCompute(), rows = stkDashRows(v), c = v.cnt, done = c.all - c.todo;
   var hadFocus = document.activeElement && document.activeElement.id === 'sdbQ';
   var chips = [['all', 'ทั้งหมด', c.all], ['todo', '○ ยังไม่นับ', c.todo], ['bad', '⚠ Diff (ขาด+เกิน)', c.short + c.over], ['short', '🔻 ขาด', c.short], ['over', '🔺 เกิน', c.over], ['ok', '✅ ตรง', c.ok]];
@@ -7156,7 +7155,7 @@ function renderStockDash() {
       rows.slice(0, sdbTvOn() ? rows.length : SDB.n).map(stkDashRowHtml).join('') + '</tbody></table></div>' : '<div class="muted small center pad">ไม่มีรายการ</div>') +
     (rows.length > SDB.n && !sdbTvOn() ? '<button type="button" class="btn small" id="sdbMore">ดูเพิ่ม (เหลือ ' + (rows.length - SDB.n).toLocaleString('en-US') + ')</button>' : '') +
     '</div></div>' +
-    '<div class="sdb-sec sdb-setsec">⚙ ตั้งค่าการนับ <span class="sp-hint">แอดมิน</span></div><div class="sdb-set">' + noCntBoxHtml() + whSkipBoxHtml() + '</div>' +
+    (adminOn() ? '<div class="sdb-sec sdb-setsec">⚙ ตั้งค่าการนับ <span class="sp-hint">แอดมิน</span></div><div class="sdb-set">' + noCntBoxHtml() + whSkipBoxHtml() + '</div>' : '') +
   '</section>';
   $('sdbBack').onclick = function () { SDB.on = false; sdbTvApply(false); renderMap(); window.scrollTo(0, 0); };
   sdbTvApply(false);
@@ -7430,9 +7429,9 @@ function stockTopHtml() {
   return '<div id="kdSnap" class="small muted kd-snap"></div><div id="kdStale"></div>' +
     '<div id="kdRound" class="kd-round"></div>' +
     '<div class="small muted stock-how stk-help">ขั้นตอน: <b>1</b> แตะช่อง (หรือสแกน QR ช่อง / สแกน-พิมพ์ชื่อพาร์ทในช่องค้นหา) แล้วสแกนของได้เลย (บันทึกลงชีท <code>CountScans</code> แยกต่างหาก ไม่กระทบยอดเก่า) → <b>2</b> กด "✔ สแกนครบ นับช่องนี้เสร็จ" → <b>3</b> ช่องที่ไม่ตรงไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' +
-    (stkBlind() ? '<div class="msg small blind-note">🙈 <b>โหมด blind</b> — ทุกคนเห็นยอด Kingdee แต่เห็นเฉพาะยอดที่ตัวเองนับ (ไม่เห็นยอดของกันและกัน) · Dashboard / รายงาน / ยอดของคนอื่น เห็นได้เฉพาะแอดมิน (กด 🔒 ที่หัวแอป)</div>'
-      : (stkBlindOff() && !KD.viewRound ? '<div class="msg small">👁 แอดมินปลดโหมด Blind แล้ว — ทุกคนเห็นยอดที่คนอื่นนับ / Dashboard / รายงาน' + (KD.count.round.blindBy ? ' (โดย ' + esc(KD.count.round.blindBy) + ')' : '') + '</div>' : '') +
-        '<button type="button" class="btn stk-dash-btn" id="stkDashBtn">📊 Dashboard — ยอดรวมต่อพาร์ท (Kingdee vs นับได้)</button>') +
+    (stkBlind() ? '<div class="msg small blind-note">🙈 <b>โหมด blind</b> — ทุกคนเห็นยอด Kingdee แต่เห็นเฉพาะยอดที่ตัวเองนับ (ไม่เห็นยอดของกันและกัน) · รายงาน / ยอดของคนอื่น เห็นได้เฉพาะแอดมิน (กด 🔒 ที่หัวแอป)</div>'
+      : (stkBlindOff() && !KD.viewRound ? '<div class="msg small">👁 แอดมินปลดโหมด Blind แล้ว — ทุกคนเห็นยอดที่คนอื่นนับ / รายงาน' + (KD.count.round.blindBy ? ' (โดย ' + esc(KD.count.round.blindBy) + ')' : '') + '</div>' : '')) +
+    '<button type="button" class="btn stk-dash-btn" id="stkDashBtn">📊 Dashboard — ยอดรวมต่อพาร์ท (Kingdee vs นับได้)</button>' +
     '<button type="button" class="btn primary stk-pick" id="stkPick">📍 เลือก Location ที่จะนับ' + (S.location ? ' <span class="muted small">(ล่าสุด ' + esc(S.location) + ')</span>' : '') + '</button>' +
     '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="kdfQ" class="field" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="สแกน / พิมพ์ รหัส · Lot · ชื่อพาร์ท · Spec · ช่อง" value="' + esc(KDF.q) + '">' +
       '<div id="kdfSug" class="ac-list hidden" role="listbox"></div></div>' +
@@ -7995,9 +7994,9 @@ function renderKdSummary(x) {
     renderKdList(x); return;
   }
   renderStockPub(); renderStockTags();
-  var pg = stkProgHtml(x);
-  el.innerHTML = pg.html;
-  renderTvPanel(x, pg.nOk);
+  el.innerHTML = (MAP.err ? '<span class="err-text">(อัปเดตผังไม่ได้: ' + esc(MAP.err) + ')</span>' : '') +
+    (!KD.rows.length && !KD.loading ? '<span class="err-text">ยังไม่มียอด Kingdee</span>' : '');
+  renderTvPanel(x);
   renderKdList(x);
 }
 // กอง/พาเลท (ป้าย TAG-) ที่ Active แล้วหรือเริ่มนับแล้ว → นับรวมในความคืบหน้า (กติกาเดียวกับผังกอง/พาเลท)
