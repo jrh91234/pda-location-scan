@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261219-2122'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-0751'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7696,12 +7696,12 @@ function tagProgStats() {
     var t = tags[l], m2 = marks2[l], rd = marks[l] ? 1 + (Array.isArray(m2) ? m2.length : 0) : 0, mp = 0, e = { loc: l, doneN: 0, need: 1 };
     if (t) t.items.forEach(function (it) { if (it.pass > mp) mp = it.pass; });
     out.n++;
-    if (adopt[l] && adopt[l][0]) { out.done++; out.ok++; e.doneN = Math.max(rd, 1); e.need = e.doneN; }
+    if (adopt[l] && adopt[l][0]) { out.done++; out.ok++; e.doneN = Math.max(rd, 1); e.need = e.doneN; e.st = 'ok'; }
     else if (rd && rd >= mp) {
       var okm = false, pq; for (pq = 1; pq < rd; pq++) if (sameP((PP[l] || {})[pq], (PP[l] || {})[rd])) okm = true;
-      out.done++; e.doneN = rd; if (okm) { out.ok++; e.need = rd; } else { out.bad++; e.need = rd + 1; }
-    } else if (t && t.n) out.prog++;
-    else out.todo++;
+      out.done++; e.doneN = rd; if (okm) { out.ok++; e.need = rd; e.st = 'ok'; } else { out.bad++; e.need = rd + 1; e.st = 'bad'; }
+    } else if (t && t.n) { out.prog++; e.st = 'prog'; }
+    else { out.todo++; e.st = 'todo'; }
     out.list.push(e);
   });
   return out;
@@ -7746,6 +7746,23 @@ function bindNoCntBox() {
   function txt() { return ($('ncbTxt').value || '').split(/[,\s]+/).filter(String); }
   if ($('ncbAdd')) $('ncbAdd').onclick = function () { var k = txt(); if (!k.length) { toast('พิมพ์รหัสช่องก่อน'); return; } noCntSave(k, true); };
   if ($('ncbDel')) $('ncbDel').onclick = function () { var k = txt(); if (!k.length) { toast('พิมพ์รหัสช่องก่อน'); return; } noCntSave(k, false); };
+}
+// กอง/พาเลท แยกตามแผนก (แผนกที่กำหนดในผังกอง/พาเลท) → ตารางเล็ก: ทั้งหมด · ตรง(จบ) · ต้องนับซ้ำ · กำลังนับ · ยังไม่นับ · % จบ
+function tagDeptBreakHtml(T) {
+  var dm = tagDeptMapNow(), G = {}, any = false;
+  T.list.forEach(function (e) {
+    var d = dm[e.loc] || ''; if (d) any = true;
+    var g = G[d] || (G[d] = { n: 0, ok: 0, bad: 0, prog: 0, todo: 0 }); g.n++; g[e.st || 'todo']++;
+  });
+  if (!any) return '<div class="sp-hint sp-dhint">ยังไม่ได้กำหนดแผนก — กำหนดได้ที่ผังกอง/พาเลท (🏢 เลือกกอง → กำหนดแผนก)</div>';
+  var keys = Object.keys(G).sort(function (a, b) { return (a ? 0 : 1) - (b ? 0 : 1) || G[b].n - G[a].n || (a < b ? -1 : 1); });
+  return '<div class="sp-dept"><div class="sp-dh">🏢 แยกตามแผนก</div><table class="sp-dt"><thead><tr><th>แผนก</th><th class="num">กอง</th><th class="num">ตรง(จบ)</th><th class="num">ต้องนับซ้ำ</th><th class="num">กำลังนับ</th><th class="num">ยังไม่นับ</th><th>จบแล้ว</th></tr></thead><tbody>' +
+    keys.map(function (d) {
+      var g = G[d], p = g.n ? Math.round(g.ok * 100 / g.n) : 0, pb = g.n ? g.bad * 100 / g.n : 0, pp = g.n ? g.prog * 100 / g.n : 0;
+      var z = function (n, c) { return n ? '<b class="' + c + '">' + n + '</b>' : '<span class="sdb-z">–</span>'; };
+      return '<tr><td class="sp-dn">' + (d ? esc(d) : '<span class="muted">ไม่ระบุ</span>') + '</td><td class="num">' + g.n + '</td><td class="num">' + z(g.ok, 'c-ok') + '</td><td class="num">' + z(g.bad, 'c-rc') + '</td><td class="num">' + z(g.prog, 'c-prog') + '</td><td class="num">' + z(g.todo, '') + '</td>' +
+        '<td class="sp-dp"><span class="sp-dbar"><i class="ok" style="width:' + p + '%"></i><i class="rc" style="width:' + pb + '%"></i><i class="prog" style="width:' + pp + '%"></i></span><b>' + p + '%</b></td></tr>';
+    }).join('') + '</tbody></table></div>';
 }
 // การ์ดความคืบหน้านับสต๊อก (ใช้ทั้งผังนับสต๊อกและ Dashboard) → { html, nOk }
 function stkProgHtml(x) {
@@ -7801,7 +7818,7 @@ function stkProgHtml(x) {
     '</div>' +
     rdBox +
     (T.n ? '<div class="sp-card sp-tag"><div class="sp-h">🏷 กอง/พาเลท Active <b>' + f(T.n) + '</b></div><div class="sp-chips">' +
-      '<span class="sp-chip ok">ตรง(จบ) <b>' + T.ok + '</b></span><span class="sp-chip rc">ต้องนับซ้ำ <b>' + T.bad + '</b></span><span class="sp-chip prog">กำลังนับ <b>' + T.prog + '</b></span><span class="sp-chip todo">ยังไม่นับ <b>' + T.todo + '</b></span></div></div>' : '') +
+      '<span class="sp-chip ok">ตรง(จบ) <b>' + T.ok + '</b></span><span class="sp-chip rc">ต้องนับซ้ำ <b>' + T.bad + '</b></span><span class="sp-chip prog">กำลังนับ <b>' + T.prog + '</b></span><span class="sp-chip todo">ยังไม่นับ <b>' + T.todo + '</b></span></div>' + tagDeptBreakHtml(T) + '</div>' : '') +
     etaHtml +
     '<div class="sp-meta">ช่องในผัง <b>' + f(s.kBins) + '</b> · Kingdee มีของ <b>' + f(s.kHave) + '</b> · ⚪ ยังไม่นับ ' + f(s.todo) +
       (nNoCnt() ? ' · 🚫 ไม่นับ <b>' + f(nNoCnt()) + '</b> ช่อง' : '') + (T.n ? ' · รวมกอง/พาเลท ' + T.n : '') + '</div>' +
