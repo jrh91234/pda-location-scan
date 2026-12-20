@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1100'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1156'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5611,7 +5611,8 @@ function flushPhotos(manual) {
   S.photoSyncing = true; renderSync();
   PhotoStore.get(q.photo_id).then(function (dataUrl) {
     if (!dataUrl) return { lost: true };
-    return api('uploadPhoto', { photo_id: q.photo_id, scan_id: q.scan_id, data: dataUrl.split(',')[1], mime: 'image/jpeg', uploaded_by: S.user });
+    var rec = findRecent(q.scan_id); // ส่ง Location / รหัสไปด้วย → เซิร์ฟเวอร์ไม่ต้องค้นทั้งชีต (เร็วขึ้นมากตอนคนนับเยอะ)
+    return api('uploadPhoto', { photo_id: q.photo_id, scan_id: q.scan_id, data: dataUrl.split(',')[1], mime: 'image/jpeg', uploaded_by: S.user, loc: rec && rec.location || '', part: rec && rec.part_code || '' });
   }).then(function (res) {
     S.online = true;
     S.photoQueue = S.photoQueue.filter(function (x) { return x.photo_id !== q.photo_id; });
@@ -6010,10 +6011,13 @@ function countSync(force) {
 }
 // ความถี่ซิงก์: หน้าผัง 5 วิ · หน้าสแกน 15 วิ · เซิร์ฟเวอร์ช้า/ผิดพลาด → ห่างขึ้นเรื่อย ๆ (สูงสุด 30 วิ) เพื่อไม่ให้รุมเซิร์ฟเวอร์
 function stkSyncInterval() {
-  var base = S.view === 'stock' ? 5000 : 15000;
-  if (countSync.fail) base = Math.min(30000, base * Math.pow(2, countSync.fail));
-  else if ((countSync.lastMs || 0) > 4000) base = Math.min(30000, base * 2);
-  return base;
+  // คนนับพร้อมกันเยอะ: ถามเซิร์ฟเวอร์ห่างขึ้น + สุ่มเหลื่อมเวลา ไม่ให้ทุกเครื่องยิงพร้อมกัน · เซิร์ฟเวอร์ช้า → ถอยห่างอัตโนมัติ
+  var base = S.view === 'stock' ? 8000 : 20000, ms = countSync.lastMs || 0;
+  if (countSync.fail) base = Math.min(60000, base * Math.pow(2, countSync.fail));
+  else if (ms > 8000) base = Math.min(60000, base * 3);
+  else if (ms > 3000) base = Math.min(60000, base * 2);
+  if (!stkSyncInterval.j || Date.now() - stkSyncInterval.jt > 60000) { stkSyncInterval.j = Math.random() * 0.3; stkSyncInterval.jt = Date.now(); }
+  return Math.round(base * (1 + stkSyncInterval.j));
 }
 function loadCountOld() {
   if (!apiUrl() || loadCount.busy) return;
