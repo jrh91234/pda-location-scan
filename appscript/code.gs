@@ -75,14 +75,18 @@ function getCountSync(knownVer, knownSig, baseVer) {
       pay = cacheGetBig_('cc:' + ver);
       if (!pay) {
         // มีผลที่เพิ่งคำนวณไม่เกิน 3 วิ → ใช้ไปก่อน (จำกัดการอ่านชีตไม่ให้ถี่เกินไปตอนคนบันทึกรัว ๆ)
-        const lt = cacheGetBig_('cc:latest');
-        if (lt && lt.at && Date.now() - lt.at < 3000 && lt.pay) { pay = lt.pay; pver = lt.ver; }
+        const lt = cacheGetBig_('cc:latest'), cache = CacheService.getScriptCache();
+        // มีผลที่เพิ่งคำนวณไม่เกิน 6 วิ หรือมีเครื่องอื่นกำลังคำนวณอยู่ (ผลเก่าไม่เกิน 45 วิ) → ใช้ผลนั้นไปก่อน รอบหน้าค่อยได้ของใหม่
+        //  (ไม่ให้หลายเครื่องอ่านชีตทั้งชีตพร้อมกันตอนมีคนบันทึกรัว ๆ — ตัวการหลักที่ทำให้เซิร์ฟเวอร์เต็มโควตา)
+        if (lt && lt.at && lt.pay && (Date.now() - lt.at < 6000 || (cache.get('cc:busy') && Date.now() - lt.at < 45000))) { pay = lt.pay; pver = lt.ver; }
         else {
+          try { cache.put('cc:busy', '1', 20); } catch (e) { /* แคชไม่พร้อม */ }
           const state = getCountState();
           const scans = getCountScans((state.round && state.round.start) || '');
           pay = { state: state, scans: scans };
           cachePutBig_('cc:' + ver, pay, 180);
           cachePutBig_('cc:latest', { at: Date.now(), ver: ver, pay: pay }, 60);
+          try { cache.remove('cc:busy'); } catch (e) { /* แคชไม่พร้อม */ }
         }
       }
     } finally { if (got) lock.releaseLock(); }
@@ -1655,7 +1659,7 @@ function markBinCounted(loc, done, by, pass, mid) {
     const sh = markSheet_();
     const last = sh.getLastRow();
     if (countRoundEnded_(countRound_())) throw new Error('รอบนับนี้จบแล้ว (' + String(countRound_().end).slice(0, 16) + ') — กดนับเสร็จเพิ่มไม่ได้ ให้แอดมินเปิดรอบอีกครั้งถ้าจำเป็น');
-    if (mid && last > 1 && sh.getLastColumn() >= 6 && sh.getRange(2, 6, last - 1, 1).getValues().some(function (r) { return String(r[0]) === mid; })) return getCountState();
+    if (mid && last > 1 && sh.getLastColumn() >= 6 && sh.getRange(2, 6, last - 1, 1).createTextFinder(mid).matchEntireCell(true).findNext()) return getCountState();
     const row = last + 1;
     sh.getRange(row, 1).setNumberFormat('@'); // เก็บเวลาเป็นข้อความ ไม่ให้ชีตแปลงโซนเวลา
     sh.getRange(row, 1, 1, MARK_HEADERS.length).setValues([[fmt_(new Date()), loc, done ? 1 : 0, clean_(by, 60), Number(pass) === 2 ? 2 : 1]]);
@@ -1705,12 +1709,13 @@ function readCountScans_(sh) {
 function readCountKeys_(sh) {
   const last = sh.getLastRow();
   if (last < 2) return [];
-  const need = ['scan_id', 'round_start', 'count_pass', 'qr_raw', 'status'];
-  const nc = Math.max.apply(null, need.map(function (h) { return COUNT_SCANS_HEADERS.indexOf(h); })) + 1;
-  const vals = sh.getRange(2, 1, last - 1, nc).getValues();
+  // อ่านคอลัมน์ต้น ๆ ถึง qr_raw + คอลัมน์ status แยก (ไม่อ่านคอลัมน์กลางที่ไม่ใช้) → ถือล็อกสั้นลง
+  const nc = COUNT_SCANS_HEADERS.indexOf('qr_raw') + 1, cs = COUNT_SCANS_HEADERS.indexOf('status') + 1;
+  const vals = sh.getRange(2, 1, last - 1, nc).getValues(), sts = sh.getRange(2, cs, last - 1, 1).getValues();
   return vals.map(function (row, idx) {
     const o = { _row: idx + 2 };
     for (let i = 0; i < nc; i++) o[COUNT_SCANS_HEADERS[i]] = row[i];
+    o.status = sts[idx][0];
     return o;
   });
 }
@@ -1842,7 +1847,11 @@ function getCountScans(roundStart, knownSig) {
   // จำนวนรูปแนบต่อ scan_id (ไม่รวมรูปที่ลบ) → หน้านับสต๊อกบอกได้ว่ารายการไหนไม่มีรูป
   const nPhoto = {}, psh = ss_photoSheet_();
   let pTotal = 0;
-  if (psh) readPhotos_(psh).forEach(function (p) { if (String(p.status) === 'deleted') return; const k = String(p.scan_id); nPhoto[k] = (nPhoto[k] || 0) + 1; pTotal++; });
+  if (psh) { // อ่านเฉพาะคอลัมน์ scan_id + status (ไม่อ่านทั้ง 11 คอลัมน์)
+    const n = psh.getLastRow() - 1, ci = PHOTO_HEADERS.indexOf('scan_id') + 1, cs = PHOTO_HEADERS.indexOf('status') + 1;
+    const ids = psh.getRange(2, ci, n, 1).getValues(), sts = psh.getRange(2, cs, n, 1).getValues();
+    for (let i = 0; i < n; i++) { if (String(sts[i][0]) === 'deleted') continue; const k = String(ids[i][0]); if (!k) continue; nPhoto[k] = (nPhoto[k] || 0) + 1; pTotal++; }
+  }
   rows.forEach(function (r) {
     if (String(r.status || '') === 'deleted') return;
     if (String(r.round_start || '') !== rs) return;
