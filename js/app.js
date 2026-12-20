@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1637'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1750'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7986,8 +7986,9 @@ function tagDeptBreakHtml(T) {
 // การ์ดความคืบหน้านับสต๊อก (ใช้ทั้งผังนับสต๊อกและ Dashboard) → { html, nOk }
 function stkProgHtml(x) {
   var s = x.sum, T = tagProgStats(), TOT = s.kBins + T.n; // รวมกอง/พาเลทที่ Active แล้ว (หรือเริ่มนับแล้ว)
-  var nDone = T.done, nProg = T.prog;
-  Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.sc) return; if (b.marked) nDone++; else if (b.na) nProg++; });
+  var bDone = 0, bProg = 0, bOk = 0; // คลัง (ช่องในผัง) แยกจากกอง/พาเลท
+  Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.sc) return; if (b.marked) bDone++; else if (b.na) bProg++; if (b.marked && b.st === 'match') bOk++; });
+  var nDone = T.done + bDone, nProg = T.prog + bProg;
   var dPct = TOT ? Math.round(nDone / TOT * 100) : 0;
   var nOk = T.ok;
   Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (b.sc && b.marked && b.st === 'match') nOk++; }); // นับเสร็จและตรง Kingdee (รวมช่องว่างที่ยืนยันแล้ว) = จบ
@@ -8020,24 +8021,30 @@ function stkProgHtml(x) {
   var tile = function (cls, ico, n, label, sub) {
     return '<div class="sp-tile sp-' + cls + '"><div class="sp-tn"><span class="sp-ti">' + ico + '</span>' + f(n) + '</div><div class="sp-tl">' + label + '</div>' + (sub ? '<div class="sp-ts">' + sub + '</div>' : '') + '</div>';
   };
+  // การ์ดวงแหวน: นับเสร็จ / กำลังนับ / ยังไม่นับ + ตรง(จบ) · ใช้แยกคลัง กับ กอง/พาเลท
+  function spHero(cls, title, done, prog, tot, ok, unit, extra) {
+    var d = tot ? done * 100 / tot : 0, pr = tot ? prog * 100 / tot : 0, todo = Math.max(0, tot - done - prog);
+    return '<div class="sp-card sp-hero sp-hero-' + cls + '">' +
+      '<div class="sp-ring" style="--p:' + d.toFixed(1) + ';--q:' + (d + pr).toFixed(1) + '"><div class="sp-ring-in"><b>' + (tot ? Math.round(d) : 0) + '<small>%</small></b><span>นับเสร็จ</span></div></div>' +
+      '<div class="sp-hero-t">' +
+        '<div class="sp-h">' + title + '</div>' +
+        '<div class="sp-big"><b>' + f(done) + '</b><span> / ' + f(tot) + ' ' + unit + '</span></div>' +
+        '<div class="sp-bar"><i class="done" style="width:' + d + '%"></i><i class="prog" style="width:' + pr + '%"></i></div>' +
+        '<div class="sp-leg"><span><i class="sp-dot done"></i>นับเสร็จ <b>' + f(done) + '</b></span><span><i class="sp-dot prog"></i>กำลังนับ <b>' + f(prog) + '</b></span><span><i class="sp-dot todo"></i>ยังไม่นับ <b>' + f(todo) + '</b></span></div>' +
+        '<div class="sp-fin">✅ ตรง' + (kdBase() === 'first' ? 'รอบแรก' : (cls === 'tag' ? 'กัน' : ' Kingdee')) + ' (จบ) <b>' + f(ok) + '</b> ' + unit + ' · ' + (tot ? Math.round(ok * 100 / tot) : 0) + '%</div>' + (extra || '') +
+      '</div></div>';
+  }
   var rdBox = maxRd > 1 ? '<div class="sp-card sp-rds"><div class="sp-h">🔁 ความคืบหน้าแยกตามรอบ<div class="sp-hint">รอบ 2 ขึ้นไป = เฉพาะช่องที่รอบก่อนยังไม่ตรง</div></div>' + rdHtml + '</div>' : '';
   var html = '<div class="sp">' +
-    '<div class="sp-card sp-hero">' +
-      '<div class="sp-ring" style="--p:' + pD.toFixed(1) + ';--q:' + (pD + pP).toFixed(1) + '"><div class="sp-ring-in"><b>' + dPct + '<small>%</small></b><span>นับเสร็จ</span></div></div>' +
-      '<div class="sp-hero-t">' +
-        '<div class="sp-h">คืบหน้าการนับสต๊อก</div>' +
-        '<div class="sp-big"><b>' + f(nDone) + '</b><span> / ' + f(TOT) + ' ช่อง</span></div>' +
-        '<div class="sp-bar"><i class="done" style="width:' + pD + '%"></i><i class="prog" style="width:' + pP + '%"></i></div>' +
-        '<div class="sp-leg"><span><i class="sp-dot done"></i>นับเสร็จ <b>' + f(nDone) + '</b></span><span><i class="sp-dot prog"></i>กำลังนับ <b>' + f(nProg) + '</b></span><span><i class="sp-dot todo"></i>ยังไม่นับ <b>' + f(nTodo) + '</b></span></div>' +
-        '<div class="sp-fin">✅ ตรง' + (kdBase() === 'first' ? 'รอบแรก' : ' Kingdee') + ' (จบ) <b>' + f(nOk) + '</b> ช่อง · ' + okPct + '%</div>' +
-      '</div></div>' +
+    spHero('wh', '🏬 คลัง (ช่องในผัง)', bDone, bProg, s.kBins, bOk, 'ช่อง', '') +
     '<div class="sp-tiles">' +
       tile('ok', '🟢', s.match, 'ตรง') + tile('diff', '🟡', s.diff, 'ไม่ตรง') + tile('miss', '🔴', s.missing, 'หาไม่เจอ') + tile('extra', '🟣', s.extra, 'เกิน') +
       (s.recount || s.fixed ? '<div class="sp-rcbar">🔁 ต้องนับซ้ำ <b>' + f(s.recount) + '</b> ช่อง<span class="sp-rcok">นับซ้ำจนตรงแล้ว <b>' + f(s.fixed) + '</b></span></div>' : '') +
     '</div>' +
+    (T.n ? spHero('tag', '🏷 กอง/พาเลท (Active)', T.done, T.prog, T.n, T.ok, 'กอง',
+      '<div class="sp-chips">' + (T.bad ? '<span class="sp-chip rc">ต้องนับซ้ำ <b>' + T.bad + '</b></span>' : '') + '</div>' + tagDeptBreakHtml(T)) : '') +
+    (T.n ? '<div class="sp-all">รวมทั้งหมด (คลัง + กอง/พาเลท) นับเสร็จ <b>' + f(nDone) + '</b> / ' + f(TOT) + ' · <b>' + dPct + '%</b> · ตรง(จบ) ' + f(nOk) + ' (' + okPct + '%)</div>' : '') +
     rdBox +
-    (T.n ? '<div class="sp-card sp-tag"><div class="sp-h">🏷 กอง/พาเลท Active <b>' + f(T.n) + '</b></div><div class="sp-chips">' +
-      '<span class="sp-chip ok">ตรง(จบ) <b>' + T.ok + '</b></span><span class="sp-chip rc">ต้องนับซ้ำ <b>' + T.bad + '</b></span><span class="sp-chip prog">กำลังนับ <b>' + T.prog + '</b></span><span class="sp-chip todo">ยังไม่นับ <b>' + T.todo + '</b></span></div>' + tagDeptBreakHtml(T) + '</div>' : '') +
     etaHtml +
     (s.outPlan ? '<div class="sp-card sp-outplan"><div class="sp-h">➕ นับนอกผัง <b>' + f(s.outPlan) + '</b> ช่อง</div><div class="small">ช่องที่ตั้งว่า "ไม่ต้องนับ" แต่มีคนนับ — เทียบยอดตามปกติ (ไม่รวมในความคืบหน้าด้านบน): ' +
       Object.keys(x.bins).filter(function (l) { return x.bins[l].outPlan; }).sort().slice(0, 30).map(function (l) { var b = x.bins[l]; return '<span class="sp-op ' + esc(b.st) + '">' + esc(l) + '</span>'; }).join(' ') +
