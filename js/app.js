@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261220-1336'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261220-1406'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6661,7 +6661,11 @@ function renderStockTags() {
 }
 // ===== 🗑 แอดมินไล่สแกนป้ายที่ไม่ได้ใช้ → รวมเป็นรายการ (เก็บในเครื่อง) แล้วยกเลิก Active ทีเดียว =====
 // กองที่มีงานนับอยู่ → ฟ้องทันที (เสียงเตือน + หน้าต่างแจ้ง) และไม่ใส่ในรายการ · เซิร์ฟเวอร์เช็กซ้ำอีกชั้น
-function tagVoidQ(v) { if (v === undefined) return storeJson('pda_tag_void') || []; storeJson('pda_tag_void', v.length ? v : null); }
+function tagVoidQ(v) {
+  if (v === undefined) { if (!tagVoidQ.mem) tagVoidQ.mem = storeJson('pda_tag_void') || []; return tagVoidQ.mem.slice(); }
+  tagVoidQ.mem = v.slice();
+  storeJson('pda_tag_void', v.length ? v : null);
+}
 function tagVoidBusy(loc) { return stockAllRawItems().filter(function (it) { return it.loc === loc && !isTestUser(it.by); }).length; }
 function tagVoidState(loc) {
   var rk = tagRoundKey(), m = (KD.tagActive && KD.tagActive.rk === rk && KD.tagActive.map) || {}, n = tagVoidBusy(loc);
@@ -6748,7 +6752,7 @@ function tagVoidWire() {
     }
     if (inp) inp.focus();
   }
-  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if (this.value.trim()) one(this.value); } });
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.keyCode === 13) { e.preventDefault(); if (this.value.trim()) one(this.value); } });
   if ($('tagVoidAddBtn')) $('tagVoidAddBtn').onclick = function () { if (inp && inp.value.trim()) one(inp.value); };
   $('tagVoidCam').onclick = function () {
     var last = '';
