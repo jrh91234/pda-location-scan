@@ -185,6 +185,142 @@
     return { tried: n };
   }
 
+
+  // ===== ป้ายที่ QR พิมพ์ตกขอบ (แถว/คอลัมน์ริมหาย → สี่เหลี่ยมมุมขาดขอบ 2 มุม) =====
+  // หา "แกนทึบ 3×3" กลางสี่เหลี่ยมมุมแทน (แกนยังอยู่แม้ขอบนอกหาย) → ได้ 3 มุม → อ่านตาราง → เติมส่วนตายตัว (มุม/เส้น timing) ให้ครบ → Reed-Solomon กู้ข้อมูลที่หาย
+  function findCores(m) {
+    var W = m.width, H = m.height, lab = new Int32Array(W * H), stack = new Int32Array(W * H), out = [], id = 0;
+    for (var p0 = 0; p0 < W * H; p0++) {
+      if (lab[p0] || !m.data[p0]) continue;
+      id++; var sp = 0, x0 = W, x1 = -1, y0 = H, y1 = -1, area = 0;
+      stack[sp++] = p0; lab[p0] = id;
+      while (sp) {
+        var q = stack[--sp], qx = q % W, qy = (q - qx) / W; area++;
+        if (qx < x0) x0 = qx; if (qx > x1) x1 = qx; if (qy < y0) y0 = qy; if (qy > y1) y1 = qy;
+        if (qx > 0 && !lab[q - 1] && m.data[q - 1]) { lab[q - 1] = id; stack[sp++] = q - 1; }
+        if (qx < W - 1 && !lab[q + 1] && m.data[q + 1]) { lab[q + 1] = id; stack[sp++] = q + 1; }
+        if (qy > 0 && !lab[q - W] && m.data[q - W]) { lab[q - W] = id; stack[sp++] = q - W; }
+        if (qy < H - 1 && !lab[q + W] && m.data[q + W]) { lab[q + W] = id; stack[sp++] = q + W; }
+      }
+      var w = x1 - x0 + 1, h = y1 - y0 + 1;
+      if (w < 6 || h < 6 || w > W / 4 || h > H / 4 || w / h < 0.7 || w / h > 1.43 || area < 0.8 * w * h) continue;
+      var u = (w + h) / 6, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, light = 0, dark = 0;
+      // รอบแกน: ห่าง 1 โมดูลต้องขาว (วงขาวในสี่เหลี่ยมมุม) · ห่าง 2 โมดูลควรดำ (ขอบนอก — ยอมให้ขาด 2 ด้าน)
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) {
+        var ex = cx + d[0] * (w / 2), ey = cy + d[1] * (h / 2);
+        if (!m.get(Math.round(ex + d[0] * u * 0.5), Math.round(ey + d[1] * u * 0.5))) light++;
+        if (m.get(Math.round(ex + d[0] * u * 1.5), Math.round(ey + d[1] * u * 1.5))) dark++;
+      });
+      if (light === 4 && dark >= 2) out.push({ x: cx, y: cy, u: u, a: area });
+    }
+    return out.sort(function (a, b) { return b.a - a.a; }).slice(0, 10);
+  }
+  function repairFixed(mat, dim) {
+    function finder(c0, r0) {
+      for (var r = -1; r <= 7; r++) for (var c = -1; c <= 7; c++) {
+        var X = c0 + c, Y = r0 + r; if (X < 0 || Y < 0 || X >= dim || Y >= dim) continue;
+        var d = Math.max(Math.abs(c - 3), Math.abs(r - 3));
+        mat.set(X, Y, d === 4 ? false : d === 3 ? true : d === 2 ? false : true);
+      }
+    }
+    finder(0, 0); finder(dim - 7, 0); finder(0, dim - 7);
+    for (var i = 8; i < dim - 8; i++) { mat.set(i, 6, i % 2 === 0); mat.set(6, i, i % 2 === 0); }
+    return mat;
+  }
+
+  // homography 4 จุด (พิกัดโมดูล → พิกัดภาพ)
+  function persp4(src, dst) {
+    var A = [], B = [];
+    for (var i = 0; i < 4; i++) {
+      var x = src[i].x, y = src[i].y, X = dst[i].x, Y = dst[i].y;
+      A.push([x, y, 1, 0, 0, 0, -x * X, -y * X]); B.push(X);
+      A.push([0, 0, 0, x, y, 1, -x * Y, -y * Y]); B.push(Y);
+    }
+    for (var c = 0; c < 8; c++) { // Gauss-Jordan
+      var piv = c; for (var r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+      if (Math.abs(A[piv][c]) < 1e-12) return null;
+      var t = A[c]; A[c] = A[piv]; A[piv] = t; t = B[c]; B[c] = B[piv]; B[piv] = t;
+      for (r = 0; r < 8; r++) if (r !== c) { var f = A[r][c] / A[c][c]; for (var k = c; k < 8; k++) A[r][k] -= f * A[c][k]; B[r] -= f * B[c]; }
+    }
+    var h = B.map(function (v, i) { return v / A[i][i]; });
+    return function (p) { var w = h[6] * p.x + h[7] * p.y + 1; return { x: (h[0] * p.x + h[1] * p.y + h[2]) / w, y: (h[3] * p.x + h[4] * p.y + h[5]) / w }; };
+  }
+  // อ่านตารางเองจากภาพเทา: ค่าเฉลี่ยกลางโมดูล → เทียบค่าเฉลี่ยรอบๆ (ทนรอยถลอก/แสงไม่เท่ากันดีกว่า binarize ทั้งภาพ)
+  function sampleGray(gray, W, H, f, dim, u, mat, inv, R, jx, jy, bias) {
+    var v = new Float32Array(dim * dim), rad = Math.max(1, Math.round(u * 0.2));
+    for (var r = 0; r < dim; r++) for (var c = 0; c < dim; c++) {
+      var p = f({ x: c + 0.5 + (jx || 0), y: r + 0.5 + (jy || 0) }), cx = Math.round(p.x), cy = Math.round(p.y), sum = 0, n = 0;
+      for (var dy = -rad; dy <= rad; dy++) for (var dx = -rad; dx <= rad; dx++) {
+        var X = cx + dx, Y = cy + dy; if (X < 0 || Y < 0 || X >= W || Y >= H) continue; sum += gray[Y * W + X]; n++;
+      }
+      v[r * dim + c] = n ? sum / n : 255;
+    }
+    // เกณฑ์รวมทั้งตาราง (Otsu)
+    var hist = new Float64Array(256), tot = dim * dim, sumAll = 0;
+    for (var i = 0; i < tot; i++) { hist[Math.round(v[i])]++; sumAll += Math.round(v[i]); }
+    var wB = 0, sB = 0, bestV = -1, gth = 128;
+    for (var t = 0; t < 256; t++) { wB += hist[t]; if (!wB || wB === tot) continue; sB += t * hist[t];
+      var mB = sB / wB, mF = (sumAll - sB) / (tot - wB), bv = wB * (tot - wB) * (mB - mF) * (mB - mF); if (bv > bestV) { bestV = bv; gth = t + 0.5; } }
+    bias = bias || 0;
+    for (r = 0; r < dim; r++) for (c = 0; c < dim; c++) {
+      var s2 = 0, n2 = 0, lo = 255, hi = 0;
+      for (var rr = Math.max(0, r - R); rr <= Math.min(dim - 1, r + R); rr++) for (var cc = Math.max(0, c - R); cc <= Math.min(dim - 1, c + R); cc++) {
+        var q = v[rr * dim + cc]; s2 += q; n2++; if (q < lo) lo = q; if (q > hi) hi = q;
+      }
+      var th = R ? s2 / n2 - bias * (hi - lo) : gth;
+      var dark = v[r * dim + c] < th;
+      mat.set(c, r, inv ? !dark : dark);
+    }
+    return mat;
+  }
+  // [รัศมีเทียบความสว่าง (โมดูล), เลื่อนจุดอ่าน x, y]
+  var GRID_VARS = [[4, 0, 0, 0.1], [0, 0, 0], [3, 0, 0, 0.15], [6, 0, 0, 0.05], [4, 0, 0, 0.25], [4, 0.15, 0, 0.1], [4, -0.15, 0, 0.1], [4, 0, 0.15, 0.1], [4, 0, -0.15, 0.1]];
+  function decodeClipped(jsQR, rgba, W, H, mats) {
+    root.__jsQR = jsQR; var I = jsQR._i, tried = 0, gray = null;
+    if (!mats) { var bin = I.binarize(rgba, W, H, true); mats = [bin.binarized, bin.inverted]; }
+    for (var mi = 0; mi < mats.length; mi++) {
+      var m = mats[mi], cs = findCores(m);
+      for (var a = 0; a < cs.length; a++) for (var b = a + 1; b < cs.length; b++) for (var c = b + 1; c < cs.length; c++) {
+        var P = [cs[a], cs[b], cs[c]], u = (P[0].u + P[1].u + P[2].u) / 3;
+        if (P.some(function (k) { return Math.abs(k.u - u) > u * 0.35; })) continue;
+        var best = null;
+        for (var i = 0; i < 3; i++) {
+          var o = [0, 1, 2].filter(function (j) { return j !== i; }), A = P[o[0]], B = P[o[1]];
+          var ax = A.x - P[i].x, ay = A.y - P[i].y, bx = B.x - P[i].x, by = B.y - P[i].y, la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+          var cos = Math.abs(ax * bx + ay * by) / (la * lb);
+          if (!best || cos < best.cos) best = { cos: cos, i: i, A: A, B: B, la: la, lb: lb };
+        }
+        if (best.cos > 0.25 || best.la / best.lb < 0.8 || best.la / best.lb > 1.25 || best.la < u * 12) continue;
+        var TL = P[best.i], TR = best.A, BL = best.B;
+        if ((TR.x - TL.x) * (BL.y - TL.y) - (TR.y - TL.y) * (BL.x - TL.x) < 0) { TR = best.B; BL = best.A; }
+        var pts = [TL, TR, BL], dim0 = Math.round((best.la + best.lb) / 2 / u) + 7;
+        for (var dd = -4; dd <= 4; dd++) {
+          var dim = dim0 + dd; if ((dim - 17) % 4 !== 0 || dim < 21 || dim > 177) continue;
+          var f = affine3(MOD(dim), pts); if (!f) continue;
+          var al0 = f({ x: dim - 6.5, y: dim - 6.5 }), alF = dim > 21 ? findAlignment(m, al0, u, u * 4) : null;
+          var als = alF ? [alF, al0] : [al0];
+          for (var k = 0; k < als.length; k++) {
+            tried++;
+            var loc = { topLeft: TL, topRight: TR, bottomLeft: BL, alignmentPattern: als[k], dimension: dim };
+            var ex = I.extract(m, loc); if (!ex || !ex.matrix) continue;
+            var dec = I.decode(repairFixed(ex.matrix, dim));
+            if (dec && dec.text) return { data: dec.text, version: dec.version, tried: tried, loc: loc, clipped: true };
+            if (!gray) { gray = new Uint8Array(W * H); for (var gi = 0; gi < W * H; gi++) gray[gi] = (rgba[gi * 4] * 77 + rgba[gi * 4 + 1] * 150 + rgba[gi * 4 + 2] * 29) >> 8; }
+            var mod = MOD(dim).concat([{ x: dim - 6.5, y: dim - 6.5 }]), fp = persp4(mod, [TL, TR, BL, als[k]]);
+            var fns = [fp, k === als.length - 1 ? f : null].filter(Boolean);
+            for (var fi = 0; fi < fns.length; fi++) for (var vi = 0; vi < GRID_VARS.length; vi++) {
+              var gv = GRID_VARS[vi]; tried++;
+              if (vi === 0) { var fs0 = fixedScore(sampleGray(gray, W, H, fns[fi], dim, u, ex.matrix, mi === 1, gv[0], gv[1], gv[2], gv[3]), dim); if (root.__clipDbg) root.__clipDbg.push(fs0); if (fs0 < 0.72) break; }
+              dec = I.decode(repairFixed(sampleGray(gray, W, H, fns[fi], dim, u, ex.matrix, mi === 1, gv[0], gv[1], gv[2], gv[3]), dim));
+              if (dec && dec.text) return { data: dec.text, version: dec.version, tried: tried, loc: loc, clipped: true };
+            }
+          }
+        }
+      }
+    }
+    return { data: null, tried: tried };
+  }
+
   // จาก finder 2 จุด → สร้างสมมติฐานจุดที่ 3 (มุมฉาก 4 แบบ + ทแยง 2 แบบ) → ลองอ่าน
   function decodePartial(jsQR, rgba, W, H) {
     root.__jsQR = jsQR; var I = jsQR._i, bin = I.binarize(rgba, W, H, true), mats = [bin.binarized, bin.inverted], tried = 0, cands = [];
@@ -231,8 +367,10 @@
       tried += r.tried;
       if (r.dec) return { data: r.dec.text, version: r.dec.version, tried: tried, rank: ci, loc: r.loc };
     }
-    return { data: null, tried: tried };
+    var cl = decodeClipped(jsQR, rgba, W, H, mats); cl.tried += tried;
+    return cl;
   }
   root.decodePartialQR = decodePartial;
+  root.decodeClippedQR = decodeClipped;
   root.findQRFinders = findFinders;
 })(typeof window !== 'undefined' ? window : typeof self !== 'undefined' ? self : module.exports);
