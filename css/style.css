@@ -1580,3 +1580,7 @@ body.sdb-tv .sdb-tvtools .sdb-sort { height: auto; padding: 4px 8px; font-size: 
 .pass-sum { display: inline-block; margin-top: 2px; font-size: 1.05em; color: #0d47a1; }
 .pass-diff.bad { color: #c62828; font-weight: 600; }
 .pass-diff.ok { color: #2e7d32; }
+/* ⚠ กอง/พาเลทที่มีพาร์ทแล้วแต่ยังไม่มีแผนก */
+.tag-t.tag-nodept { box-shadow: 0 0 0 3px #f59e0b inset; }
+.tag-t .tag-dp.tag-dpw { background: #fef3c7; color: #92400e; font-weight: 700; }
+.tag-nodept-warn { background: #fff7e6; border: 1px solid #f59e0b; color: #7a4a00; border-radius: 8px; padding: 6px 8px; margin: 6px 0; }

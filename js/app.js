@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261221-1646'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261221-1748'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6561,10 +6561,13 @@ function tagGridHtml(tags, open) {
   // นับซ้ำแล้วตรงกับครั้งก่อนหน้า = เขียว · ไม่ตรง = ส้ม/แดง/ม่วงตามจำนวนครั้ง · ตัวเลข = ครั้งที่นับ
   var done = 0, prog = 0, none = 0, bad = 0;
   var dmap = tagDeptMapNow(), dF = KD.tagDeptF || '', dCnt = {}, nNoD = 0, sel = (KD.tagSel && KD.tagSel.on && KD.tagSel.set) || null;
-  list.forEach(function (l) { var d = dmap[l]; if (d) dCnt[d] = (dCnt[d] || 0) + 1; else nNoD++; });
-  if (dF && !(dF === '-' ? nNoD : dCnt[dF])) dF = KD.tagDeptF = '';
+  // ⚠ กอง/พาเลทที่มีพาร์ทบันทึกนับอยู่แล้ว แต่ยังไม่ได้กำหนดแผนก → แจ้งเตือน (กรองดูได้)
+  function noDeptHasPart(l) { return !dmap[l] && !!(tags[l] && tags[l].n); }
+  var nWarn = 0;
+  list.forEach(function (l) { var d = dmap[l]; if (d) dCnt[d] = (dCnt[d] || 0) + 1; else nNoD++; if (noDeptHasPart(l)) nWarn++; });
+  if (dF && !(dF === '-' ? nNoD : dF === '!' ? nWarn : dCnt[dF])) dF = KD.tagDeptF = '';
   var dKeys = Object.keys(dCnt).sort();
-  if (dF) list = list.filter(function (l) { return dF === '-' ? !dmap[l] : dmap[l] === dF; });
+  if (dF) list = list.filter(function (l) { return dF === '-' ? !dmap[l] : dF === '!' ? noDeptHasPart(l) : dmap[l] === dF; });
   var tiles = list.map(function (l) {
     var t = tags[l], n = t ? t.n : 0, mk = marks[l], m2 = marks2[l], rd = mk ? 1 + (Array.isArray(m2) ? m2.length : 0) : 0, mp = 0;
     if (t) t.items.forEach(function (it) { if (it.pass > mp) mp = it.pass; });
@@ -6578,13 +6581,16 @@ function tagGridHtml(tags, open) {
     } else if (n) { cls = 'kd-prog'; txt = 'ครั้ง ' + Math.max(mp, rd + 1); tip = 'กำลังนับ ครั้งที่ ' + Math.max(mp, rd + 1); prog++; }
     else if (act[l]) { cls = 'kd-act'; txt = '🏷'; tip = 'แปะป้ายแล้ว (Active โดย ' + (act[l][1] || '-') + ')' + (act[l][2] ? ' 📷' : '') + (act[l][3] ? ' · ' + act[l][3] : '') + ' · ยังไม่นับ'; nAct++; }
     else { cls = 'kd-stk-todo'; txt = '·'; tip = 'ยังไม่นับ'; none++; }
-    var dp = dmap[l] || '';
-    return '<button type="button" class="tag-t ' + cls + (sel && sel[l] ? ' tag-sel' : '') + '" data-tagno="' + esc(l) + '" title="' + esc(virtName(l) + ' · ' + tip + (dp ? ' · แผนก ' + dp : '')) + '"><b>' + esc(tagNo(l)) + '</b><span>' + txt + '</span>' + (dp ? '<i class="tag-dp">' + esc(dp) + '</i>' : '') + '</button>';
+    var dp = dmap[l] || '', wn = noDeptHasPart(l);
+    return '<button type="button" class="tag-t ' + cls + (wn ? ' tag-nodept' : '') + (sel && sel[l] ? ' tag-sel' : '') + '" data-tagno="' + esc(l) + '" title="' + esc(virtName(l) + ' · ' + tip + (dp ? ' · แผนก ' + dp : wn ? ' · ⚠ มีพาร์ทแล้วแต่ยังไม่ได้กำหนดแผนก' : '')) + '"><b>' + esc(tagNo(l)) + '</b><span>' + txt + '</span>' + (dp ? '<i class="tag-dp">' + esc(dp) + '</i>' : wn ? '<i class="tag-dp tag-dpw">⚠ แผนก?</i>' : '') + '</button>';
   }).join('');
+  var wBar = nWarn ? '<div class="tag-nodept-warn small">⚠ มี <b>' + nWarn + '</b> กอง/พาเลทที่บันทึกพาร์ทแล้วแต่<b>ยังไม่ได้กำหนดแผนก</b>' +
+    (open ? ' <button type="button" class="tag-chip' + (dF === '!' ? ' on' : '') + '" data-tdf="' + (dF === '!' ? '' : '!') + '">' + (dF === '!' ? 'แสดงทั้งหมด' : 'ดูเฉพาะกองเหล่านี้') + '</button>' : '') +
+    '<br><span class="muted">กด 🏢 เลือกกอง → กำหนดแผนก</span></div>' : '';
   var dBar = open && dKeys.length ? '<div class="tag-dfil small">แผนก: <button type="button" class="tag-chip' + (!dF ? ' on' : '') + '" data-tdf="">ทั้งหมด</button>' +
     dKeys.map(function (d) { return '<button type="button" class="tag-chip' + (dF === d ? ' on' : '') + '" data-tdf="' + esc(d) + '">' + esc(d) + ' (' + dCnt[d] + ')</button>'; }).join('') +
     (nNoD ? '<button type="button" class="tag-chip' + (dF === '-' ? ' on' : '') + '" data-tdf="-">ไม่ระบุ (' + nNoD + ')</button>' : '') + '</div>' : '';
-  return '<div class="small tag-sum">ผังกอง/พาเลท · 🟢 ตรง(จบ) <b>' + done + '</b> · 🔁 ต้องนับซ้ำ <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · 🏷 แปะแล้วยังไม่นับ <b>' + nAct + '</b> · ⬜ ยังไม่แปะ <b>' + none + '</b>' + (open ? ' <span class="muted">(สีเหมือนผังช่อง: เขียว = ตรงกัน · น้ำเงิน/ส้ม/แดง/ม่วง = นับครั้งที่ 1/2/3/4+ ยังไม่ตรง ต้องนับซ้ำ · ตัวเลข = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ · กด 🏢 เลือกกอง แล้วกดค้างลาก = เลือกหลายกองเพื่อกำหนดแผนก)</span>' : '') + '</div>' + dBar + (open ? '<div class="tag-grid' + (sel ? ' tag-selmode' : '') + '" id="tagGrid">' + tiles + '</div>' : '');
+  return '<div class="small tag-sum">ผังกอง/พาเลท · 🟢 ตรง(จบ) <b>' + done + '</b> · 🔁 ต้องนับซ้ำ <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · 🏷 แปะแล้วยังไม่นับ <b>' + nAct + '</b> · ⬜ ยังไม่แปะ <b>' + none + '</b>' + (open ? ' <span class="muted">(สีเหมือนผังช่อง: เขียว = ตรงกัน · น้ำเงิน/ส้ม/แดง/ม่วง = นับครั้งที่ 1/2/3/4+ ยังไม่ตรง ต้องนับซ้ำ · ตัวเลข = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ · กด 🏢 เลือกกอง แล้วกดค้างลาก = เลือกหลายกองเพื่อกำหนดแผนก)</span>' : '') + '</div>' + wBar + dBar + (open ? '<div class="tag-grid' + (sel ? ' tag-selmode' : '') + '" id="tagGrid">' + tiles + '</div>' : '');
 }
 // ✏️ แก้รูปก่อนแนบ: วงด้วยนิ้ว / ขีดเส้น (แดง เหลือง น้ำเงิน) + ข้อความบนรูป → คืน Promise<{file, text}|null> (null = ยกเลิก)
 function annotatePhoto(file) {
