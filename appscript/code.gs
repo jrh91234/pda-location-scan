@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, endCountRound: endCountRound, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, uploadPhotos: uploadPhotos, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, deactivateTags: deactivateTags, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminSetCountNotes: adminSetCountNotes, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges, getLotFirstIn: getLotFirstIn, saveCountOut: saveCountOut, deleteCountOut: deleteCountOut,
+  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, deactivateTags: deactivateTags, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminSetCountNotes: adminSetCountNotes, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges, getLotFirstIn: getLotFirstIn, saveCountOut: saveCountOut, deleteCountOut: deleteCountOut, setRoundSpot: setRoundSpot,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   getGeofence: getGeofence, setGeofence: setGeofence,
   getUserList: getUserList, userLogin: userLogin, adminListUsers: adminListUsers, adminSaveUser: adminSaveUser, adminDeleteUser: adminDeleteUser, adminSetUsersRequired: adminSetUsersRequired, adminImportUsers: adminImportUsers, adminUserStats: adminUserStats,
@@ -1692,7 +1692,45 @@ function getCountState(viewRound) {
       else { delete marks[loc]; delete marks2[loc]; } // ยกเลิกรอบแรก → ล้างการนับซ้ำของช่องนั้นด้วย
     });
   }
-  return { round: round, marks: marks, marks2: marks2, base: countBase_(), adopt: countAdopt_(round), outs: countOuts_(round), now: fmt_(new Date()) };
+  return { round: round, marks: marks, marks2: marks2, base: countBase_(), adopt: countAdopt_(round), outs: countOuts_(round), spot: countSpot_(round), now: fmt_(new Date()) };
+}
+// ===== สุ่มเช็คสต๊อก: แอดมินสุ่มช่องที่นับจบแล้ว ให้อีกคนนับซ้ำแบบ blind (ชีต SpotCheck) =====
+const SPOT_SHEET = 'SpotCheck';
+const SPOT_HEADERS = ['round', 'location', 'base_pass', 'at', 'by', 'deleted_by', 'deleted_at'];
+/** ช่องที่ถูกสุ่มในรอบนี้: { loc: [ครั้งที่นับจบตอนสุ่ม, เวลา, คนสุ่ม] } */
+function countSpot_(round) {
+  const out = {}; if (!round || !round.start) return out;
+  const sh = book_().getSheetByName(SPOT_SHEET); if (!sh || sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, SPOT_HEADERS.length).getValues().forEach(function (r) {
+    if (String(r[0]) !== String(round.start)) return;
+    const loc = String(r[1]);
+    if (r[5]) { delete out[loc]; return; }
+    out[loc] = [Number(r[2]) || 1, String(r[3]), String(r[4])];
+  });
+  return out;
+}
+/** แอดมินเพิ่ม / ยกเลิกช่องสุ่มเช็ค · ch = { add: [[loc, base_pass], ...], del: [loc, ...] } */
+function setRoundSpot(ch, by, pin) {
+  if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+  const round = countRound_();
+  if (!round || !round.start) throw new Error('ยังไม่ได้เริ่มรอบนับ');
+  if (countRoundEnded_(round)) throw new Error('รอบนับนี้จบแล้ว');
+  ch = ch || {}; by = clean_(by, 60);
+  const ss = book_(); let sh = ss.getSheetByName(SPOT_SHEET);
+  if (!sh) { sh = ss.insertSheet(SPOT_SHEET); sh.getRange(1, 1, sh.getMaxRows(), SPOT_HEADERS.length).setNumberFormat('@'); sh.getRange(1, 1, 1, SPOT_HEADERS.length).setValues([SPOT_HEADERS]); sh.setFrozenRows(1); }
+  const cur = countSpot_(round), now = fmt_(new Date()), rows = [];
+  (Array.isArray(ch.add) ? ch.add : []).slice(0, 500).forEach(function (a) {
+    const loc = clean_(a && a[0], 40), base = Math.max(1, Math.min(50, Math.round(Number(a && a[1]) || 1)));
+    if (!loc || cur[loc]) return;
+    cur[loc] = 1; rows.push([String(round.start), loc, String(base), now, by, '', '']);
+  });
+  (Array.isArray(ch.del) ? ch.del : []).slice(0, 500).forEach(function (l) {
+    const loc = clean_(l, 40); if (!loc || !cur[loc]) return;
+    delete cur[loc]; rows.push([String(round.start), loc, '', now, by, by, now]);
+  });
+  if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, SPOT_HEADERS.length).setValues(rows);
+  try { CacheService.getScriptCache().remove('cs:latest'); } catch (e) { /* แคชไม่พร้อม */ }
+  return getCountState();
 }
 // ===== ตัดยอดออกหลังนับ (ขาย / เบิก / โอน ของที่นับไปแล้วในรอบนี้) — แยกชีต CountOut ไม่แตะยอดที่นับ (CountScans) =====
 const OUT_SHEET = 'CountOut';

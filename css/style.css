@@ -1556,3 +1556,15 @@ body.sdb-tv .sdb-tvtools .sdb-sort { height: auto; padding: 4px 8px; font-size: 
 .co-row { display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-bottom:1px solid #eee; }
 .co-row.co-off { opacity:.55; }
 .co-q { white-space:nowrap; font-weight:700; color:#b45309; }
+/* 🎯 สุ่มเช็คสต๊อก */
+.cell.kd-spot { outline: 3px dashed #d4a017; outline-offset: -3px; }
+.cell.kd-spot-wait { background: #fff7d6 !important; color: #8a6200 !important; }
+.cell.kd-spot-fail { outline-color: #c62f2f; }
+.sp-form { border: 1px solid #e5e7eb; border-radius: 10px; padding: 8px; margin: 6px 0; }
+.sp-row { display: flex; gap: 6px; flex-wrap: wrap; } .sp-row label { flex: 1 1 110px; font-size: 13px; }
+.sp-list { max-height: 45vh; overflow: auto; display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
+.sp-item { display: block; padding: 4px 6px; border-bottom: 1px solid #f0f0f0; }
+.sp-res { display: flex; justify-content: space-between; gap: 6px; align-items: flex-start; padding: 6px; border-radius: 8px; border: 1px solid #eee; }
+.sp-res.sp-pass { background: #ecfdf3; } .sp-res.sp-fail { background: #fdecec; } .sp-res.sp-wait { background: #fff7d6; }
+.sp-sum { margin: 4px 0 6px; } .sp-card { border: 2px dashed #d4a017; background: #fffbea; margin-top: 6px; }
+.sp-chip { font-weight: 600; } .sp-chip.sp-mine { opacity: .5; }
