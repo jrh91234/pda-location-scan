@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261221-0659'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261221-0705'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7214,7 +7214,7 @@ function renderStockDash() {
     '</div><div class="sdb-col">' +
     '<div class="sdb-sec">📦 ยอดรวมต่อพาร์ท</div>' +
     '<div class="stats sdb-stats"><div><b>' + c.all.toLocaleString('en-US') + '</b><span>พาร์ททั้งหมด</span></div>' +
-      '<div><b>' + done.toLocaleString('en-US') + '</b><span>นับแล้ว (' + (c.all ? Math.round(done / c.all * 100) : 0) + '%)</span></div>' +
+      '<div><b>' + done.toLocaleString('en-US') + '</b><span>นับแล้ว (' + (c.all ? Math.floor(done * 100 / c.all) : 0) + '%)</span></div>' +
       '<div><b class="sdb-ok">' + c.ok.toLocaleString('en-US') + '</b><span>ตรง</span></div>' +
       '<div><b class="sdb-short">' + c.short.toLocaleString('en-US') + '</b><span>ขาด</span></div>' +
       '<div><b class="sdb-over">' + c.over.toLocaleString('en-US') + '</b><span>เกิน</span></div>' +
@@ -7461,7 +7461,7 @@ function renderTvPanel(x, nOk) {
   var el = $('tvPanel'); if (!el) return;
   if (!stkTvOn()) { el.innerHTML = ''; return; }
   var t = tvBreakdown(x), s = x.sum, done = 0; for (var k = 1; k <= 4; k++) done += t.g[k][0] + t.g[k][1];
-  var pct = t.total ? Math.round(done * 100 / t.total) : 0;
+  var pct = t.total ? Math.floor(done * 100 / t.total) : 0;
   var d = new Date(), z = function (n) { return ('0' + n).slice(-2); };
   // แถบที่ 1 = progress รวม: ตรง(จบ) · ไม่ตรง · กำลังนับ · ยังไม่นับ
   var bad = done - t.ok;
@@ -7575,7 +7575,7 @@ function renderKdCap() {
     if (a) { o.a++; tot.a++; }
     if (k || a) { o.used++; tot.used++; }
   });
-  var pct = function (x, n) { return n ? Math.round(x / n * 100) : 0; };
+  var pct = function (x, n) { return n ? Math.floor(x * 100 / n) : 0; };
   var fmt = function (n) { return Number(n).toLocaleString('en-US'); };
   var kReady = KD.rows.length > 0;
   var html = '<div class="kd-cap">' +
@@ -8062,7 +8062,7 @@ function etaEditWork() {
 function etaRerender() { kdRefreshViews(); }
 function renderKdSummary(x) {
   var el = $('mapSum'); if (!el) return;
-  var s = x.sum, pct = s.kBins ? Math.round(s.counted / s.kBins * 100) : 0;
+  var s = x.sum, pct = s.kBins ? Math.floor(s.counted * 100 / s.kBins) : 0;
   if (S.view === 'kd') { // แท็บ Kingdee: เทียบยอดล้วน (การนับอยู่ในเมนู นับสต๊อก)
     el.innerHTML = 'ช่องที่ Kingdee มีของ <b>' + s.kBins.toLocaleString() + '</b> · 🟢 ตรง ' + s.match + ' · 🟡 ไม่ตรง ' + s.diff + ' · 🔴 ' + s.missing + ' · 🟣 เกิน ' + s.extra + ' · ⚪ แอปยังไม่มี ' + s.todo +
       (MAP.err ? ' <span class="err-text">(อัปเดตผังไม่ได้: ' + esc(MAP.err) + ')</span>' : '') +
@@ -8160,7 +8160,7 @@ function whZoneBreakHtml(x) {
   if (!keys.length) return '';
   return '<div class="sp-dept"><div class="sp-dh">📍 แยกตามโลเคชั่น</div><table class="sp-dt"><thead><tr><th>โลเคชั่น</th><th class="num">ช่อง</th><th class="num">ตรง(จบ)</th><th class="num">ต้องนับซ้ำ</th><th class="num">กำลังนับ</th><th class="num">ยังไม่นับ</th><th>จบแล้ว</th></tr></thead><tbody>' +
     keys.map(function (k) {
-      var g = G[k], p = g.n ? Math.round(g.ok * 100 / g.n) : 0, pok = g.n ? g.ok * 100 / g.n : 0, pb = g.n ? g.bad * 100 / g.n : 0, pp = g.n ? g.prog * 100 / g.n : 0;
+      var g = G[k], p = g.n ? Math.floor(g.ok * 100 / g.n) : 0, pok = g.n ? g.ok * 100 / g.n : 0, pb = g.n ? g.bad * 100 / g.n : 0, pp = g.n ? g.prog * 100 / g.n : 0;
       var z = function (n, c) { return n ? '<b class="' + c + '">' + n + '</b>' : '<span class="sdb-z">–</span>'; };
       return '<tr><td class="sp-dn">' + (k ? esc(k) : '<span class="muted">ไม่ระบุ</span>') + '</td><td class="num">' + g.n + '</td><td class="num">' + z(g.ok, 'c-ok') + '</td><td class="num">' + z(g.bad, 'c-rc') + '</td><td class="num">' + z(g.prog, 'c-prog') + '</td><td class="num">' + z(g.todo, '') + '</td>' +
         '<td class="sp-dp"><span class="sp-dbar"><i class="ok" style="width:' + pok + '%"></i><i class="rc" style="width:' + pb + '%"></i><i class="prog" style="width:' + pp + '%"></i></span><b>' + p + '%</b></td></tr>';
@@ -8177,7 +8177,7 @@ function tagDeptBreakHtml(T) {
   var keys = Object.keys(G).sort(function (a, b) { return (a ? 0 : 1) - (b ? 0 : 1) || G[b].n - G[a].n || (a < b ? -1 : 1); });
   return '<div class="sp-dept"><div class="sp-dh">🏢 แยกตามแผนก</div><table class="sp-dt"><thead><tr><th>แผนก</th><th class="num">กอง</th><th class="num">ตรง(จบ)</th><th class="num">ต้องนับซ้ำ</th><th class="num">กำลังนับ</th><th class="num">ยังไม่นับ</th><th>จบแล้ว</th></tr></thead><tbody>' +
     keys.map(function (d) {
-      var g = G[d], p = g.n ? Math.round(g.ok * 100 / g.n) : 0, pb = g.n ? g.bad * 100 / g.n : 0, pp = g.n ? g.prog * 100 / g.n : 0;
+      var g = G[d], p = g.n ? Math.floor(g.ok * 100 / g.n) : 0, pb = g.n ? g.bad * 100 / g.n : 0, pp = g.n ? g.prog * 100 / g.n : 0;
       var z = function (n, c) { return n ? '<b class="' + c + '">' + n + '</b>' : '<span class="sdb-z">–</span>'; };
       return '<tr><td class="sp-dn">' + (d ? esc(d) : '<span class="muted">ไม่ระบุ</span>') + '</td><td class="num">' + g.n + '</td><td class="num">' + z(g.ok, 'c-ok') + '</td><td class="num">' + z(g.bad, 'c-rc') + '</td><td class="num">' + z(g.prog, 'c-prog') + '</td><td class="num">' + z(g.todo, '') + '</td>' +
         '<td class="sp-dp"><span class="sp-dbar"><i class="ok" style="width:' + p + '%"></i><i class="rc" style="width:' + pb + '%"></i><i class="prog" style="width:' + pp + '%"></i></span><b>' + p + '%</b></td></tr>';
@@ -8189,10 +8189,10 @@ function stkProgHtml(x) {
   var bDone = 0, bProg = 0, bOk = 0; // คลัง (ช่องในผัง) แยกจากกอง/พาเลท
   Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.sc) return; if (b.marked) bDone++; else if (b.na) bProg++; if (b.marked && b.st === 'match') bOk++; });
   var nDone = T.done + bDone, nProg = T.prog + bProg;
-  var dPct = TOT ? Math.round(nDone / TOT * 100) : 0;
+  var dPct = TOT ? Math.floor(nDone * 100 / TOT) : 0;
   var nOk = T.ok;
   Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (b.sc && b.marked && b.st === 'match') nOk++; }); // นับเสร็จและตรง Kingdee (รวมช่องว่างที่ยืนยันแล้ว) = จบ
-  var okPct = TOT ? Math.round(nOk / TOT * 100) : 0;
+  var okPct = TOT ? Math.floor(nOk * 100 / TOT) : 0;
   // ความคืบหน้าแยกรอบ: รอบ 1 = ทุกช่องที่ Kingdee มีของ · รอบ k≥2 = เฉพาะช่องที่ต้องนับซ้ำถึงรอบนั้น (นับรอบก่อนหน้าแล้วไม่ตรง)
   var rdTot = {}, rdDone = {}, maxRd = 1;
   T.list.forEach(function (t) { for (var k = 1; k <= t.doneN; k++) rdDone[k] = (rdDone[k] || 0) + 1; for (var k2 = 2; k2 <= t.need; k2++) rdTot[k2] = (rdTot[k2] || 0) + 1; if (t.need > maxRd) maxRd = t.need; });
@@ -8205,7 +8205,7 @@ function stkProgHtml(x) {
   });
   var rdHtml = '';
   for (var ri = 1; ri <= maxRd; ri++) {
-    var rt = ri === 1 ? TOT : (rdTot[ri] || 0), rn = rdDone[ri] || 0, rp = rt ? Math.min(100, Math.round(rn * 100 / rt)) : 0; // รอบ 1 = ทุกช่อง · รอบ k≥2 = ช่องที่รอบก่อน ๆ ไม่ตรงกัน
+    var rt = ri === 1 ? TOT : (rdTot[ri] || 0), rn = rdDone[ri] || 0, rp = rt ? Math.min(100, Math.floor(rn * 100 / rt)) : 0; // รอบ 1 = ทุกช่อง · รอบ k≥2 = ช่องที่รอบก่อน ๆ ไม่ตรงกัน
     rdHtml += '<div class="stk-rd-line"><span class="stk-rd-chip kd-rd' + Math.min(ri, 4) + '">รอบที่ ' + ri + '</span>' +
       '<div class="stk-rd-bar"><i class="kd-rd' + Math.min(ri, 4) + '" style="width:' + rp + '%"></i></div>' +
       '<span class="stk-rd-pct"><b>' + rp + '%</b> <span class="muted small">' + rn.toLocaleString() + '/' + rt.toLocaleString() + '</span></span></div>';
@@ -8225,13 +8225,13 @@ function stkProgHtml(x) {
   function spHero(cls, title, done, prog, tot, ok, unit, extra) {
     var d = tot ? done * 100 / tot : 0, pr = tot ? prog * 100 / tot : 0, todo = Math.max(0, tot - done - prog);
     return '<div class="sp-card sp-hero sp-hero-' + cls + '">' +
-      '<div class="sp-ring" style="--p:' + d.toFixed(1) + ';--q:' + (d + pr).toFixed(1) + '"><div class="sp-ring-in"><b>' + (tot ? Math.round(d) : 0) + '<small>%</small></b><span>นับเสร็จ</span></div></div>' +
+      '<div class="sp-ring" style="--p:' + d.toFixed(1) + ';--q:' + (d + pr).toFixed(1) + '"><div class="sp-ring-in"><b>' + (tot ? Math.floor(done * 100 / tot) : 0) + '<small>%</small></b><span>นับเสร็จ</span></div></div>' +
       '<div class="sp-hero-t">' +
         '<div class="sp-h">' + title + '</div>' +
         '<div class="sp-big"><b>' + f(done) + '</b><span> / ' + f(tot) + ' ' + unit + '</span></div>' +
         '<div class="sp-bar"><i class="done" style="width:' + d + '%"></i><i class="prog" style="width:' + pr + '%"></i></div>' +
         '<div class="sp-leg"><span><i class="sp-dot done"></i>นับเสร็จ <b>' + f(done) + '</b></span><span><i class="sp-dot prog"></i>กำลังนับ <b>' + f(prog) + '</b></span><span><i class="sp-dot todo"></i>ยังไม่นับ <b>' + f(todo) + '</b></span></div>' +
-        '<div class="sp-fin">✅ ตรง' + (kdBase() === 'first' ? 'รอบแรก' : (cls === 'tag' ? 'กัน' : ' Kingdee')) + ' (จบ) <b>' + f(ok) + '</b> ' + unit + ' · ' + (tot ? Math.round(ok * 100 / tot) : 0) + '%</div>' + (extra || '') +
+        '<div class="sp-fin">✅ ตรง' + (kdBase() === 'first' ? 'รอบแรก' : (cls === 'tag' ? 'กัน' : ' Kingdee')) + ' (จบ) <b>' + f(ok) + '</b> ' + unit + ' · ' + (tot ? Math.floor(ok * 100 / tot) : 0) + '%</div>' + (extra || '') +
       '</div></div>';
   }
   var rdBox = maxRd > 1 ? '<div class="sp-card sp-rds"><div class="sp-h">🔁 ความคืบหน้าแยกตามรอบ<div class="sp-hint">รอบ 2 ขึ้นไป = เฉพาะช่องที่รอบก่อนยังไม่ตรง</div></div>' + rdHtml + '</div>' : '';
