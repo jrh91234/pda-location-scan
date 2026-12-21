@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261221-0705'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261221-0709'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -9348,6 +9348,16 @@ function kdRecsHtml(c, key) {
   var op = KD_RECS_OPEN[key]; if (op == null) op = dup ? 1 : 0;
   return '<details class="kd-recs" data-rk="' + esc(key || '') + '"' + (op ? ' open' : '') + '><summary class="small' + (dup ? ' kd-dup' : ' muted') + '">' + (dup ? '⚠ อาจบันทึกซ้ำ ' + dup + ' รายการ · ' : '') + 'ดูทีละรายการ (' + rs.length + ' ครั้ง)</summary>' + lines + '</details>';
 }
+// ตาราง "ยอดที่นับแต่ละครั้ง": สูงพอเห็น 5 รายการก่อนต้องเลื่อน (แถวสูงไม่เท่ากัน → วัดจริงหลังวาด) · ไม่เกิน 5 รายการ = ไม่ต้องเลื่อนในตาราง
+var KD_PASS_ROWS = 5;
+function kdPassFit() {
+  Array.prototype.forEach.call(document.querySelectorAll('.kd-scroll.kd-pass'), function (box) {
+    var tb = box.querySelector('tbody'), th = box.querySelector('thead'); if (!tb) return;
+    var rows = tb.children; if (rows.length <= KD_PASS_ROWS) { box.style.maxHeight = 'none'; return; }
+    var h = th ? th.offsetHeight : 0; for (var i = 0; i < KD_PASS_ROWS; i++) h += rows[i].offsetHeight;
+    box.style.maxHeight = Math.max(h + 4, window.innerHeight * 0.55) + 'px';
+  });
+}
 function kdPassHistHtml(loc) {
   if (!loc) return '';
   var BLD = stkBlindLoc(loc); // Blind count (แบบ H9): เห็นว่าครั้งไหนใครนับ แต่ยอดของคนอื่น = 🔒 ซ่อนยอด · ปุ่มแอดมินซ่อน
@@ -9373,7 +9383,8 @@ function kdPassHistHtml(loc) {
   });
   if (maxP < 1) return '';
   var ps = []; for (var i = 1; i <= maxP; i++) ps.push(i);
-  return '<div class="kd-loc"><div class="kd-loc-head"><span>🔢 ยอดที่นับแต่ละครั้ง</span></div><div class="kd-scroll"><table class="kd-table"><thead><tr><th>รหัส · Lot</th>' +
+  setTimeout(kdPassFit, 0);
+  return '<div class="kd-loc"><div class="kd-loc-head"><span>🔢 ยอดที่นับแต่ละครั้ง</span></div><div class="kd-scroll kd-pass"><table class="kd-table"><thead><tr><th>รหัส · Lot</th>' +
     ps.map(function (p) {
       var cl = closers[p];
       var adp = ((cnt.adopt || {})[loc] || [])[0] === p;
