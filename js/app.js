@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261221-0845'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261221-0851'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7172,25 +7172,38 @@ function stkDashRows(v) {
     var hay = (e.part + ' ' + e.name + ' ' + e.spec + ' ' + Object.keys(e.whs).join(' ')).toUpperCase();
     return q.every(function (w) { return hay.indexOf(w) >= 0; });
   });
+  if (SDB.sort === 'proc') rows.forEach(function (e) { e.proc = bomProc(e.part); });
   function byTxt(f) { return function (a, b) { var x = String(a[f] || ''), y = String(b[f] || ''); return (x ? 0 : 1) - (y ? 0 : 1) || x.localeCompare(y, 'th', { numeric: true, sensitivity: 'base' }) || (a.part < b.part ? -1 : 1); }; } // ว่างไว้ท้าย
   return rows.sort(SDB.sort === 'part' ? function (a, b) { return a.part < b.part ? -1 : 1; }
     : SDB.sort === 'name' ? byTxt('name') : SDB.sort === 'spec' ? byTxt('spec')
+    : SDB.sort === 'proc' ? function (a, b) { return a.proc[0] - b.proc[0] || byTxt('name')(a, b); }
     : SDB.sort === 'k' ? function (a, b) { return b.k - a.k || (a.part < b.part ? -1 : 1); }
     : function (a, b) { return (a.n ? 0 : 1) - (b.n ? 0 : 1) || Math.abs(b.n ? b.diff : b.k) - Math.abs(a.n ? a.diff : a.k) || (a.part < b.part ? -1 : 1); }); // นับแล้วขึ้นก่อน (Diff มากสุด) แล้วค่อยยังไม่นับ
 }
-function sdbSortOpts() { return '<option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option><option value="name"' + (SDB.sort === 'name' ? ' selected' : '') + '>เรียง: ชื่อพาร์ท</option><option value="spec"' + (SDB.sort === 'spec' ? ' selected' : '') + '>เรียง: Spec</option>'; }
+// ขั้นตอนผลิตจาก BOM (Default Issuing Warehouse = คลังที่รอเข้าขั้นตอนถัดไป) → [ลำดับ, ป้ายสั้น] · ไม่มีใน BOM ไว้ท้าย
+var BOM_PROC = [['Raw Material', 'วัตถุดิบ'], ['Purchased parts', 'ของซื้อ'], ['Customer Supplied', 'ลูกค้าส่งมา'], ['Waiting Stamping', 'รอปั๊ม'], ['Waiting Bending', 'รอพับ'],
+  ['Waiting Welding', 'รอเชื่อม'], ['Waiting Outsourcing', 'รอส่งนอก'], ['After Plating', 'ชุบแล้ว'], ['Waiting Powder Coating', 'รอพ่นสี'], ['Waiting CNC', 'รอ CNC'],
+  ['Waiting Assembly', 'รอประกอบ'], ['Automobile Semi-finished Product Warehouse-Waiting Packaging', 'รอแพ็ค Auto'], ['Electric Semi-finished Product Warehouse-Waiting Packaging', 'รอแพ็ค ไฟฟ้า'],
+  ['Aluminum Die Casting Semi-Finished Product Warehouse-Waiting Packaging', 'รอแพ็ค ADC'], ['Waiting Packaging', 'รอแพ็ค']];
+function bomProc(code) {
+  var wh = (bomInfo(code) || {}).wh || '';
+  if (wh) for (var i = 0; i < BOM_PROC.length; i++) if (wh.indexOf(BOM_PROC[i][0]) >= 0) return [i, BOM_PROC[i][1]];
+  return wh ? [BOM_PROC.length, wh] : [BOM_PROC.length + 1, ''];
+}
+function sdbProcTag(e) { return SDB.sort === 'proc' && e.proc && e.proc[1] ? ' <span class="sdb-proc">' + esc(e.proc[1]) + '</span>' : ''; }
+function sdbSortOpts() { return '<option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option><option value="name"' + (SDB.sort === 'name' ? ' selected' : '') + '>เรียง: ชื่อพาร์ท</option><option value="spec"' + (SDB.sort === 'spec' ? ' selected' : '') + '>เรียง: Spec</option><option value="proc"' + (SDB.sort === 'proc' ? ' selected' : '') + '>เรียง: ขั้นตอน (BOM)</option>'; }
 function sdbCompact() { return !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches); }
 function stkDashRowHtml(e, i) {
   var z = function (n) { return n ? kdFmt(n) : '<span class="sdb-z">–</span>'; };
   if (sdbCompact()) return '<tr class="sdbr-' + e.st + '"><td class="sdb-no">' + (i + 1) + '</td>' +
-    '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + (e.name ? '<div class="sdb-name">' + esc(e.name) + '</div>' : '') + (SDB.sort === 'spec' && e.spec ? '<div class="sdb-name mono">' + esc(e.spec) + '</div>' : '') + '</td>' +
+    '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + sdbProcTag(e) + (e.name ? '<div class="sdb-name">' + esc(e.name) + '</div>' : '') + (SDB.sort === 'spec' && e.spec ? '<div class="sdb-name mono">' + esc(e.spec) + '</div>' : '') + '</td>' +
     '<td class="num sdb-tot">' + kdFmt(e.k) + '</td><td class="num sdb-tot">' + (e.n ? kdFmt(e.a) : '<span class="sdb-z">–</span>') + '</td>' +
     '<td class="num sdb-diff">' + (e.n ? '<b>' + (e.diff > 0 ? '+' : '') + kdFmt(e.diff) + '</b>' : '<span class="sdb-z">–</span>') + '<div class="sdb-unit">' + esc(e.unit) + ' ' + SDB_ST[e.st][0] + '</div></td></tr>';
   var whs = Object.keys(e.whs), wc = whs.map(function (w) { var c = whCk(w); return c ? c[0] : kdPubWhShort(w); });
   var pct = e.k > 0 ? Math.min(100, Math.round(e.a / e.k * 100)) : (e.a ? 100 : 0);
   var nk = Object.keys(e.locs).length, nc = Object.keys(e.clocs).length;
   return '<tr class="sdbr-' + e.st + '"><td class="sdb-no">' + (i + 1) + '</td>' +
-    '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + (e.name ? '<div class="sdb-name" title="' + esc(e.name + (e.spec ? ' · ' + e.spec : '')) + '">' + esc(e.name) + (e.spec ? ' <span class="kd-spec">' + esc(e.spec) + '</span>' : '') + '</div>' : '') + '</td>' +
+    '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + sdbProcTag(e) + (e.name ? '<div class="sdb-name" title="' + esc(e.name + (e.spec ? ' · ' + e.spec : '')) + '">' + esc(e.name) + (e.spec ? ' <span class="kd-spec">' + esc(e.spec) + '</span>' : '') + '</div>' : '') + '</td>' +
     '<td class="sdb-wh" title="' + esc(whs.map(kdPubWhShort).join('\n')) + '">' + (sdbTvOn() ? esc(wc.join(', ')) : esc(wc.slice(0, 2).join(', ')) + (wc.length > 2 ? ' <span class="muted">+' + (wc.length - 2) + '</span>' : '')) + '</td>' +
     '<td class="num sdb-k">' + z(e.kLoc) + '</td><td class="num sdb-k">' + z(e.kPub) + '</td><td class="num sdb-k sdb-tot">' + kdFmt(e.k) + '</td>' +
     '<td class="num sdb-a">' + (e.n ? z(e.aLoc) : '') + '</td><td class="num sdb-a">' + (e.n ? z(e.aPub) : '') + '</td><td class="num sdb-a">' + (e.n ? z(e.aTag) : '') + '</td>' +
