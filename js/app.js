@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261221-1502'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261221-1541'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -1109,7 +1109,7 @@ function saveDraft() {
   if (stMode && kdLocDone(S.location)) { beep(false); setMsg('err', '✅ ' + esc(S.location) + ' ตรงกันแล้ว จบงาน — ไม่ต้องนับเพิ่ม'); return; }
   if (stMode && kdRoundEnded()) { beep(false); setMsg('err', esc(KD_ENDED_MSG)); return; }
   if (stMode && kdSameCounter(S.location)) { beep(false); setMsg('err', kdSameMsg(S.location)); return; }
-  if (stMode && !(d.scan_id && photosFor(d.scan_id, d).length)) {
+  if (stMode && !stkPhotoOff() && !(d.scan_id && photosFor(d.scan_id, d).length)) {
     beep(false); setMsg('err', '📷 นับสต๊อกต้องถ่ายรูปแนบอย่างน้อย 1 รูปก่อนบันทึก');
     var cb = $('dCam'); if (cb) { cb.classList.add('warn'); cb.focus(); }
     return;
@@ -6415,6 +6415,18 @@ function stockOutsSig() { var o = (KD.count && KD.count.outs) || []; return o.le
 function stkBlind() { return !adminOn() && !KD.viewRound && !stkBlindOff(); }
 // แอดมินปลดโหมด blind ให้ทุกคนในรอบนี้ (เก็บที่เซิร์ฟเวอร์ใน round.blindOff · ทุกเครื่องได้ตามรอบซิงก์)
 function stkBlindOff() { var r = KD.count && KD.count.round; return !!(r && r.blindOff); }
+// แอดมินปิดการบังคับถ่ายรูปตอนนับสต๊อก (เก็บที่เซิร์ฟเวอร์ใน round.photoOff · ทุกเครื่องได้ตามรอบซิงก์)
+function stkPhotoOff() { var r = KD.count && KD.count.round; return !!(r && r.photoOff); }
+function stkPhotoToggle(off) {
+  if (!S.user) { openUserModal(); return; }
+  confirmModal(off ? '📷 ปิดการบังคับถ่ายรูป?' : '📷 กลับมาบังคับถ่ายรูป?',
+    off ? 'ทุกคนบันทึกยอดนับ / ปิดช่องว่างได้โดยไม่ต้องถ่ายรูป (ยังถ่ายแนบได้ตามปกติ) · มีผลกับทุกเครื่องภายในไม่กี่วินาที' : 'ทุกรายการนับและช่องว่างต้องถ่ายรูปแนบอย่างน้อย 1 รูปก่อนบันทึกอีกครั้ง',
+    off ? 'ปิดการบังคับ' : 'บังคับถ่ายรูป', function () {
+      api('setRoundPhoto', off, S.user, ADMIN_PIN).then(function (d) {
+        setKdCount(d); kdRefreshViews(); render(); toast(off ? '📷 ปิดการบังคับถ่ายรูปแล้ว' : '📷 กลับมาบังคับถ่ายรูปแล้ว');
+      }, function (err) { toast(err.message, 3500); });
+    });
+}
 function stkBlindToggle(off) {
   if (!S.user) { openUserModal(); return; }
   confirmModal(off ? '👁 ปลดโหมด Blind ให้ทุกคน?' : '🙈 กลับมาใช้โหมด Blind?',
@@ -7963,6 +7975,7 @@ function stockTopHtml() {
     '<div class="small muted stock-how stk-help">ขั้นตอน: <b>1</b> แตะช่อง (หรือสแกน QR ช่อง / สแกน-พิมพ์ชื่อพาร์ทในช่องค้นหา) แล้วสแกนของได้เลย (บันทึกลงชีท <code>CountScans</code> แยกต่างหาก ไม่กระทบยอดเก่า) → <b>2</b> กด "✔ สแกนครบ นับช่องนี้เสร็จ" → <b>3</b> ช่องที่ไม่ตรงไปอยู่ใน 🔁 ต้องนับซ้ำ</div>' +
     (stkBlind() ? '<div class="msg small blind-note">🙈 <b>โหมด blind</b> — ทุกคนเห็นยอด Kingdee แต่เห็นเฉพาะยอดที่ตัวเองนับ (ไม่เห็นยอดของกันและกัน) · รายงาน / ยอดของคนอื่น เห็นได้เฉพาะแอดมิน (กด 🔒 ที่หัวแอป)</div>'
       : (stkBlindOff() && !KD.viewRound ? '<div class="msg small">👁 แอดมินปลดโหมด Blind แล้ว — ทุกคนเห็นยอดที่คนอื่นนับ / รายงาน' + (KD.count.round.blindBy ? ' (โดย ' + esc(KD.count.round.blindBy) + ')' : '') + '</div>' : '')) +
+    (stkPhotoOff() && !KD.viewRound ? '<div class="msg small">📷 แอดมินปิดการบังคับถ่ายรูปแล้ว — บันทึกยอดนับได้โดยไม่ต้องถ่ายรูป' + (KD.count.round.photoBy ? ' (โดย ' + esc(KD.count.round.photoBy) + ')' : '') + '</div>' : '') +
     '<button type="button" class="btn stk-dash-btn" id="stkDashBtn">📊 Dashboard — ยอดรวมต่อพาร์ท (Kingdee vs นับได้)</button>' +
     (KD.count && KD.count.round && !KD.viewRound ? '<button type="button" class="btn stk-out-btn" id="stkOutBtn">📤 ตัดยอดออกหลังนับ (ขาย / เบิก)' + (stockOuts().length ? ' <span class="badge">' + stockOuts().length + '</span>' : '') + '</button>' : '') +
     '<button type="button" class="btn primary stk-pick" id="stkPick">📍 เลือก Location ที่จะนับ' + (S.location ? ' <span class="muted small">(ล่าสุด ' + esc(S.location) + ')</span>' : '') + '</button>' +
@@ -8184,6 +8197,7 @@ function renderKdRound() {
           '<button class="btn small" id="kdRoundsHist">🗂 รอบที่ผ่านมา</button>',
           '<button class="btn small" id="kdBaseBtn">⚖ เทียบกับ: <b>' + (kdBase() === 'first' ? 'รอบแรก' : 'Kingdee') + '</b></button>',
           STK && r && !KD.viewRound && adminOn() ? '<button class="btn small" id="stkSpotBtn">🎯 สุ่มเช็ค' + (Object.keys(spotMap()).length ? ' <span class="badge">' + Object.keys(spotMap()).length + '</span>' : '') + '</button>' : '',
+          STK && r && !KD.viewRound && adminOn() ? '<button class="btn small" id="kdPhotoTgl" data-off="' + (stkPhotoOff() ? '0' : '1') + '">' + (stkPhotoOff() ? '📷 กลับมาบังคับถ่ายรูป' : '📷 ปิดบังคับถ่ายรูป') + '</button>' : '',
           STK && r && !KD.viewRound && adminOn() ? '<button class="btn small" id="kdBlindTgl" data-off="' + (stkBlindOff() ? '0' : '1') + '">' + (stkBlindOff() ? '🙈 กลับมาใช้ Blind' : '👁 ปลด Blind ให้ทุกคน') + '</button>' : '']) +
         g('รายงาน', ['<button class="btn small primary" id="kdExportStock">⬇ Excel นับสต๊อก</button>',
           STK ? '<button class="btn small" id="kdStkReport">📊 รายงานการนับ</button>' : '',
@@ -8207,6 +8221,7 @@ function renderKdRound() {
     var c = $('stkTagCard'); if (c) { c.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(function () { if ($('tagNo')) $('tagNo').focus(); }, 400); }
   };
   if ($('kdBaseBtn')) $('kdBaseBtn').onclick = openKdBase;
+  if ($('kdPhotoTgl')) $('kdPhotoTgl').onclick = function () { stkPhotoToggle(this.getAttribute('data-off') === '1'); };
   if ($('kdBlindTgl')) $('kdBlindTgl').onclick = function () { stkBlindToggle(this.getAttribute('data-off') === '1'); };
   if ($('kdExportStock')) $('kdExportStock').onclick = openExportStockPick;
   if ($('stkHelpBtn')) stkHelpInit();
@@ -10038,11 +10053,11 @@ function kdConfirmEmpty(loc, pass, go) {
   beep(false);
   // บังคับถ่ายรูปช่องว่างเป็นหลักฐาน (รูปผูกกับ scan_id พิเศษ EMPTY~ช่อง~ครั้งที่~id)
   // กอง/พาเลท (TAG-): รูปไม่บังคับ · ช่องในคลังยังบังคับเหมือนเดิม
-  var sid = 'EMPTY~' + loc + '~' + pass + '~' + uid(), needPh = !isTagLoc(loc);
+  var sid = 'EMPTY~' + loc + '~' + pass + '~' + uid(), needPh = !isTagLoc(loc) && !stkPhotoOff();
   openModal('<h3>⚠ ยังไม่มีการบันทึกยอดเลย</h3>' +
     '<p>' + esc(virtName(loc)) + ' · <b>' + esc(kdPassText(pass)) + '</b> ยังไม่มีรายการที่สแกน/บันทึก</p>' +
     '<p><b>ไม่พบพาร์ทในช่องนี้ (ช่องว่าง) ใช่หรือไม่?</b><br><span class="small muted">ถ้าใช่ จะปิดครั้งนี้เป็น "ไม่พบของ" — ถ้ายังไม่ได้สแกน ให้กดกลับไปสแกนก่อน</span></p>' +
-    '<div class="draft-photo"><button type="button" class="btn" id="ceCam">📷 ถ่ายรูป' + (needPh ? 'ช่องว่าง (บังคับ)' : 'กองว่าง (ไม่บังคับ)') + '</button> <span id="ceN" class="small muted">ยังไม่มีรูป</span></div>' +
+    '<div class="draft-photo"><button type="button" class="btn" id="ceCam">📷 ถ่ายรูป' + (needPh ? 'ช่องว่าง (บังคับ)' : (isTagLoc(loc) ? 'กองว่าง' : 'ช่องว่าง') + ' (ไม่บังคับ)') + '</button> <span id="ceN" class="small muted">ยังไม่มีรูป</span></div>' +
     '<div class="actions"><button class="btn primary" id="ceYes"' + (needPh ? ' disabled' : '') + '>✔ ใช่ ไม่พบพาร์ท ปิดได้เลย</button><button class="btn" id="ceNo">กลับไปสแกน</button></div>');
   function cnt() { return S.photoQueue.filter(function (q) { return q.scan_id === sid; }).length; }
   function upd() {
