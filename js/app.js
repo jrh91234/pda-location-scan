@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261221-1318'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261221-1328'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7408,7 +7408,8 @@ function renderStockDash() {
     '<details class="sdb-info"><summary>🕘 Kingdee ' + esc(kdSnapText() || '-') + (r ? ' · รอบเริ่ม ' + esc(String(r.start || '').slice(0, 16)) : ' · ยังไม่ได้เปิดรอบนับ') + ' <span class="sdb-i">ⓘ</span></summary>' +
       '<div>ยอด Kingdee รวมทุก Lot ทุกช่อง และ Public area ทุกคลัง · ยอดนับได้บวกเพิ่มทุกครั้งที่สแกน (ช่องที่นับซ้ำใช้ยอดครั้งล่าสุด)</div></details>' +
     '<div class="sdb-cols"><div class="sdb-col">' +
-    '<div class="sdb-sec">📍 ความคืบหน้าต่อช่อง</div>' + '<div class="sdb-prog">' + stkProgHtml(kdCompute()).html + '</div>' +
+    (function () { var sp = stkProgHtml(kdCompute(), { ringOut: true }); // วงแหวน % อยู่เหนือกรอบ ข้างหัวข้อ
+      return '<div class="sdb-sec sdb-sec-ring"><span>📍 ความคืบหน้าต่อช่อง</span>' + sp.ring + '</div>' + '<div class="sdb-prog">' + sp.html + '</div>'; })() +
     '</div><div class="sdb-col">' +
     '<div class="sdb-sec">📦 ยอดรวมต่อพาร์ท</div>' +
     '<div class="stats sdb-stats"><div><b>' + c.all.toLocaleString('en-US') + '</b><span>พาร์ททั้งหมด</span></div>' +
@@ -8629,7 +8630,8 @@ function tagDeptBreakHtml(T) {
     }).join('') + '</tbody></table></div>';
 }
 // การ์ดความคืบหน้านับสต๊อก (ใช้ทั้งผังนับสต๊อกและ Dashboard) → { html, nOk }
-function stkProgHtml(x) {
+function stkProgHtml(x, opt) {
+  opt = opt || {};
   var s = x.sum, T = tagProgStats(), TOT = s.kBins + T.n; // รวมกอง/พาเลทที่ Active แล้ว (หรือเริ่มนับแล้ว)
   var bDone = 0, bProg = 0, bOk = 0; // คลัง (ช่องในผัง) แยกจากกอง/พาเลท
   Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (!b.sc) return; if (b.marked) bDone++; else if (b.na) bProg++; if (b.marked && b.st === 'match') bOk++; });
@@ -8667,10 +8669,15 @@ function stkProgHtml(x) {
     return '<div class="sp-tile sp-' + cls + '"><div class="sp-tn"><span class="sp-ti">' + ico + '</span>' + f(n) + '</div><div class="sp-tl">' + label + '</div>' + (sub ? '<div class="sp-ts">' + sub + '</div>' : '') + '</div>';
   };
   // การ์ดวงแหวน: นับเสร็จ / กำลังนับ / ยังไม่นับ + ตรง(จบ) · ใช้แยกคลัง กับ กอง/พาเลท
-  function spHero(cls, title, done, prog, tot, ok, unit, extra) {
+  function spRing(done, prog, tot) {
+    var d = tot ? done * 100 / tot : 0, pr = tot ? prog * 100 / tot : 0;
+    return '<div class="sp-ring" style="--p:' + d.toFixed(1) + ';--q:' + (d + pr).toFixed(1) + '"><div class="sp-ring-in"><b>' + (tot ? Math.floor(done * 100 / tot) : 0) + '<small>%</small></b><span>นับเสร็จ</span></div></div>';
+  }
+  // opt.ringOut (Dashboard): วงแหวนคลังไม่อยู่ในการ์ด → คืนแยกใน .ring ให้วางเหนือกรอบ
+  function spHero(cls, title, done, prog, tot, ok, unit, extra, noRing) {
     var d = tot ? done * 100 / tot : 0, pr = tot ? prog * 100 / tot : 0, todo = Math.max(0, tot - done - prog);
     return '<div class="sp-card sp-hero sp-hero-' + cls + '">' +
-      '<div class="sp-ring" style="--p:' + d.toFixed(1) + ';--q:' + (d + pr).toFixed(1) + '"><div class="sp-ring-in"><b>' + (tot ? Math.floor(done * 100 / tot) : 0) + '<small>%</small></b><span>นับเสร็จ</span></div></div>' +
+      (noRing ? '' : spRing(done, prog, tot)) +
       '<div class="sp-hero-t">' +
         '<div class="sp-h">' + title + '</div>' +
         '<div class="sp-big"><b>' + f(done) + '</b><span> / ' + f(tot) + ' ' + unit + '</span></div>' +
@@ -8681,7 +8688,7 @@ function stkProgHtml(x) {
   }
   var rdBox = maxRd > 1 ? '<div class="sp-card sp-rds"><div class="sp-h">🔁 ความคืบหน้าแยกตามรอบ<div class="sp-hint">รอบ 2 ขึ้นไป = เฉพาะช่องที่รอบก่อนยังไม่ตรง</div></div>' + rdHtml + '</div>' : '';
   var html = '<div class="sp">' +
-    spHero('wh', '🏬 คลัง (ช่องในผัง)', bDone, bProg, s.kBins, bOk, 'ช่อง', whZoneBreakHtml(x)) +
+    spHero('wh', '🏬 คลัง (ช่องในผัง)', bDone, bProg, s.kBins, bOk, 'ช่อง', whZoneBreakHtml(x), opt.ringOut) +
     '<div class="sp-tiles">' +
       tile('ok', '🟢', s.match, 'ตรง') + tile('diff', '🟡', s.diff, 'ไม่ตรง') + tile('miss', '🔴', s.missing, 'หาไม่เจอ') + tile('extra', '🟣', s.extra, 'เกิน') +
       (s.recount || s.fixed ? '<div class="sp-rcbar">🔁 ต้องนับซ้ำ <b>' + f(s.recount) + '</b> ช่อง<span class="sp-rcok">นับซ้ำจนตรงแล้ว <b>' + f(s.fixed) + '</b></span></div>' : '') +
@@ -8699,7 +8706,7 @@ function stkProgHtml(x) {
     (MAP.err ? '<div class="err-text small">อัปเดตผังไม่ได้: ' + esc(MAP.err) + '</div>' : '') +
     (!KD.rows.length && !KD.loading ? '<div class="err-text small">ยังไม่มียอด Kingdee</div>' : '') +
   '</div>';
-  return { html: html, nOk: nOk };
+  return { html: html, nOk: nOk, ring: opt.ringOut ? spRing(bDone, bProg, s.kBins) : '' };
 }
 // เลือกคลัง (Warehouse ของ Kingdee) บนผัง: ช่องที่ไม่มีของจากคลังที่เลือกจะจางลง
 var KDW = { wh: store('pda_kd_wh') || '', sig: '', locs: {}, list: [] };
