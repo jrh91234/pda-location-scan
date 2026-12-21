@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261221-1328'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261221-1335'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -8669,9 +8669,18 @@ function stkProgHtml(x, opt) {
     return '<div class="sp-tile sp-' + cls + '"><div class="sp-tn"><span class="sp-ti">' + ico + '</span>' + f(n) + '</div><div class="sp-tl">' + label + '</div>' + (sub ? '<div class="sp-ts">' + sub + '</div>' : '') + '</div>';
   };
   // การ์ดวงแหวน: นับเสร็จ / กำลังนับ / ยังไม่นับ + ตรง(จบ) · ใช้แยกคลัง กับ กอง/พาเลท
-  function spRing(done, prog, tot) {
+  function spRing(done, prog, tot, lab, cls) {
     var d = tot ? done * 100 / tot : 0, pr = tot ? prog * 100 / tot : 0;
-    return '<div class="sp-ring" style="--p:' + d.toFixed(1) + ';--q:' + (d + pr).toFixed(1) + '"><div class="sp-ring-in"><b>' + (tot ? Math.floor(done * 100 / tot) : 0) + '<small>%</small></b><span>นับเสร็จ</span></div></div>';
+    return '<div class="sp-ring' + (cls ? ' ' + cls : '') + '" style="--p:' + d.toFixed(1) + ';--q:' + (d + pr).toFixed(1) + '"><div class="sp-ring-in"><b>' + (tot ? Math.floor(done * 100 / tot) : 0) + '<small>%</small></b><span>' + (lab || 'นับเสร็จ') + '</span></div></div>';
+  }
+  // Dashboard: ช่องในผัง (ไม่รวมกอง/พาเลท) นับ 2 รอบเต็ม · รอบ 1 = ทุกช่องกดนับเสร็จครั้งที่ 1 · รอบ 2 = ทุกช่องนับซ้ำ (ครั้งที่ 2) เสร็จ · แต่ละรอบ 0–100%
+  function spRings2() {
+    var b2 = 0;
+    Object.keys(x.bins).forEach(function (c) { var b = x.bins[c]; if (b.sc && b.marked && b.marked2 && b.marked2.length) b2++; });
+    var cap = function (n) { return '<div class="sp-rcap"><b>' + f(n) + '</b> / ' + f(s.kBins) + '</div>'; };
+    return '<div class="sp-rings">' +
+      '<div class="sp-rwrap">' + spRing(bDone, bProg, s.kBins, 'รอบ 1') + cap(bDone) + '</div>' +
+      '<div class="sp-rwrap">' + spRing(b2, 0, s.kBins, 'รอบ 2', 'sp-ring-r2') + cap(b2) + '</div></div>';
   }
   // opt.ringOut (Dashboard): วงแหวนคลังไม่อยู่ในการ์ด → คืนแยกใน .ring ให้วางเหนือกรอบ
   function spHero(cls, title, done, prog, tot, ok, unit, extra, noRing) {
@@ -8706,7 +8715,7 @@ function stkProgHtml(x, opt) {
     (MAP.err ? '<div class="err-text small">อัปเดตผังไม่ได้: ' + esc(MAP.err) + '</div>' : '') +
     (!KD.rows.length && !KD.loading ? '<div class="err-text small">ยังไม่มียอด Kingdee</div>' : '') +
   '</div>';
-  return { html: html, nOk: nOk, ring: opt.ringOut ? spRing(bDone, bProg, s.kBins) : '' };
+  return { html: html, nOk: nOk, ring: opt.ringOut ? spRings2() : '' };
 }
 // เลือกคลัง (Warehouse ของ Kingdee) บนผัง: ช่องที่ไม่มีของจากคลังที่เลือกจะจางลง
 var KDW = { wh: store('pda_kd_wh') || '', sig: '', locs: {}, list: [] };
