@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261221-2058'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261221-2126'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -8258,6 +8258,29 @@ function openCountRounds() {
     Array.prototype.forEach.call(el.querySelectorAll('[data-crv]'), function (b) { b.onclick = function () { viewCountRound(d.rounds[Number(b.getAttribute('data-crv'))], b); }; });
   }, function (err) { var el = $('crBody'); if (el) el.innerHTML = '<div class="err-text">' + esc(err.message) + '</div>'; });
 }
+// ช่วงเวลาส่งออก (เวลาที่นับ): วันที่เริ่ม/เวลาเริ่ม → วันที่สิ้นสุด/เวลาสิ้นสุด · ว่างทั้งหมด = ทั้งหมด
+// มีวันที่ = ช่วงต่อเนื่อง (ไม่ใส่เวลา → 00:00 / 23:59) · ใส่แต่เวลา = ช่วงเวลาเดียวกันของทุกวัน
+function xpRangeRead() {
+  var g = function (id) { var e = $(id); return e ? String(e.value || '').trim() : ''; };
+  var r = { df: g('xpDf'), tf: g('xpTf'), dt: g('xpDt'), tt: g('xpTt') };
+  return r.df || r.tf || r.dt || r.tt ? r : null;
+}
+function xpRangeFn(r) {
+  if (!r) return function () { return true; };
+  if (r.df || r.dt) {
+    var lo = (r.df || '0000-00-00') + ' ' + (r.tf || '00:00'), hi = (r.dt || '9999-99-99') + ' ' + (r.tt || '23:59');
+    return function (at) { at = String(at || '').slice(0, 16); return at >= lo && at <= hi; };
+  }
+  var a = r.tf || '00:00', b = r.tt || '23:59';
+  return function (at) { var t = String(at || '').slice(11, 16); return a <= b ? t >= a && t <= b : t >= a || t <= b; }; // ข้ามเที่ยงคืนได้ เช่น 20:00–08:00
+}
+function xpRangeText(r) {
+  if (!r) return 'ทั้งหมด';
+  var th = function (d) { return d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : ''; };
+  if (r.df || r.dt) return (r.df ? th(r.df) + ' ' + (r.tf || '00:00') : 'เริ่มรอบ') + ' – ' + (r.dt ? th(r.dt) + ' ' + (r.tt || '23:59') : 'ล่าสุด');
+  return 'ทุกวัน เวลา ' + (r.tf || '00:00') + ' – ' + (r.tt || '23:59');
+}
+function xpRangeTag(r) { return r ? '_' + [r.df, r.tf, r.dt, r.tt].map(function (x) { return String(x || '').replace(/[^0-9]/g, ''); }).filter(String).join('-') : ''; }
 // ⬇ Excel นับสต๊อก: เลือกรอบนับก่อนส่งออก · รอบปัจจุบัน = รายงานเต็ม (เทียบ Kingdee) หรือรายการนับ · รอบเก่า = รายการนับของรอบนั้น
 function openExportStockPick() {
   openModal('<h3>⬇ Excel นับสต๊อก — เลือกรอบนับ</h3><div id="xpBody" class="center muted pad">กำลังโหลดรอบนับ…</div>' +
@@ -8271,6 +8294,10 @@ function openExportStockPick() {
     if (!rounds.length) { el.innerHTML = '<div class="muted">ยังไม่มีรอบนับ</div>'; return; }
     el.className = '';
     el.innerHTML = '<p class="small muted">รายงานเต็ม (เทียบ Kingdee) ทำได้เฉพาะรอบปัจจุบัน เพราะใช้ยอด Kingdee ล่าสุด · รอบเก่าส่งออกเป็นรายการที่นับได้ของรอบนั้น</p>' +
+      '<div class="xp-rng"><div class="xp-rh">🕒 ช่วงเวลาที่นับ <span class="small muted">(ไม่เลือก = ทั้งหมด)</span> <button type="button" class="btn small" id="xpClr">ทั้งหมด</button></div>' +
+        '<div class="xp-row"><span>ตั้งแต่</span><input type="date" id="xpDf" class="field"><input type="time" id="xpTf" class="field"></div>' +
+        '<div class="xp-row"><span>ถึง</span><input type="date" id="xpDt" class="field"><input type="time" id="xpTt" class="field"></div>' +
+        '<div class="small muted" id="xpRt">ส่งออก: ทั้งหมด</div></div>' +
       '<div class="find-list cr-list">' + rounds.map(function (r, i) {
         var isCur = r.current || r.start === cur;
         return '<div class="cr-item' + (isCur ? ' cur' : '') + '"><div><b>' + esc(r.name || '(ไม่ได้ตั้งชื่อรอบ)') + '</b>' + (isCur ? ' <span class="tag">รอบปัจจุบัน</span>' : '') +
@@ -8278,23 +8305,27 @@ function openExportStockPick() {
           '<div class="cr-act">' + (isCur ? '<button class="btn small primary" data-xpfull="1">⬇ รายงานเต็ม</button>' : '') +
           '<button class="btn small" data-xpi="' + i + '">⬇ รายการนับ</button></div></div>';
       }).join('') + '</div>';
-    Array.prototype.forEach.call(el.querySelectorAll('[data-xpfull]'), function (b) { b.onclick = function () { closeModal(); exportStockCount(); }; });
-    Array.prototype.forEach.call(el.querySelectorAll('[data-xpi]'), function (b) { b.onclick = function () { exportCountRound(rounds[Number(b.getAttribute('data-xpi'))], b); }; });
+    function rt() { var e = $('xpRt'); if (e) e.textContent = 'ส่งออก: ' + xpRangeText(xpRangeRead()); }
+    ['xpDf', 'xpTf', 'xpDt', 'xpTt'].forEach(function (id) { $(id).onchange = rt; $(id).oninput = rt; });
+    $('xpClr').onclick = function () { ['xpDf', 'xpTf', 'xpDt', 'xpTt'].forEach(function (id) { $(id).value = ''; }); rt(); };
+    Array.prototype.forEach.call(el.querySelectorAll('[data-xpfull]'), function (b) { b.onclick = function () { var rg = xpRangeRead(); closeModal(); exportStockCount(rg); }; });
+    Array.prototype.forEach.call(el.querySelectorAll('[data-xpi]'), function (b) { b.onclick = function () { exportCountRound(rounds[Number(b.getAttribute('data-xpi'))], b, xpRangeRead()); }; });
   }, function (err) { var el = $('xpBody'); if (el) el.innerHTML = '<div class="err-text">' + esc(err.message) + '</div>'; });
 }
-function exportCountRound(r, btn) {
+function exportCountRound(r, btn, rg) {
   btn.disabled = true;
+  var inR = xpRangeFn(rg);
   Promise.all([loadScriptOnce(XLSX_URL), api('getCountScans', r.start), loadRptIdx()]).then(function (res) {
     btn.disabled = false;
-    var rows = res[1].items.map(function (it) {
+    var rows = res[1].items.filter(function (it) { return inR(it[3]); }).map(function (it) {
       return rptExtra({ 'Location': it[0], 'ครั้งที่นับ': it[10], 'รหัสสินค้า': it[1], 'Lot': it[2], 'Pkg': itPkg({ qr: String(it[9] || '') }), 'จำนวน': it[4], 'หน่วย': it[5], 'คนนับ': it[6], 'เวลานับ': it[3], 'หมายเหตุ': String(it[13] || ''), 'QR': it[9], 'สถานะ Report (Kingdee)': rptStatus(it[1], it[2])[0], 'เลข Report': rptStatus(it[1], it[2])[1] }, it[1], [it[2]]);
     }).sort(function (a, b) { return a.Location < b.Location ? -1 : a.Location > b.Location ? 1 : a['ครั้งที่นับ'] - b['ครั้งที่นับ']; });
     var cw = rptAfterLot(rows, [12, 10, 16, 14, 10, 8, 16, 16, 30, 28]);
     var wb = XLSX.utils.book_new(), ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Location': '(ไม่มีรายการ)' }]);
     ws['!cols'] = cw.map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws, 'รายการนับ');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['รอบ', r.name || ''], ['เริ่ม', r.start], ['รายการ', r.items], ['ช่อง', r.locs], ['คนนับ', r.by.join(', ')], ['ข้อมูล Report ณ', rptSnapText()], ['ส่งออกโดย', S.user || ''], ['เวลา', new Date().toLocaleString('th-TH')]]), 'สรุป');
-    XLSX.writeFile(wb, 'นับสต๊อก_รอบ_' + String(r.start).replace(/[^0-9]/g, '').slice(0, 12) + '.xlsx');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['รอบ', r.name || ''], ['เริ่ม', r.start], ['รายการ', r.items], ['ช่อง', r.locs], ['คนนับ', r.by.join(', ')], ['ข้อมูล Report ณ', rptSnapText()], ['ช่วงเวลาที่นับ', xpRangeText(rg)], ['รายการในช่วงนี้', rows.length], ['ส่งออกโดย', S.user || ''], ['เวลา', new Date().toLocaleString('th-TH')]]), 'สรุป');
+    XLSX.writeFile(wb, 'นับสต๊อก_รอบ_' + String(r.start).replace(/[^0-9]/g, '').slice(0, 12) + xpRangeTag(rg) + '.xlsx');
     toast('ดาวน์โหลด ' + rows.length + ' รายการ');
   }, function (err) { btn.disabled = false; toast(err.message === 'load failed' ? 'โหลดตัวสร้าง Excel ไม่ได้' : err.message, 3000); });
 }
@@ -10524,9 +10555,12 @@ function exportStockAdjust(r) {
     toast('ดาวน์โหลดใบปรับยอดแล้ว');
   }, function () { toast('โหลดตัวสร้าง Excel ไม่ได้ ตรวจอินเทอร์เน็ต', 3500); });
 }
-function exportStockCount() {
+function exportStockCount(rg) {
   var x = kdCompute();
   var raw = stockAllRawItems().filter(function (it) { return !isTestUser(it.by); });
+  // ช่วงเวลา: ยอด/สถานะของแต่ละช่องคิดจากข้อมูลทั้งหมดเหมือนเดิม · แสดงเฉพาะช่อง/รายการสแกนที่นับในช่วงเวลาที่เลือก
+  var inR = xpRangeFn(rg), rawR = rg ? raw.filter(function (it) { return inR(it.at); }) : raw, rgLocs = {};
+  rawR.forEach(function (it) { rgLocs[it.loc] = 1; });
   Promise.all([loadScriptOnce(XLSX_URL), loadRptIdx()]).then(function () {
     var lot = KD.mode === 'lot';
     function kk(part, l) { return lot ? part + '|' + l : part; }
@@ -10657,7 +10691,7 @@ function exportStockCount() {
       });
     });
 
-    var detailRows = raw.slice().sort(function (a, b) {
+    var detailRows = rawR.slice().sort(function (a, b) {
       return a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : (a.pass - b.pass) || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
     }).map(function (it) {
       return rptExtra({
@@ -10691,6 +10725,7 @@ function exportStockCount() {
     Object.keys(px.jobs).sort().forEach(function (j) {
       var cm = KD.count || {}, m1 = (cm.marks || {})[j], m2 = (cm.marks2 || {})[j] || [];
       px.jobs[j].items.forEach(function (it) {
+        if (rg && !inR(it.at)) return;
         pubJobRows.push({ 'เลขงาน': j.replace(/^PUB-/, ''), 'ครั้งที่นับ': it.pass || 1, 'รหัสสินค้า': it.part, 'Lot': it.lot, 'Pkg': itPkg(it), 'จำนวน': it.qty, 'หน่วย': it.unit, 'คนนับ': it.by, 'เวลานับ': it.at,
           'กดเสร็จรอบแรกโดย': m1 ? m1[1] : '', 'กดเสร็จครั้งล่าสุดโดย': m2.length ? m2[m2.length - 1][1] : (m1 ? m1[1] : '') });
       });
@@ -10703,6 +10738,7 @@ function exportStockCount() {
       wj['!cols'] = [14, 10, 16, 14, 10, 8, 16, 16, 18, 20].map(function (w) { return { wch: w }; });
       pubSheets.push([wj, 'Public ตามงาน']);
     }
+    if (rg) rows = rows.filter(function (r0) { return rgLocs[r0['Location']]; });
     var cols1 = [12, 20, 30, 16, 48, 20, 14, 28, 18, 14, 18, 12, 14, 14, 16, 16, 8];
     for (var p = 1; p <= maxPass; p++) { cols1.push(14, 12, 18, 18); }
     cols1.push(16, 30);
@@ -10751,6 +10787,7 @@ function exportStockCount() {
     function tagSame(x1, y1) { x1 = x1 || {}; y1 = y1 || {}; return Object.keys(x1).concat(Object.keys(y1)).every(function (k) { return kdQtyEq(x1[k] || 0, y1[k] || 0) || (!x1[k] && !y1[k]); }); }
     var tagRows = [];
     Object.keys(tg).sort(function (a1, b1) { var x1 = tagNo(a1), y1 = tagNo(b1); return x1.length - y1.length || (x1 < y1 ? -1 : x1 > y1 ? 1 : 0); }).forEach(function (loc) {
+      if (rg && !rgLocs[loc]) return;
       var g = tg[loc], mk = (cm0.marks || {})[loc], m2 = (cm0.marks2 || {})[loc], rd = mk ? 1 + (Array.isArray(m2) ? m2.length : 0) : 0, ad = (cm0.adopt || {})[loc], mp = 0, st, okm = false;
       Object.keys(g.pp).forEach(function (p) { if (Number(p) > mp) mp = Number(p); });
       if (ad && ad[0]) st = '📌 แอดมินตัดสิน (ยึดครั้งที่ ' + ad[0] + ')';
@@ -10784,7 +10821,7 @@ function exportStockCount() {
       wtg['!cols'] = ctg.map(function (w) { return { wch: w }; });
       XLSX.utils.book_append_sheet(wb, wtg, 'กอง-พาเลท');
     }
-    var tagScanRows = raw.filter(function (it) { return isTagLoc(it.loc); }).sort(function (a, b) { return a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : (a.pass - b.pass) || (a.at < b.at ? -1 : 1); }).map(function (it) {
+    var tagScanRows = rawR.filter(function (it) { return isTagLoc(it.loc); }).sort(function (a, b) { return a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : (a.pass - b.pass) || (a.at < b.at ? -1 : 1); }).map(function (it) {
       var bi = bomInfo(it.part) || {};
       return rptExtra({ 'เลขกอง': tagNo(it.loc), 'รอบป้าย': tagRoundText((it.loc.match(/^TAG-(\d{10})-/) || [])[1]) || '(ป้ายเก่า)', 'ครั้งที่นับ': it.pass || 1, 'รหัสสินค้า': it.part, 'ชื่อ': bi.name || '', 'Spec': bi.spec || '', 'Lot': it.lot, 'Pkg': itPkg(it), 'จำนวน': it.qty, 'หน่วย': it.unit, 'คนนับ': it.by, 'เวลานับ': it.at, 'หมายเหตุ': it.nt || '', 'หมายเหตุ (การตัดสินใจ)': (function () { var ad = ((KD.count && KD.count.adopt) || {})[it.loc]; return ad ? (ad[0] === (it.pass || 1) ? '📌 ' : '') + 'ยอดอ้างอิงจากการตัดสินใจของแอดมิน: ยึดครั้งที่ ' + ad[0] + ' · ตัดสินใจโดย ' + (ad[2] || '-') : ''; })(), 'สถานะ Report (Kingdee)': rptStatus(it.part, it.lot)[0], 'เลข Report': rptStatus(it.part, it.lot)[1] }, it.part, [it.lot]);
     });
@@ -10792,6 +10829,7 @@ function exportStockCount() {
 
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
       ['ยอด Kingdee ณ', kdSnapText()],
+      ['ช่วงเวลาที่นับ', xpRangeText(rg) + (rg ? ' (แสดงเฉพาะช่อง/รายการที่นับในช่วงนี้ · ตัวเลขสรุปด้านล่างเป็นของทั้งรอบ)' : '')],
       ['รอบนับ', r ? (r.name || '') + ' เริ่ม ' + r.start : '(ไม่ได้ตั้ง)'],
       ['เทียบระดับ', KD.mode === 'lot' ? 'รหัส + Lot' : 'รหัส'],
       ['จำนวนครั้งที่นับสูงสุด', maxPass],
@@ -10808,7 +10846,7 @@ function exportStockCount() {
     ])), 'สรุป');
 
     var d = new Date();
-    XLSX.writeFile(wb, 'นับสต๊อก_' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.xlsx');
+    XLSX.writeFile(wb, 'นับสต๊อก_' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + xpRangeTag(rg) + '.xlsx');
     toast('ดาวน์โหลดผลนับสต๊อก ' + rows.length + ' รายการ');
   }, function () { toast('โหลดตัวสร้าง Excel ไม่ได้ (ต้องต่ออินเทอร์เน็ต)', 3000); });
 }

@@ -1584,3 +1584,9 @@ body.sdb-tv .sdb-tvtools .sdb-sort { height: auto; padding: 4px 8px; font-size: 
 .tag-t.tag-nodept { box-shadow: 0 0 0 3px #f59e0b inset; }
 .tag-t .tag-dp.tag-dpw { background: #fef3c7; color: #92400e; font-weight: 700; }
 .tag-nodept-warn { background: #fff7e6; border: 1px solid #f59e0b; color: #7a4a00; border-radius: 8px; padding: 6px 8px; margin: 6px 0; }
+/* เลือกช่วงเวลาส่งออก Excel นับสต๊อก */
+.xp-rng { border: 1px solid var(--line, #d6dbe3); border-radius: 8px; padding: 8px; margin: 6px 0 10px; background: #f8fafc; }
+.xp-rh { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; margin-bottom: 4px; }
+.xp-rh .btn { margin-left: auto; }
+.xp-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 128px); gap: 6px; align-items: center; margin: 4px 0; }
+.xp-row .field { min-width: 0; padding: 6px; }
