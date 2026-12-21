@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261221-0851'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261221-1019'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2430,6 +2430,57 @@ var XLSX_COLS = [
 var TEST_USER_RE = /test|ทดสอบ/i;
 function isTestUser(name) { return TEST_USER_RE.test(String(name || '')); }
 
+// ===== สถานะ Report / รับเข้าคลัง Kingdee (Production Report จาก Material Planner) — โหลดเฉพาะตอน Export Excel =====
+var RPT_URL = 'https://somrudeebanthao09.github.io/OnHand-Inventory-Planner/ProductionExecutionSeed.js';
+var RPT = null;   // { at, snap, rep: { รหัส|Lot: {r, qc, sc, rc, doc, dr} }, prod: { รหัสที่มี MO: 1 } } · เก็บในหน่วยความจำ 10 นาที
+function loadRptIdx() {
+  if (RPT && Date.now() - RPT.at < 10 * 60000) return Promise.resolve(RPT);
+  if (loadRptIdx.p) return loadRptIdx.p;
+  toast('กำลังโหลดข้อมูล Report จาก Kingdee…', 2500);
+  return (loadRptIdx.p = fetch(RPT_URL + '?t=' + Math.floor(Date.now() / 300000), { cache: 'default' }).then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status); return r.text();
+  }).then(function (t) {
+    var d = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)), rep = {}, prod = {}, mos = d.executionByMo || {};
+    Object.keys(mos).forEach(function (k) {
+      var m = mos[k], part = String(m.productCode || m.materialCode || '').trim(); if (!part) return;
+      prod[part] = 1;
+      (m.reportLots || []).forEach(function (l) {
+        var lot = String(l.lotNumber || '').trim(); if (!lot) return;
+        var e = rep[part + '|' + lot] || (rep[part + '|' + lot] = { r: 0, qc: 0, sc: 0, rc: 0, doc: [], dr: 0 });
+        e.r += Number(l.reportQty) || 0; e.qc += Number(l.qcQty) || 0; e.sc += Number(l.scrapQty) || 0; e.rc += Number(l.receiptQty) || 0;
+        if (l.docNo && e.doc.indexOf(l.docNo) < 0) e.doc.push(l.docNo);
+        if (String(l.status || '') !== 'Approved') e.dr = 1;
+      });
+    });
+    RPT = { at: Date.now(), snap: d.snapshotAt || '', rep: rep, prod: prod }; loadRptIdx.p = null; return RPT;
+  }).catch(function (e) { loadRptIdx.p = null; toast('โหลดข้อมูล Report ไม่ได้ — Export ต่อโดยไม่มีสถานะ Report', 3000); return null; }));
+}
+// สถานะของ รหัส + Lot: inKd = Kingdee มียอดของนี้ในช่อง → [ข้อความ, เลข Report]
+function rptStatus(part, lot, inKd) {
+  if (!RPT) return ['', ''];
+  part = String(part || '').trim(); lot = String(lot || '').trim();
+  if (!lot) return [inKd ? '🟢 มียอดใน Kingdee' : '⚪ ไม่มี Lot (ตรวจไม่ได้)', ''];
+  var e = RPT.rep[part + '|' + lot], f = function (n) { return kdFmt(n); };
+  if (e) {
+    var doc = e.doc.join(', ');
+    if (e.dr && e.qc <= 0) return ['🟠 Report ยังเป็น Draft (ยังไม่อนุมัติ)', doc];
+    if (e.r > 0 && e.rc >= e.r - e.sc) return ['🟢 Report แล้ว · รับเข้าคลัง Kingdee แล้ว', doc];
+    if (e.qc + e.sc >= e.r) return ['🔵 Report แล้ว · QC ผ่าน · รอรับเข้าคลัง (ค้าง ' + f(Math.max(0, e.r - e.sc - e.rc)) + ')', doc];
+    return ['🟣 Report แล้ว · รอ QC Confirm (ค้าง ' + f(e.r - e.qc - e.sc) + ')', doc];
+  }
+  if (inKd) return ['🟢 มียอดใน Kingdee (ไม่มีข้อมูล Report)', ''];
+  if (RPT.prod[part]) return ['🟠 ยังไม่ Report ใน Kingdee', ''];
+  return ['⚪ ไม่ใช่งานผลิต (ของซื้อ / วัตถุดิบ) หรือไม่มีข้อมูล Report', ''];
+}
+// หลาย Lot (เทียบระดับรหัส) → รวมสถานะที่ต่างกัน
+function rptStatusLots(part, lots, inKd) {
+  if (!RPT) return ['', ''];
+  if (!lots.length) return rptStatus(part, '', inKd);
+  var st = {}, docs = {};
+  lots.forEach(function (l) { var r = rptStatus(part, l, inKd); st[r[0]] = 1; if (r[1]) r[1].split(', ').forEach(function (d) { docs[d] = 1; }); });
+  return [Object.keys(st).join(' | '), Object.keys(docs).join(', ')];
+}
+function rptSnapText() { return RPT && RPT.snap ? new Date(RPT.snap).toLocaleString('th-TH') : '(โหลดไม่ได้)'; }
 function exportExcel() {
   var f = readHistFilter();
   var btn = $('fXlsx'); btn.disabled = true; btn.textContent = 'กำลังเตรียมไฟล์…';
@@ -7821,15 +7872,15 @@ function openExportStockPick() {
 }
 function exportCountRound(r, btn) {
   btn.disabled = true;
-  Promise.all([loadScriptOnce(XLSX_URL), api('getCountScans', r.start)]).then(function (res) {
+  Promise.all([loadScriptOnce(XLSX_URL), api('getCountScans', r.start), loadRptIdx()]).then(function (res) {
     btn.disabled = false;
     var rows = res[1].items.map(function (it) {
-      return { 'Location': it[0], 'ครั้งที่นับ': it[10], 'รหัสสินค้า': it[1], 'Lot': it[2], 'Pkg': itPkg({ qr: String(it[9] || '') }), 'จำนวน': it[4], 'หน่วย': it[5], 'คนนับ': it[6], 'เวลานับ': it[3], 'QR': it[9] };
+      return { 'Location': it[0], 'ครั้งที่นับ': it[10], 'รหัสสินค้า': it[1], 'Lot': it[2], 'Pkg': itPkg({ qr: String(it[9] || '') }), 'จำนวน': it[4], 'หน่วย': it[5], 'คนนับ': it[6], 'เวลานับ': it[3], 'QR': it[9], 'สถานะ Report (Kingdee)': rptStatus(it[1], it[2])[0], 'เลข Report': rptStatus(it[1], it[2])[1] };
     }).sort(function (a, b) { return a.Location < b.Location ? -1 : a.Location > b.Location ? 1 : a['ครั้งที่นับ'] - b['ครั้งที่นับ']; });
     var wb = XLSX.utils.book_new(), ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Location': '(ไม่มีรายการ)' }]);
-    ws['!cols'] = [12, 10, 16, 14, 10, 8, 16, 16, 28].map(function (w) { return { wch: w }; });
+    ws['!cols'] = [12, 10, 16, 14, 10, 8, 16, 16, 28, 40, 24].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws, 'รายการนับ');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['รอบ', r.name || ''], ['เริ่ม', r.start], ['รายการ', r.items], ['ช่อง', r.locs], ['คนนับ', r.by.join(', ')], ['ส่งออกโดย', S.user || ''], ['เวลา', new Date().toLocaleString('th-TH')]]), 'สรุป');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['รอบ', r.name || ''], ['เริ่ม', r.start], ['รายการ', r.items], ['ช่อง', r.locs], ['คนนับ', r.by.join(', ')], ['ข้อมูล Report ณ', rptSnapText()], ['ส่งออกโดย', S.user || ''], ['เวลา', new Date().toLocaleString('th-TH')]]), 'สรุป');
     XLSX.writeFile(wb, 'นับสต๊อก_รอบ_' + String(r.start).replace(/[^0-9]/g, '').slice(0, 12) + '.xlsx');
     toast('ดาวน์โหลด ' + rows.length + ' รายการ');
   }, function (err) { btn.disabled = false; toast(err.message === 'load failed' ? 'โหลดตัวสร้าง Excel ไม่ได้' : err.message, 3000); });
@@ -9761,7 +9812,7 @@ function renderKdLoc0() {
 // Excel ผลต่าง (ทุกช่องที่ไม่ตรง + ยังไม่นับ)
 function exportKdDiff() {
   var x = kdCompute();
-  loadScriptOnce(XLSX_URL).then(function () {
+  Promise.all([loadScriptOnce(XLSX_URL), loadRptIdx()]).then(function () {
     var rows = [], pkgOf = stockPkgMap();
     Object.keys(x.bins).sort().forEach(function (loc) {
       var b = x.bins[loc];
@@ -9780,15 +9831,17 @@ function exportKdDiff() {
           'ผลสรุป': b.stage ? KD_STAGE[b.stage][1] : (b.st === 'diff' || b.st === 'missing' || b.st === 'extra') ? 'ยังไม่กดนับรอบแรก' : '',
           'นอกผัง': b.outPlan ? '➕ นับนอกผัง' : ''
         });
+        var rs0 = KD.mode === 'lot' ? rptStatus(y.part, y.lot, !!y.k) : rptStatusLots(y.part, Object.keys((y.a || y.k).lots), !!y.k);
+        rows[rows.length - 1]['สถานะ Report (Kingdee)'] = rs0[0]; rows[rows.length - 1]['เลข Report'] = rs0[1];
       });
     });
     var s = x.sum, r = KD.count.round;
     var wb = XLSX.utils.book_new();
     var ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Location': '(ไม่มีผลต่าง)' }]);
-    ws['!cols'] = [12, 10, 16, 14, 30, 18, 14, 18, 12, 8, 12, 8, 6, 14, 30, 14, 14, 10, 16, 16].map(function (w) { return { wch: w }; });
+    ws['!cols'] = [12, 10, 16, 14, 30, 18, 14, 18, 12, 8, 12, 8, 6, 14, 30, 14, 14, 10, 16, 16, 40, 24].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws, 'ผลต่าง');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
-      ['ยอด Kingdee ณ', kdSnapText()], ['รอบนับ', r ? (r.name || '') + ' เริ่ม ' + r.start : '(ไม่ได้ตั้ง)'], ['เทียบระดับ', KD.mode === 'lot' ? 'รหัส + Lot' : 'รหัส'],
+      ['ยอด Kingdee ณ', kdSnapText()], ['ข้อมูล Report ณ', rptSnapText()], ['รอบนับ', r ? (r.name || '') + ' เริ่ม ' + r.start : '(ไม่ได้ตั้ง)'], ['เทียบระดับ', KD.mode === 'lot' ? 'รหัส + Lot' : 'รหัส'],
       ['ช่องที่ Kingdee มีของ', s.kBins], ['นับแล้ว', s.counted], ['ตรง', s.match], ['ไม่ตรง', s.diff], ['หาไม่เจอ', s.missing], ['เกิน', s.extra], ['ยังไม่นับ', s.todo],
       ['ยังต้องนับซ้ำ', s.recount], ['นับซ้ำจนตรงแล้ว', s.fixed], ['นับนอกผัง (ไม่รวมในตัวเลขด้านบน)', s.outPlan || 0],
       ['ส่งออกโดย', S.user || ''], ['เวลา', new Date().toLocaleString('th-TH')]
@@ -9934,7 +9987,7 @@ function exportStockAdjust(r) {
 function exportStockCount() {
   var x = kdCompute();
   var raw = stockAllRawItems().filter(function (it) { return !isTestUser(it.by); });
-  loadScriptOnce(XLSX_URL).then(function () {
+  Promise.all([loadScriptOnce(XLSX_URL), loadRptIdx()]).then(function () {
     var lot = KD.mode === 'lot';
     function kk(part, l) { return lot ? part + '|' + l : part; }
     var passMap = {}, maxPass = 1;
@@ -10041,6 +10094,8 @@ function exportStockCount() {
           'ผลต่าง (ล่าสุด − Kingdee)': y.k && y.a && !y.a.noQty && !y.unitBad ? y.a.q - y.k.q : '',
           'หน่วย': y.k ? y.k.unit : (y.a ? y.a.unit : '')
         };
+        var rs1 = KD.mode === 'lot' ? rptStatus(y.part, y.lot, !!y.k) : rptStatusLots(y.part, Object.keys((y.a || y.k).lots), !!y.k);
+        row['สถานะ Report (Kingdee)'] = rs1[0]; row['เลข Report'] = rs1[1];
         var pm = passMap[loc + '||' + y.key] || {};
         for (var p = 1; p <= maxPass; p++) {
           var pe = pm[p];
@@ -10073,7 +10128,9 @@ function exportStockCount() {
         'คนนับ': it.by,
         'เวลานับ': it.at,
         'QR': it.qr || '',
-        'สถานะส่ง': it.pending ? 'รอส่ง' : 'บันทึกแล้ว'
+        'สถานะส่ง': it.pending ? 'รอส่ง' : 'บันทึกแล้ว',
+        'สถานะ Report (Kingdee)': rptStatus(it.part, it.lot)[0],
+        'เลข Report': rptStatus(it.part, it.lot)[1]
       };
     });
 
@@ -10102,7 +10159,7 @@ function exportStockCount() {
       pubSheets.push([wj, 'Public ตามงาน']);
     }
     var ws1 = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Location': '(ไม่มีข้อมูล)' }]);
-    var cols1 = [12, 20, 30, 16, 48, 20, 14, 28, 18, 14, 18, 12, 14, 16, 8];
+    var cols1 = [12, 20, 30, 16, 48, 20, 14, 28, 18, 14, 18, 12, 14, 16, 8, 40, 24];
     for (var p = 1; p <= maxPass; p++) { cols1.push(14, 12, 18, 18); }
     cols1.push(16, 30);
     ws1['!cols'] = cols1.map(function (w) { return { wch: w }; });
@@ -10116,7 +10173,7 @@ function exportStockCount() {
     }
 
     var ws2 = XLSX.utils.json_to_sheet(detailRows.length ? detailRows : [{ 'Location': '(ยังไม่มีรายการสแกน)' }]);
-    ws2['!cols'] = [12, 10, 14, 14, 10, 8, 14, 16, 16, 28, 10].map(function (w) { return { wch: w }; });
+    ws2['!cols'] = [12, 10, 14, 14, 10, 8, 14, 16, 16, 28, 10, 40, 24].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws2, 'รายการสแกนทั้งหมด');
     pubSheets.forEach(function (ps) { XLSX.utils.book_append_sheet(wb, ps[0], ps[1]); });
     // 🏷 กอง/พาเลท: จัดเรียงแบบเดียวกับชีต "ผลนับสต๊อก" (หนึ่งแถวต่อ กอง + รหัส(+Lot) · คอลัมน์นับครั้งที่ 1, 2, … พร้อมคนนับ)
@@ -10167,9 +10224,9 @@ function exportStockCount() {
     }
     var tagScanRows = raw.filter(function (it) { return isTagLoc(it.loc); }).sort(function (a, b) { return a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : (a.pass - b.pass) || (a.at < b.at ? -1 : 1); }).map(function (it) {
       var bi = bomInfo(it.part) || {};
-      return { 'เลขกอง': tagNo(it.loc), 'รอบป้าย': tagRoundText((it.loc.match(/^TAG-(\d{10})-/) || [])[1]) || '(ป้ายเก่า)', 'ครั้งที่นับ': it.pass || 1, 'รหัสสินค้า': it.part, 'ชื่อ': bi.name || '', 'Spec': bi.spec || '', 'Lot': it.lot, 'Pkg': itPkg(it), 'จำนวน': it.qty, 'หน่วย': it.unit, 'คนนับ': it.by, 'เวลานับ': it.at, 'หมายเหตุ (การตัดสินใจ)': (function () { var ad = ((KD.count && KD.count.adopt) || {})[it.loc]; return ad ? (ad[0] === (it.pass || 1) ? '📌 ' : '') + 'ยอดอ้างอิงจากการตัดสินใจของแอดมิน: ยึดครั้งที่ ' + ad[0] + ' · ตัดสินใจโดย ' + (ad[2] || '-') : ''; })() };
+      return { 'เลขกอง': tagNo(it.loc), 'รอบป้าย': tagRoundText((it.loc.match(/^TAG-(\d{10})-/) || [])[1]) || '(ป้ายเก่า)', 'ครั้งที่นับ': it.pass || 1, 'รหัสสินค้า': it.part, 'ชื่อ': bi.name || '', 'Spec': bi.spec || '', 'Lot': it.lot, 'Pkg': itPkg(it), 'จำนวน': it.qty, 'หน่วย': it.unit, 'คนนับ': it.by, 'เวลานับ': it.at, 'หมายเหตุ (การตัดสินใจ)': (function () { var ad = ((KD.count && KD.count.adopt) || {})[it.loc]; return ad ? (ad[0] === (it.pass || 1) ? '📌 ' : '') + 'ยอดอ้างอิงจากการตัดสินใจของแอดมิน: ยึดครั้งที่ ' + ad[0] + ' · ตัดสินใจโดย ' + (ad[2] || '-') : ''; })(), 'สถานะ Report (Kingdee)': rptStatus(it.part, it.lot)[0], 'เลข Report': rptStatus(it.part, it.lot)[1] };
     });
-    if (tagScanRows.length) { var wt = XLSX.utils.json_to_sheet(tagScanRows); wt['!cols'] = [10, 16, 10, 16, 28, 18, 14, 12, 10, 8, 16, 18, 50].map(function (w) { return { wch: w }; }); XLSX.utils.book_append_sheet(wb, wt, 'กอง-พาเลท (รายการสแกน)'); }
+    if (tagScanRows.length) { var wt = XLSX.utils.json_to_sheet(tagScanRows); wt['!cols'] = [10, 16, 10, 16, 28, 18, 14, 12, 10, 8, 16, 18, 50, 40, 24].map(function (w) { return { wch: w }; }); XLSX.utils.book_append_sheet(wb, wt, 'กอง-พาเลท (รายการสแกน)'); }
 
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
       ['ยอด Kingdee ณ', kdSnapText()],
@@ -10182,6 +10239,8 @@ function exportStockCount() {
       ['นับนอกผัง (ช่องที่ตั้งว่าไม่ต้องนับ แต่มีคนนับ · ไม่รวมในตัวเลขด้านบน)', s.outPlan || 0],
       [], ['สาเหตุที่ไม่ตรง (จำนวนรายการ)', '']
     ].concat(Object.keys(reasonCount).sort(function (a, b) { return reasonCount[b] - reasonCount[a]; }).map(function (k) { return ['  ' + k, reasonCount[k]]; }))
+     .concat([[], ['สถานะ Report (Kingdee) ของที่นับได้ (จำนวนรายการ) · ข้อมูล Report ณ ' + rptSnapText(), '']])
+     .concat((function () { var c = {}; rows.forEach(function (r0) { if (r0['ยอดนับล่าสุด'] === '' && r0['ผลเทียบ'] !== 'ไม่ระบุจำนวน') return; String(r0['สถานะ Report (Kingdee)'] || '').split(' | ').forEach(function (t) { if (t) c[t] = (c[t] || 0) + 1; }); }); return Object.keys(c).sort().map(function (k) { return ['  ' + k, c[k]]; }); })())
      .concat([[],
       ['ส่งออกโดย', S.user || ''], ['เวลา', new Date().toLocaleString('th-TH')]
     ])), 'สรุป');
