@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261221-1109'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261221-1116'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7458,7 +7458,7 @@ function exportStockDash(rows) {
 document.addEventListener('click', function (e) { var t = e.target && e.target.closest && e.target.closest('#stkOutBtn'); if (t) openCountOut(); });
 // ===== หน้าต่าง "ตัดยอดออกหลังนับ": สแกน/พิมพ์ของที่จะขาย-เบิกออก → เลือกช่องที่นับไว้ → บันทึกแยก (ชีต CountOut) =====
 var CO_REASONS = ['ขาย', 'เบิกผลิต', 'โอนคลัง', 'อื่นๆ'];
-function openCountOut() {
+function openCountOut(scanRaw) {   // scanRaw = ผลจากกล้อง (กล้องเปิด popup ของตัวเองทับ จึงต้องเปิดหน้านี้ใหม่พร้อมค่าที่สแกน)
   if (!S.user) { openUserModal(); return; }
   var round = KD.count && KD.count.round;
   if (!round || !round.start) { toast('ยังไม่ได้เริ่มรอบนับ'); return; }
@@ -7540,8 +7540,9 @@ function openCountOut() {
   }
   if ($('coQ')) {
     $('coQ').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); go(this.value); } };
-    $('coCam').onclick = function () { openCameraScanner(function (raw) { $('coQ').value = raw; go(raw); }); };
-    setTimeout(function () { if ($('coQ')) $('coQ').focus(); }, 50);
+    $('coCam').onclick = function () { openCameraScanner(function (raw) { openCountOut(raw); }, { onClose: function () { openCountOut(); } }); };
+    if (scanRaw) { $('coQ').value = scanRaw; go(scanRaw); }
+    else setTimeout(function () { if ($('coQ')) $('coQ').focus(); }, 50);
   }
   list();
 }
