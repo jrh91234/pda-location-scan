@@ -1576,3 +1576,7 @@ body.sdb-tv .sdb-tvtools .sdb-sort { height: auto; padding: 4px 8px; font-size: 
 .sp-rcap { font-size: 12px; font-weight: 400; color: var(--muted); } .sp-rcap b { color: var(--ink); }
 .sp-ring.sp-ring-r2 { background: conic-gradient(#7a3fc0 calc(var(--p) * 1%), #3b82f6 0 calc(var(--q) * 1%), #e8ecf2 0); }
 .sp-ring.sp-ring-r2 .sp-ring-in b { color: #7a3fc0; }
+/* ยอดรวมต่อครั้ง ในตาราง "ยอดที่นับแต่ละครั้ง" */
+.pass-sum { display: inline-block; margin-top: 2px; font-size: 1.05em; color: #0d47a1; }
+.pass-diff.bad { color: #c62828; font-weight: 600; }
+.pass-diff.ok { color: #2e7d32; }

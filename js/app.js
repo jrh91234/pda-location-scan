@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261221-1618'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261221-1646'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -9877,12 +9877,29 @@ function kdPassHistHtml(loc) {
   });
   if (maxP < 1) return '';
   var ps = []; for (var i = 1; i <= maxP; i++) ps.push(i);
+  // ยอดรวมทุกพาร์ทของแต่ละครั้ง (แยกตามหน่วย) → เห็น diff ระหว่างครั้งได้ทันที
+  var tot = {}, totHid = {};
+  order.forEach(function (k) { var r = rows[k]; Object.keys(r.q).forEach(function (p) { var c = r.q[p];
+    if (c.hid) totHid[p] = 1; if (!c.n) return; var t = tot[p] || (tot[p] = {}); t[r.unit || ''] = (t[r.unit || ''] || 0) + c.q; }); });
+  function totTxt(t) { return Object.keys(t || {}).sort().map(function (u) { return kdFmt(t[u]) + (u ? ' ' + esc(u) : ''); }).join(' + ') || '0'; }
+  function totHtml(p) {
+    if (!byP[p] || totHid[p]) return '';
+    var h = '<br><b class="pass-sum">Σ ' + totTxt(tot[p]) + '</b>', prev = null;
+    for (var q = p - 1; q >= 1; q--) if (byP[q] && !totHid[q]) { prev = q; break; }
+    if (prev) {
+      var a = tot[p] || {}, b = tot[prev] || {}, us = {}, d = [];
+      Object.keys(a).concat(Object.keys(b)).forEach(function (u) { us[u] = 1; });
+      Object.keys(us).sort().forEach(function (u) { var x = Math.round(((a[u] || 0) - (b[u] || 0)) * 1000) / 1000; if (x) d.push((x > 0 ? '+' : '') + kdFmt(x) + (u ? ' ' + esc(u) : '')); });
+      h += '<br><span class="small ' + (d.length ? 'pass-diff bad' : 'pass-diff ok') + '">' + (d.length ? 'Δ ' + d.join(', ') + ' จากครั้งที่ ' + prev : '= ตรงกับครั้งที่ ' + prev) + '</span>';
+    }
+    return h;
+  }
   setTimeout(kdPassFit, 0);
   return '<div class="kd-loc"><div class="kd-loc-head"><span>🔢 ยอดที่นับแต่ละครั้ง</span></div><div class="kd-scroll kd-pass"><table class="kd-table"><thead><tr><th>รหัส · Lot</th>' +
     ps.map(function (p) {
       var cl = closers[p];
       var adp = ((cnt.adopt || {})[loc] || [])[0] === p;
-      return '<th class="num">' + (adp ? '📌 ' : '') + 'ครั้งที่ ' + p + '<br><span class="small muted">' + (byP[p] ? '👤 ' + esc(byP[p].join(', ')) : '—') + '</span>' +
+      return '<th class="num">' + (adp ? '📌 ' : '') + 'ครั้งที่ ' + p + '<br><span class="small muted">' + (byP[p] ? '👤 ' + esc(byP[p].join(', ')) : '—') + '</span>' + totHtml(p) +
         '<br><span class="small ' + (cl ? '' : 'muted') + '">' + (cl ? '✔ ปิด ' + esc(String(cl[0]).slice(11, 16)) : 'ยังไม่ปิด') + '</span>' +
         (BLD ? '' : (p === 1 && byP[p] && byP[p].length > 1 ? '<br><button type="button" class="btn small" data-splitpass="' + esc(loc) + '">↪ แยกผู้นับคนที่ 2 เป็นครั้งที่ 2</button>' : '') +
         (byP[p] ? '<br><button type="button" class="btn small" data-admedit="' + esc(loc) + '|' + p + '">✏️ แก้ยอด</button>' : '') +
