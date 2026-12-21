@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261221-2222'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-0658'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5879,17 +5879,43 @@ function closePhotos() { openPhotos.current = null; closeModal(); }
 
 function viewPhoto(src, scanId, row, back) {
   openPhotos.current = null;
-  openModal('<div class="zoom-box" id="zBox"><img class="zoom-img" id="zImg" src="' + src + '" alt="" draggable="false"></div>' +
+  // รูปอื่นในหน้าเดิม (ก่อนเปิดรูปนี้) → ปุ่ม ‹ › / ปัดซ้ายขวา ดูรูปถัดไปได้เลย ไม่ต้องกด "กลับ" แล้วรอโหลดหน้ารูปใหม่
+  var nav = [], at = -1, seen = {};
+  Array.prototype.forEach.call(document.querySelectorAll('#modal img[data-pid],#modal img[data-cpid],#modal img[data-tlpid]'), function (im) {
+    var id = im.getAttribute('data-pid') || im.getAttribute('data-cpid') || im.getAttribute('data-tlpid');
+    if (!id || seen[id]) return; seen[id] = 1;
+    if (at < 0 && im.getAttribute('src') && im.src === src) at = nav.length;
+    nav.push(id);
+  });
+  if (at < 0 || nav.length < 2) nav = [];
+  openModal('<div class="zoom-box" id="zBox"><img class="zoom-img" id="zImg" src="' + src + '" alt="" draggable="false">' +
+    (nav.length ? '<button type="button" class="zoom-arrow prev" id="zPrev" aria-label="รูปก่อนหน้า">‹</button><button type="button" class="zoom-arrow next" id="zNext" aria-label="รูปถัดไป">›</button><span class="zoom-idx" id="zIdx"></span>' : '') + '</div>' +
     '<div class="zoom-bar"><button class="btn small" id="zOut" aria-label="ซูมออก">➖</button><span id="zPct" class="muted small">100%</span>' +
     '<button class="btn small" id="zIn" aria-label="ซูมเข้า">➕</button><button class="btn small" id="zReset">พอดีจอ</button></div>' +
-    '<p class="muted small center">ใช้สองนิ้วถ่าง หรือแตะสองครั้งเพื่อซูม · ลากเพื่อเลื่อนดู</p>' +
+    '<p class="muted small center">ใช้สองนิ้วถ่าง หรือแตะสองครั้งเพื่อซูม · ลากเพื่อเลื่อนดู' + (nav.length ? ' · ปัดซ้าย/ขวา หรือกด ‹ › ดูรูปอื่น' : '') + '</p>' +
     '<div class="actions"><button class="btn" id="mBack">กลับ</button></div>');
   $('mBack').onclick = function () { if (back) back(); else openPhotos(scanId, row); };
-  setupZoom($('zBox'), $('zImg'));
+  var img = $('zImg'), zm = setupZoom($('zBox'), img, nav.length ? function (d) { show(at + d); } : null);
+  function show(i) {
+    if (!nav.length || !$('zImg')) return;
+    at = (i + nav.length) % nav.length; zm.reset();
+    $('zIdx').textContent = (at + 1) + ' / ' + nav.length;
+    var id = nav[at], want = at;
+    if (S.photoCache[id]) img.src = S.photoCache[id];
+    else { img.removeAttribute('src'); $('zBox').classList.add('zoom-loading'); }
+    loadPhoto(id).then(function (d) { if (want === at && d) { img.src = d; $('zBox').classList.remove('zoom-loading'); } }, function () { if (want === at) $('zBox').classList.remove('zoom-loading'); });
+    [at + 1, at - 1].forEach(function (j) { loadPhoto(nav[(j + nav.length) % nav.length]).catch(function () {}); }); // โหลดรูปข้าง ๆ ไว้ก่อน
+  }
+  if (nav.length) {
+    $('zPrev').onclick = function (e) { e.stopPropagation(); show(at - 1); };
+    $('zNext').onclick = function (e) { e.stopPropagation(); show(at + 1); };
+    ['zPrev', 'zNext'].forEach(function (b) { $(b).addEventListener('pointerdown', function (e) { e.stopPropagation(); }); });
+    show(at);
+  }
 }
 
 // ซูมรูป: สองนิ้วถ่าง / แตะสองครั้ง / ปุ่ม +- / ล้อเมาส์ · ลากเลื่อนเมื่อซูมอยู่
-function setupZoom(box, img) {
+function setupZoom(box, img, onSwipe) {
   var z = 1, x = 0, y = 0, MAX = 6, pts = {}, start = null, lastTap = 0;
   function clamp() {
     var w = box.clientWidth, h = box.clientHeight;
@@ -5946,6 +5972,11 @@ function setupZoom(box, img) {
   });
   function up(e) {
     var wasTap = start && start.px !== undefined && !start.moved && Object.keys(pts).length === 1;
+    // ปัดซ้าย/ขวา (ไม่ได้ซูมอยู่) → รูปถัดไป/ก่อนหน้า
+    if (onSwipe && e.type === 'pointerup' && z <= 1 && start && start.px !== undefined && !start.pinch && Object.keys(pts).length === 1) {
+      var sdx = e.clientX - start.px, sdy = e.clientY - start.py;
+      if (Math.abs(sdx) > 50 && Math.abs(sdx) > Math.abs(sdy) * 1.5) { delete pts[e.pointerId]; start = null; onSwipe(sdx < 0 ? 1 : -1); return; }
+    }
     delete pts[e.pointerId];
     if (wasTap && e.type === 'pointerup') {
       var now = Date.now();
@@ -5953,11 +5984,12 @@ function setupZoom(box, img) {
       else lastTap = now;
     }
     var ids = Object.keys(pts);
-    start = ids.length === 1 ? { px: pts[ids[0]][0], py: pts[ids[0]][1], x: x, y: y, moved: true } : null;
+    start = ids.length === 1 ? { px: pts[ids[0]][0], py: pts[ids[0]][1], x: x, y: y, moved: true, pinch: true } : null;
   }
   box.addEventListener('pointerup', up);
   box.addEventListener('pointercancel', up);
   apply();
+  return { reset: function () { z = 1; pts = {}; start = null; apply(); } };
 }
 
 function deletePhotoUi(id, scanId, row) {
@@ -9774,29 +9806,43 @@ function kdReopenLast(loc) {
   };
 }
 // ดูรูปแนบของรายการนับ (ตาราง "ยอดที่นับแต่ละครั้ง"): ดึงรหัสรูปของ scan_id จากเซิร์ฟเวอร์ แล้วโหลดรูปมาแสดง (ดูอย่างเดียว) · แตะรูปเพื่อซูม
+var cpCache = {}; // รหัสรูปของ scan_id จากเซิร์ฟเวอร์ (จำไว้ในหน่วยความจำ) → กด "กลับ" จากดูรูปแล้วแสดงทันที ไม่ต้องรอโหลดใหม่
 function openCountPhotos(scanIds) {
-  var back = function () { openCountPhotos(scanIds); };
+  var back = function () { openCountPhotos(scanIds); }, key = scanIds.join('|'), c = cpCache[key];
   openModal('<h3>🖼 รูปแนบ <span class="muted small" id="cpCount"></span></h3><div id="cpBody" class="muted small">กำลังโหลด…</div>' +
     '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
-  var local = []; scanIds.forEach(function (id) { photosFor(id, null).forEach(function (pid) { local.push([pid, id]); }); });
-  api('getScanPhotos', scanIds).then(function (d) {
+  var body = $('cpBody'), shown = '';
+  function render(srv) {
+    if ($('cpBody') !== body) return; // ปิด/เปลี่ยนหน้าไปแล้ว
+    var local = []; scanIds.forEach(function (id) { photosFor(id, null).forEach(function (pid) { local.push([pid, id]); }); });
     var seen = {}, list = [];
-    local.concat(Object.keys(d.photos || {}).reduce(function (a, sid) { return a.concat((d.photos[sid] || []).map(function (pid) { return [pid, sid]; })); }, []))
-      .forEach(function (x) { if (!seen[x[0]]) { seen[x[0]] = 1; list.push(x); } });
-    if (!$('cpBody')) return;
+    local.concat(srv).forEach(function (x) { if (!seen[x[0]]) { seen[x[0]] = 1; list.push(x); } });
+    var sig = JSON.stringify(list); if (sig === shown) return; shown = sig;
     $('cpCount').textContent = '(' + list.length + ' รูป)';
-    if (!list.length) { $('cpBody').textContent = 'ยังไม่มีรูป'; return; }
-    $('cpBody').className = '';
-    $('cpBody').innerHTML = '<div class="photo-grid">' + list.map(function (x) { return '<div class="photo"><img data-pid="' + esc(x[0]) + '" data-sid="' + esc(x[1]) + '" alt="">' + (isPhotoPending(x[0]) ? '<span class="ptag">รอส่ง</span>' : '') + '</div>'; }).join('') + '</div>';
-    Array.prototype.forEach.call($('cpBody').querySelectorAll('img[data-pid]'), function (img) {
-      img.classList.add('loading');
-      loadPhoto(img.getAttribute('data-pid')).then(function (data) { img.classList.remove('loading'); if (data) img.src = data; },
-        function () { img.classList.remove('loading'); img.alt = 'โหลดไม่ได้'; });
+    if (!list.length) { body.className = 'muted small'; body.textContent = 'ยังไม่มีรูป'; return; }
+    body.className = '';
+    body.innerHTML = '<div class="photo-grid">' + list.map(function (x) { return '<div class="photo"><img data-pid="' + esc(x[0]) + '" data-sid="' + esc(x[1]) + '" alt="">' + (isPhotoPending(x[0]) ? '<span class="ptag">รอส่ง</span>' : '') + '</div>'; }).join('') + '</div>';
+    Array.prototype.forEach.call(body.querySelectorAll('img[data-pid]'), function (img) {
+      var pid = img.getAttribute('data-pid');
+      if (S.photoCache[pid]) img.src = S.photoCache[pid];
+      else {
+        img.classList.add('loading');
+        loadPhoto(pid).then(function (data) { img.classList.remove('loading'); if (data) img.src = data; },
+          function () { img.classList.remove('loading'); img.alt = 'โหลดไม่ได้'; });
+      }
       img.onclick = function () { if (img.src) viewPhoto(img.src, img.getAttribute('data-sid'), null, back); };
     });
+  }
+  if (c) render(c.list);
+  if (c && Date.now() - c.at < 120000) return; // เพิ่งโหลดมา ไม่ต้องถามเซิร์ฟเวอร์ซ้ำ
+  api('getScanPhotos', scanIds).then(function (d) {
+    var srv = Object.keys(d.photos || {}).reduce(function (a, sid) { return a.concat((d.photos[sid] || []).map(function (pid) { return [pid, sid]; })); }, []);
+    cpCache[key] = { at: Date.now(), list: srv };
+    render(srv);
   }, function (err) {
-    if ($('cpBody')) $('cpBody').textContent = 'โหลดรูปไม่ได้: ' + (err && err.message || err) + (/action|unknown|ไม่รู้จัก/i.test(String(err && err.message)) ? ' (เซิร์ฟเวอร์ยังไม่อัปเดต)' : '');
+    if (c) return; // ยังมีรายการเดิมให้ดู
+    if ($('cpBody') === body) body.textContent = 'โหลดรูปไม่ได้: ' + (err && err.message || err) + (/action|unknown|ไม่รู้จัก/i.test(String(err && err.message)) ? ' (เซิร์ฟเวอร์ยังไม่อัปเดต)' : '');
   });
 }
 // ===== สรุปความแม่นยำการนับรายคน =====
