@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, endCountRound: endCountRound, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, uploadPhotos: uploadPhotos, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, deactivateTags: deactivateTags, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminSetCountNotes: adminSetCountNotes, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges,
+  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, deactivateTags: deactivateTags, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminSetCountNotes: adminSetCountNotes, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges, getLotFirstIn: getLotFirstIn,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   getGeofence: getGeofence, setGeofence: setGeofence,
   getUserList: getUserList, userLogin: userLogin, adminListUsers: adminListUsers, adminSaveUser: adminSaveUser, adminDeleteUser: adminDeleteUser, adminSetUsersRequired: adminSetUsersRequired, adminImportUsers: adminImportUsers, adminUserStats: adminUserStats,
@@ -3307,6 +3307,26 @@ function getKingdeeMoves(opt) {
     appOnly.reverse();
   }
   return { moves: out, appOnly: appOnly.slice(0, 100), snapAt: props.getProperty('KD_SNAP_AT') || '', dataSince: props.getProperty('KD_DATA_SINCE') || '', lastPoll: props.getProperty('KD_LAST_POLL') || '', err: props.getProperty('KD_POLL_ERR') || '' };
+}
+
+/** เข้า Kingdee ครั้งแรกของแต่ละ รหัส|Lot (จากชีต KingdeeMoves ที่ตรวจทุก 10 นาที) — ใช้ตอน Export Excel
+ *  m[รหัส|Lot] = [เวลา, ช่องที่เข้า] · Lot ที่มีอยู่ก่อนเริ่มเก็บประวัติจะไม่มีในรายการ (ดู start) · แคช 10 นาที */
+function getLotFirstIn() {
+  const hit = cacheGetBig_('lotfirstin'); if (hit) return hit;
+  const props = PropertiesService.getScriptProperties(), mv = book_().getSheetByName(KD_MOVE_SHEET), m = {};
+  let start = props.getProperty('KD_TRACK_START') || '';
+  if (mv && mv.getLastRow() > 1) {
+    const vals = mv.getRange(2, 1, mv.getLastRow() - 1, 6).getValues();
+    if (!start && vals.length) start = fmt_(vals[0][0]);
+    for (let i = 0; i < vals.length; i++) {
+      const r = vals[i]; if (String(r[1]) !== 'in' || !r[5]) continue;
+      const k = String(r[2]) + '|' + String(r[3]);
+      if (!m[k]) m[k] = [fmt_(r[0]), String(r[5])];
+    }
+  }
+  const out = { start: start, m: m };
+  cachePutBig_('lotfirstin', out, 600);
+  return out;
 }
 
 /** อายุในช่อง: ของที่อยู่ในช่องตอนนี้ (ยอดรอบล่าสุด) วางมาตั้งแต่เมื่อไร
