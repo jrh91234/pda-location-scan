@@ -1568,3 +1568,4 @@ body.sdb-tv .sdb-tvtools .sdb-sort { height: auto; padding: 4px 8px; font-size: 
 .sp-res.sp-pass { background: #ecfdf3; } .sp-res.sp-fail { background: #fdecec; } .sp-res.sp-wait { background: #fff7d6; }
 .sp-sum { margin: 4px 0 6px; } .sp-card { border: 2px dashed #d4a017; background: #fffbea; margin-top: 6px; }
 .sp-chip { font-weight: 600; } .sp-chip.sp-mine { opacity: .5; }
+.adj-note { color:#8a5a00; }

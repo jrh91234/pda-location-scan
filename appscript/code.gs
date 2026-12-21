@@ -3034,7 +3034,7 @@ function kingdeePoll() {
     // ยอดปัจจุบัน: รวมตาม ช่อง|รหัส|Lot
     const cur = {};
     (d.inventory || []).forEach(function (r) {
-      const loc = String(r.storage || '').trim(); if (!KD_BIN_RE.test(loc)) return;
+      const loc = String(r.storage || '').trim().toUpperCase().replace(/^([A-Z])0*(\d)$/, function (m, a, b) { return a + '0' + b; }); if (!KD_BIN_RE.test(loc)) return; // Kingdee บางรายการเขียน A7 แทน A07
       const q = Number(r.onHandQty != null ? r.onHandQty : r.onHand) || 0; if (!q) return;
       const part = String(r.partCode || r.materialCode || '').trim(), lot = String(r.lotNumber || '').trim();
       const k = loc + '|' + part + '|' + lot;

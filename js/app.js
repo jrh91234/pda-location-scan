@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261221-1116'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261221-1152'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6092,6 +6092,14 @@ function setKdCount(d) {
   KD.count = markOverlay({ round: d.round, marks: d.marks || {}, marks2: d.marks2 || {}, adopt: d.adopt || {}, outs: d.outs || [], spot: d.spot || {}, base: d.base === 'first' ? 'first' : 'kingdee' }); if (!KD.viewRound) storeJson('pda_kd_count', KD.count); kdCompute.key = null;
 }
 
+// ชื่อช่องใน Kingdee บางรายการไม่เติม 0 (A7 / B6 / Y4) แต่ผังใช้ A07 / B06 / Y04 → แปลงให้ตรงผัง (ไม่งั้นยอดช่องนั้นหาย → ใบปรับยอดแนะนำ 盘盈/盘亏 ผิด)
+function kdLocNorm(loc, set) {
+  if (!loc || set[loc]) return loc;
+  var u = loc.toUpperCase(); if (set[u]) return u;
+  var m = /^([A-Z]+)-?0*(\d+)$/.exec(u); if (!m) return loc;
+  var c = m[1] + (m[2].length < 2 ? '0' + m[2] : m[2]);
+  return set[c] ? c : loc;
+}
 function loadKd(force) {
   if (KD.loading) return;
   KD.loading = true; KD.err = ''; renderKdSnap();
@@ -6102,10 +6110,11 @@ function loadKd(force) {
   }).then(function (t) {
     var d = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)), set = {};
     (window.LOCATIONS || []).forEach(function (c) { set[c] = 1; });
-    var rows = [], pubAll = [], whs = {};
+    var rows = [], pubAll = [], whs = {}, other = [];
     (d.inventory || []).forEach(function (r) {
-      var loc = String(r.storage || '').trim(), isPub = /^public area$/i.test(loc); if (!set[loc] && !isPub) return;
+      var loc = kdLocNorm(String(r.storage || '').trim(), set), isPub = /^public area$/i.test(loc);
       var q = Number(r.onHandQty != null ? r.onHandQty : r.onHand); if (!q) return;
+      if (!set[loc] && !isPub) { other.push([loc, String(r.partCode || r.materialCode || '').trim(), String(r.lotNumber || '').trim(), q, String(r.warehouse || '')]); return; } // นอกผัง (ผู้รับจ้าง / Sealed / ช่องที่ไม่มีในผัง) — ใช้เป็นคำใบ้ในใบปรับยอด
       var row = [isPub ? 'Public area' : loc, String(r.partCode || r.materialCode || '').trim(), String(r.lotNumber || '').trim(), q, String(r.unit || ''),
                  String(r.partName || r.materialName || ''), String(r.specification || ''), String(r.warehouse || '')];
       if (isPub) pubAll.push(row); else { rows.push(row); whs[row[7]] = 1; }
@@ -6113,7 +6122,7 @@ function loadKd(force) {
     // Public area เฉพาะคลังที่มีช่องในผัง (ไม่เอา Scrap / Defective / คลังที่ไม่เกี่ยว)
     KD.pub = pubAll.filter(function (r) { return whs[r[7]]; }); storeJson('pda_kd_pub', KD.pub); KD.pubOk = true;
     KD.pubX = pubAll.filter(function (r) { return !whs[r[7]]; }); storeJson('pda_kd_pubx', KD.pubX.length ? KD.pubX : []); // Public ของคลังอื่น (ใช้ใน Dashboard ยอดรวมต่อพาร์ท)
-    KD.rows = rows; KD.snapshotAt = d.snapshotAt || ''; KD.loadedAt = Date.now(); KD.loading = false; kdCompute.key = null;
+    KD.other = other; KD.rows = rows; KD.snapshotAt = d.snapshotAt || ''; KD.loadedAt = Date.now(); KD.loading = false; kdCompute.key = null;
     if (KDF.q) kdfRun(KDF.q, false);
     storeJson('pda_kd_rows', rows); store('pda_kd_snap', KD.snapshotAt);
     kdRefreshViews(); if (S.view === 'parts') renderPartSetList();
@@ -10237,20 +10246,26 @@ function stkAdjCompute() {
   var x = kdCompute();
   var counted = {}, nTodo = 0;
   Object.keys(x.bins).forEach(function (loc) { var b = x.bins[loc]; if (b.st !== 'todo') counted[loc] = 1; else if (b.sc) nTodo++; });
-  var K = {}, A = {}, info = {}, whOfLoc = {}, whOfZone = {};
+  var K = {}, A = {}, info = {}, whK = {}, whOfLoc = {}, unitP = {};
   function key(loc, part, lot) { return loc + '\u0001' + part + '\u0001' + lot; }
   KD.rows.forEach(function (r) {
+    if (r[7] && !whOfLoc[r[0]]) whOfLoc[r[0]] = r[7];
+    if (r[4] && !unitP[r[1]]) unitP[r[1]] = r[4];
+    if (!info[r[1]]) info[r[1]] = { name: r[5] || '', spec: r[6] || '' };
     if (!counted[r[0]]) return;
     var k = key(r[0], r[1], r[2]);
-    K[k] = (K[k] || 0) + (Number(r[3]) || 0);
-    if (!info[r[1]]) info[r[1]] = { name: r[5] || '', spec: r[6] || '', unit: r[4] || '' };
-    if (r[7]) { whOfLoc[r[0]] = r[7]; whOfZone[r[0].slice(0, 2)] = whOfZone[r[0].slice(0, 2)] || r[7]; }
+    K[k] = (K[k] || 0) + (Number(r[3]) || 0); if (r[7]) whK[k] = r[7];
   });
-  KD.rows.forEach(function (r) { if (r[7] && LOCATION_SET[r[0]]) { whOfLoc[r[0]] = whOfLoc[r[0]] || r[7]; whOfZone[r[0].slice(0, 2)] = whOfZone[r[0].slice(0, 2)] || r[7]; } });
-  var units = {}, noQty = {}, pending = 0;
+  function locWh(loc, k) { return (k && whK[k]) || whOf(loc) || whOfLoc[loc] || ''; }
+  var units = {}, noQty = {}, pending = 0, pubA = {}, pubAt = {};
   stockAllItems().forEach(function (it) {
-    if (isTestUser(it.by) || isVirtLoc(it.loc) || !counted[it.loc]) return;
-    var k = key(it.loc, it.part, it.lot), q = kdNum(it.qty);
+    if (isTestUser(it.by)) return;
+    var q = kdNum(it.qty);
+    if (isVirtLoc(it.loc)) {   // ของที่นับในกอง/พาเลท + งาน Public → ใช้เทียบกับ Public area ของ Kingdee
+      if (q == null) return; var pk = it.part + '\u0001' + it.lot; pubA[pk] = (pubA[pk] || 0) + q; (pubAt[pk] = pubAt[pk] || {})[virtName(it.loc)] = 1; return;
+    }
+    if (!counted[it.loc]) return;
+    var k = key(it.loc, it.part, it.lot);
     if (q == null) noQty[k] = 1; else A[k] = (A[k] || 0) + q;
     if (!(k in A)) A[k] = A[k] || 0;
     if (it.unit) units[k] = it.unit;
@@ -10260,42 +10275,110 @@ function stkAdjCompute() {
     if (isVirtLoc(o.loc) || !counted[o.loc]) return;
     var k = key(o.loc, o.part, o.lot); if (k in A) A[k] = Math.round((A[k] - o.q) * 1e6) / 1e6;
   });
+  function r3(n) { return Math.round(n * 1000) / 1000; }
   var lines = [], seenK = {};
   Object.keys(K).concat(Object.keys(A)).forEach(function (k) {
     if (seenK[k]) return; seenK[k] = 1;
     var p = k.split('\u0001'), kq = K[k] || 0, aq = A[k] || 0, inf = info[p[1]] || bomInfo(p[1]) || {};
-    var unitK = (info[p[1]] || {}).unit || '', unitA = units[k] || '';
+    var unitK = unitP[p[1]] || '', unitA = units[k] || '';
+    // หน่วยบนป้ายไม่ตรง Kingdee (เช่น วัตถุดิบ Kingdee = KG แต่ป้ายพิมพ์ EA) → เตือนอย่างเดียว ยังเทียบตัวเลขตามปกติ
     var unitBad = !!(unitK && unitA && unitK.toUpperCase() !== unitA.toUpperCase());
-    var d = Math.round((aq - kq) * 1000) / 1000;
-    var eq = !noQty[k] && !unitBad && (kdQtyEq(kq, aq) || (kq === 0 && aq === 0));
-    lines.push({ loc: p[0], part: p[1], lot: p[2], wh: whOfLoc[p[0]] || whOfZone[p[0].slice(0, 2)] || '', name: inf.name || '', spec: inf.spec || '',
-      unit: unitK || unitA, k: kq, a: aq, d: eq ? 0 : d, eq: eq, unitBad: unitBad, noQty: !!noQty[k], left: eq ? 0 : d });
+    var d = r3(aq - kq);
+    var eq = !noQty[k] && (kdQtyEq(kq, aq) || (kq === 0 && aq === 0));
+    lines.push({ loc: p[0], part: p[1], lot: p[2], wh: locWh(p[0], k), name: inf.name || '', spec: inf.spec || '',
+      unit: unitK || unitA, unitA: unitA, k: kq, a: aq, d: eq ? 0 : d, eq: eq, unitBad: unitBad, noQty: !!noQty[k], left: eq ? 0 : d, notes: [] });
   });
   lines.sort(function (a, b) { return a.part < b.part ? -1 : a.part > b.part ? 1 : a.lot < b.lot ? -1 : a.lot > b.lot ? 1 : a.loc < b.loc ? -1 : 1; });
-  // หักกลบ: ภายใน รหัส+Lot+คลัง เดียวกัน จับคู่ช่องที่ขาดกับช่องที่เกิน (ยอดมากก่อน) → โอนย้าย
-  var groups = {};
-  lines.forEach(function (l) { if (!l.eq && !l.unitBad && !l.noQty) (groups[l.part + '|' + l.lot + '|' + l.wh] = groups[l.part + '|' + l.lot + '|' + l.wh] || []).push(l); });
-  var moves = [];
-  Object.keys(groups).forEach(function (g) {
-    var short = groups[g].filter(function (l) { return l.left < 0; }).sort(function (a, b) { return a.left - b.left; });
-    var over = groups[g].filter(function (l) { return l.left > 0; }).sort(function (a, b) { return b.left - a.left; });
-    short.forEach(function (s) {
-      over.forEach(function (o) {
-        if (s.left >= 0 || o.left <= 0) return;
-        var q = Math.round(Math.min(-s.left, o.left) * 1000) / 1000;
-        moves.push({ part: s.part, lot: s.lot, name: s.name, spec: s.spec, unit: s.unit, wh: s.wh, from: s.loc, to: o.loc, q: q });
-        s.left = Math.round((s.left + q) * 1000) / 1000; o.left = Math.round((o.left - q) * 1000) / 1000;
-        s.mv = (s.mv || 0) - q; o.mv = (o.mv || 0) + q;
+  var act = lines.filter(function (l) { return !l.eq && !l.noQty; });
+  function note(l, t) { if (l.notes.indexOf(t) < 0) l.notes.push(t); }
+  // ① ในช่องเดียวกัน: นับแบบไม่มี Lot ↔ Lot ที่ Kingdee มีแต่นับไม่เจอ (รหัสเดียวกัน) → ถือว่าเป็นของเดียวกัน ไม่ต้องปรับ
+  var byLocPart = {};
+  act.forEach(function (l) { (byLocPart[l.loc + '\u0001' + l.part] = byLocPart[l.loc + '\u0001' + l.part] || []).push(l); });
+  var fills = 0;
+  Object.keys(byLocPart).forEach(function (g) {
+    var arr = byLocPart[g], nl = arr.filter(function (l) { return !l.lot && l.left > 0; })[0]; if (!nl) return;
+    arr.filter(function (l) { return l.lot && l.left < 0; }).sort(function (a, b) { return a.left - b.left; }).forEach(function (s) {
+      if (nl.left <= 0) return; var q = r3(Math.min(-s.left, nl.left));
+      s.left = r3(s.left + q); nl.left = r3(nl.left - q); fills++;
+      note(s, 'นับแบบไม่มี Lot ' + kdFmt(q) + ' (ช่องเดียวกัน)'); note(nl, 'ใช้แทน Lot ' + s.lot + ' ' + kdFmt(q));
+    });
+  });
+  // ② โอนย้ายระหว่างช่องที่นับแล้ว: รหัส+Lot เดียวกัน (ข้ามคลังได้ — 调拨 ระบุคลังต้น/ปลายแยกกัน) · ของนับไม่มี Lot จับคู่กับ Lot ใดก็ได้ของรหัสนั้น
+  var moves = [], wait = [];
+  function pair(shorts, overs, tag) {
+    shorts.sort(function (a, b) { return a.left - b.left; }); overs.sort(function (a, b) { return b.left - a.left; });
+    shorts.forEach(function (s) {
+      overs.forEach(function (o) {
+        if (s.left >= 0 || o.left <= 0 || s.loc === o.loc) return;
+        var q = r3(Math.min(-s.left, o.left)), lot = s.lot || o.lot;
+        moves.push({ part: s.part, lot: lot, name: s.name, spec: s.spec, unit: s.unit, wh: s.wh, from: s.loc, fromWh: s.wh, to: o.loc, toWh: o.wh, q: q, note: tag || '' });
+        s.left = r3(s.left + q); o.left = r3(o.left - q); s.mv = (s.mv || 0) - q; o.mv = (o.mv || 0) + q;
+      });
+    });
+  }
+  var gPL = {}, gP = {};
+  act.forEach(function (l) { (gPL[l.part + '\u0001' + l.lot] = gPL[l.part + '\u0001' + l.lot] || []).push(l); (gP[l.part] = gP[l.part] || []).push(l); });
+  Object.keys(gPL).forEach(function (g) { pair(gPL[g].filter(function (l) { return l.left < 0; }), gPL[g].filter(function (l) { return l.left > 0; })); });
+  Object.keys(gP).forEach(function (g) {
+    pair(gP[g].filter(function (l) { return l.left < 0 && l.lot; }), gP[g].filter(function (l) { return l.left > 0 && !l.lot; }), 'นับไม่มี Lot — ใช้ Lot ต้นทาง');
+    pair(gP[g].filter(function (l) { return l.left < 0 && !l.lot; }), gP[g].filter(function (l) { return l.left > 0 && l.lot; }), 'Kingdee ไม่มี Lot');
+  });
+  // ③ ของเกินในช่อง ↔ Kingdee อยู่ Public area (ยอด Public ของ Kingdee ที่ยังไม่เจอในกอง/พาเลท) → โอนจาก Public area
+  var pubK = {}, pubWh = {};
+  (KD.pub || []).forEach(function (r) { var pk = r[1] + '\u0001' + r[2]; pubK[pk] = (pubK[pk] || 0) + (Number(r[3]) || 0); if (r[7]) pubWh[pk] = r[7]; });
+  var pubFree = {}; Object.keys(pubK).forEach(function (pk) { var v = r3(pubK[pk] - (pubA[pk] || 0)); if (v > 0) pubFree[pk] = v; });
+  var pubExtra = {}; Object.keys(pubA).forEach(function (pk) { var v = r3(pubA[pk] - (pubK[pk] || 0)); if (v > 0) pubExtra[pk] = v; });
+  function lotsOf(m, l) { return Object.keys(m).filter(function (pk) { var p = pk.split('\u0001'); return p[0] === l.part && (l.lot ? p[1] === l.lot : true); }).sort(function (a, b) { return m[b] - m[a]; }); }
+  act.filter(function (l) { return l.left > 0; }).forEach(function (o) {
+    lotsOf(pubFree, o).forEach(function (pk) {
+      if (o.left <= 0 || pubFree[pk] <= 0) return; var q = r3(Math.min(o.left, pubFree[pk])), lot = pk.split('\u0001')[1];
+      moves.push({ part: o.part, lot: lot, name: o.name, spec: o.spec, unit: o.unit, wh: pubWh[pk] || o.wh, from: 'Public area', fromWh: pubWh[pk] || o.wh, to: o.loc, toWh: o.wh, q: q, note: 'Kingdee อยู่ Public area' + (o.lot ? '' : ' · นับไม่มี Lot') });
+      pubFree[pk] = r3(pubFree[pk] - q); o.left = r3(o.left - q); o.mv = (o.mv || 0) + q;
+    });
+  });
+  // ④ ของขาดในช่อง ↔ นับเจอในกอง/พาเลท / งาน Public (เกิน Public ของ Kingdee) → โอนไป Public area
+  act.filter(function (l) { return l.left < 0; }).forEach(function (s) {
+    lotsOf(pubExtra, s).forEach(function (pk) {
+      if (s.left >= 0 || pubExtra[pk] <= 0) return; var q = r3(Math.min(-s.left, pubExtra[pk])), lot = pk.split('\u0001')[1];
+      moves.push({ part: s.part, lot: lot || s.lot, name: s.name, spec: s.spec, unit: s.unit, wh: s.wh, from: s.loc, fromWh: s.wh, to: 'Public area', toWh: s.wh, q: q, note: 'นับเจอที่ ' + Object.keys(pubAt[pk] || {}).slice(0, 3).join(', ') });
+      pubExtra[pk] = r3(pubExtra[pk] - q); s.left = r3(s.left + q); s.mv = (s.mv || 0) - q;
+    });
+  });
+  // ⑤ ของเกินที่ Kingdee ยังอยู่ช่องที่ "ยังไม่นับ" → ยังสรุปไม่ได้ (ไปนับช่องนั้นก่อน) · ไม่เอาไปทำ 盘盈
+  var unc = {};
+  KD.rows.forEach(function (r) { if (counted[r[0]]) return; var pk = r[1] + '\u0001' + r[2]; (unc[pk] = unc[pk] || []).push({ loc: r[0], q: Number(r[3]) || 0, wh: r[7] || '' }); });
+  act.filter(function (l) { return l.left > 0; }).forEach(function (o) {
+    lotsOf(unc, o).forEach(function (pk) {
+      unc[pk].forEach(function (u) {
+        if (o.left <= 0 || u.q <= 0) return; var q = r3(Math.min(o.left, u.q));
+        wait.push({ part: o.part, lot: pk.split('\u0001')[1], name: o.name, spec: o.spec, unit: o.unit, from: u.loc, fromWh: u.wh, to: o.loc, toWh: o.wh, q: q });
+        u.q = r3(u.q - q); o.left = r3(o.left - q); o.wait = (o.wait || 0) + q;
       });
     });
   });
+  // คำใบ้ให้บรรทัดที่เหลือ
+  act.forEach(function (l) {
+    if (l.left > 0 && l.lot && !l.k) {
+      var oth = lines.filter(function (y) { return y.loc === l.loc && y.part === l.part && y.lot !== l.lot && y.k; }).map(function (y) { return y.lot; });
+      if (oth.length) note(l, 'Lot ไม่ตรง Kingdee (ช่องนี้ Kingdee มี Lot ' + oth.slice(0, 3).join(', ') + ')');
+    }
+    if (l.left > 0 && !l.lot) note(l, 'นับแบบไม่มี Lot — ตรวจ Lot ก่อนรับเข้า');
+    if (l.left > 0) {   // Kingdee มีรหัส(+Lot) นี้ที่อื่นนอกผัง → บอกไว้ให้ตรวจก่อนทำ 盘盈
+      var w = {}; (KD.other || []).concat((KD.pubX || []).map(function (r) { return ['Public area', r[1], r[2], r[3], r[7]]; })).forEach(function (r) {
+        if (r[1] !== l.part || (l.lot && r[2] !== l.lot)) return; var t = (r[0] ? r[0] + ' · ' : '') + r[4]; w[t] = (w[t] || 0) + r[3];
+      });
+      var ws = Object.keys(w).sort(function (a, b) { return w[b] - w[a]; });
+      if (ws.length) note(l, 'Kingdee มี' + (l.lot ? ' Lot นี้' : 'รหัสนี้') + 'ที่ ' + ws.slice(0, 3).map(function (t) { return t + ' (' + kdFmt(w[t]) + ')'; }).join(', ') + (ws.length > 3 ? ' +' + (ws.length - 3) : ''));
+    }
+  });
+  lines.forEach(function (l) { if (l.unitBad) note(l, 'หน่วยบนป้าย ' + l.unitA + ' ≠ Kingdee ' + l.unit); });
   var gain = [], loss = [], check = [];
   lines.forEach(function (l) {
-    if (l.unitBad || l.noQty) { check.push(l); return; }
+    if (l.noQty) { check.push(l); return; }
     if (l.left > 0) gain.push(l); else if (l.left < 0) loss.push(l);
   });
-  var tot = function (arr, f) { return Math.round(arr.reduce(function (s, v) { return s + f(v); }, 0) * 1000) / 1000; };
-  return { lines: lines, moves: moves, gain: gain, loss: loss, check: check, nTodo: nTodo, nBins: Object.keys(counted).length, pending: pending,
+  var tot = function (arr, f) { return r3(arr.reduce(function (s, v) { return s + f(v); }, 0)); };
+  return { lines: lines, moves: moves, wait: wait, gain: gain, loss: loss, check: check, nTodo: nTodo, nBins: Object.keys(counted).length, pending: pending, fills: fills,
     nEq: lines.filter(function (l) { return l.eq; }).length,
     gainQ: tot(gain, function (l) { return l.left; }), lossQ: tot(loss, function (l) { return -l.left; }), moveQ: tot(moves, function (m) { return m.q; }) };
 }
@@ -10303,27 +10386,33 @@ function openStockAdjust() {
   if (!KD.rows.length) { toast('ยังไม่มียอด Kingdee — โหลดยอด Kingdee ก่อน', 3500); return; }
   var r = stkAdjCompute(), f = kdFmt;
   var ira = r.lines.length ? Math.round(r.nEq / r.lines.length * 1000) / 10 : 0;
-  function lineRow(l, q) { return '<tr><td>' + esc(l.loc) + '</td><td><b>' + esc(l.part) + '</b>' + (l.lot ? '<br><span class="muted">' + esc(l.lot) + '</span>' : '') + '</td><td class="num">' + f(l.k) + '</td><td class="num">' + f(l.a) + '</td><td class="num"><b>' + (q > 0 ? '+' : '') + f(q) + '</b> ' + esc(l.unit) + '</td></tr>'; }
+  function lineRow(l, q) { return '<tr><td>' + esc(l.loc) + '</td><td><b>' + esc(l.part) + '</b>' + (l.lot ? '<br><span class="muted">' + esc(l.lot) + '</span>' : '<br><span class="err-text">ไม่มี Lot</span>') + (l.notes && l.notes.length ? '<br><span class="small adj-note">💡 ' + l.notes.map(esc).join('<br>💡 ') + '</span>' : '') + '</td><td class="num">' + f(l.k) + '</td><td class="num">' + f(l.a) + '</td><td class="num"><b>' + (q > 0 ? '+' : '') + f(q) + '</b> ' + esc(l.unit) + '</td></tr>'; }
   function tbl(head, rows, more) { return rows ? '<div class="adm-del-list"><table class="kd-table"><thead><tr>' + head + '</tr></thead><tbody>' + rows + '</tbody></table></div>' + (more || '') : '<div class="small muted">— ไม่มี —</div>'; }
   var lh = '<th>ช่อง</th><th>รหัส · Lot</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">ปรับ</th>';
   var cut = function (arr) { return arr.length > 150 ? '<div class="small muted">… อีก ' + (arr.length - 150) + ' รายการ (ดูทั้งหมดใน Excel)</div>' : ''; };
   openModal('<h3>📑 ใบปรับยอดสต๊อก</h3>' +
     '<p class="small muted">เทียบผลนับ (ครั้งที่ยึด/ครั้งล่าสุด) กับยอด Kingdee' + (KD.snapshotAt ? ' ณ ' + esc(fmtWhen(KD.snapshotAt)) : '') + ' ราย รหัส + Lot + ช่อง · เฉพาะ <b>' + r.nBins + '</b> ช่องที่นับแล้ว' +
-      (r.nTodo ? ' · <span class="err-text">ยังไม่นับ ' + r.nTodo + ' ช่อง (ไม่รวม)</span>' : '') + ' · ไม่รวมกอง/พาเลท และงาน Public</p>' +
+      (r.nTodo ? ' · <span class="err-text">ยังไม่นับ ' + r.nTodo + ' ช่อง (ไม่รวม)</span>' : '') + ' · ของในกอง/พาเลท + งาน Public ใช้หักกลบกับ Public area ของ Kingdee' +
+      (r.fills ? ' · นับแบบไม่มี Lot จับคู่กับ Lot ของ Kingdee ในช่องเดียวกันแล้ว ' + r.fills + ' รายการ' : '') + '</p>' +
     (r.pending ? '<div class="msg warn small">⚠ มีรายการนับในเครื่องที่ยังไม่ได้ส่ง ' + r.pending + ' รายการ</div>' : '') +
     '<div class="adj-tiles"><div><b>' + ira + '%</b><span>ตรง (' + r.nEq + '/' + r.lines.length + ')</span></div>' +
       '<div><b>' + r.moves.length + '</b><span>↔️ โอนย้าย (ผิดที่)</span></div>' +
       '<div class="g"><b>' + r.gain.length + '</b><span>🔺 盘盈 เกิน +' + f(r.gainQ) + '</span></div>' +
       '<div class="l"><b>' + r.loss.length + '</b><span>🔻 盘亏 ขาด −' + f(r.lossQ) + '</span></div>' +
-      (r.check.length ? '<div class="w"><b>' + r.check.length + '</b><span>⚠ ต้องตรวจ (หน่วย/ไม่มียอด)</span></div>' : '') + '</div>' +
+      (r.wait.length ? '<div class="w"><b>' + r.wait.length + '</b><span>⏳ รอนับช่องต้นทาง</span></div>' : '') +
+      (r.check.length ? '<div class="w"><b>' + r.check.length + '</b><span>⚠ ต้องตรวจ (ไม่มียอด)</span></div>' : '') + '</div>' +
     '<p class="small">ขั้นตอน: ① ตรวจรายการ ② ใส่เหตุผลใน Excel ③ หัวหน้าอนุมัติ ④ ทำ <b>调拨单</b> ก่อน แล้วค่อย <b>其他入库 (盘盈)</b> / <b>其他出库 (盘亏)</b> ใน Kingdee</p>' +
     '<h4>↔️ โอนย้าย (หักกลบช่องที่ขาดกับช่องที่เกิน รหัส+Lot เดียวกัน)</h4>' +
     tbl('<th>รหัส · Lot</th><th>จากช่อง</th><th>ไปช่อง</th><th class="num">จำนวน</th>', r.moves.slice(0, 150).map(function (m) {
-      return '<tr><td><b>' + esc(m.part) + '</b>' + (m.lot ? '<br><span class="muted">' + esc(m.lot) + '</span>' : '') + '</td><td>' + esc(m.from) + '</td><td>' + esc(m.to) + '</td><td class="num"><b>' + f(m.q) + '</b> ' + esc(m.unit) + '</td></tr>';
+      return '<tr><td><b>' + esc(m.part) + '</b>' + (m.lot ? '<br><span class="muted">' + esc(m.lot) + '</span>' : '') + (m.note ? '<br><span class="small adj-note">💡 ' + esc(m.note) + '</span>' : '') + '</td><td>' + esc(m.from) + '</td><td>' + esc(m.to) + '</td><td class="num"><b>' + f(m.q) + '</b> ' + esc(m.unit) + '</td></tr>';
     }).join(''), cut(r.moves)) +
+    (r.wait.length ? '<h4>⏳ Kingdee อยู่ช่องที่ยังไม่นับ — นับช่องต้นทางก่อน แล้วค่อยสรุป (ยังไม่นับเป็น 盘盈)</h4>' +
+      tbl('<th>รหัส · Lot</th><th>Kingdee อยู่ช่อง</th><th>นับเจอที่</th><th class="num">จำนวน</th>', r.wait.slice(0, 150).map(function (m) {
+        return '<tr><td><b>' + esc(m.part) + '</b>' + (m.lot ? '<br><span class="muted">' + esc(m.lot) + '</span>' : '') + '</td><td>' + esc(m.from) + ' <span class="err-text small">ยังไม่นับ</span></td><td>' + esc(m.to) + '</td><td class="num"><b>' + f(m.q) + '</b> ' + esc(m.unit) + '</td></tr>';
+      }).join(''), cut(r.wait)) : '') +
     '<h4>🔺 盘盈 ของเกิน → รับเข้าอื่นๆ</h4>' + tbl(lh, r.gain.slice(0, 150).map(function (l) { return lineRow(l, l.left); }).join(''), cut(r.gain)) +
     '<h4>🔻 盘亏 ของขาด → จ่ายออกอื่นๆ</h4>' + tbl(lh, r.loss.slice(0, 150).map(function (l) { return lineRow(l, l.left); }).join(''), cut(r.loss)) +
-    (r.check.length ? '<h4>⚠ ต้องตรวจก่อนปรับ</h4>' + tbl(lh, r.check.slice(0, 150).map(function (l) { return lineRow(l, l.d).replace('</td></tr>', (l.unitBad ? ' <span class="err-text">หน่วยไม่ตรง</span>' : ' <span class="err-text">ไม่มียอด</span>') + '</td></tr>'); }).join(''), cut(r.check)) : '') +
+    (r.check.length ? '<h4>⚠ ต้องตรวจก่อนปรับ (มีรายการที่ไม่ได้ใส่ยอด)</h4>' + tbl(lh, r.check.slice(0, 150).map(function (l) { return lineRow(l, l.d); }).join(''), cut(r.check)) : '') +
     '<div class="actions"><button class="btn primary" id="adjXls">⬇ Excel ใบปรับยอด</button><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
   $('adjXls').onclick = function () { exportStockAdjust(r); };
@@ -10339,6 +10428,7 @@ function exportStockAdjust(r) {
       ['ใบปรับยอดสต๊อก'], ['รอบนับ', round.name || '', round.start || ''], ['ยอด Kingdee ณ', KD.snapshotAt || ''], ['ส่งออกโดย', S.user || '', now], [],
       ['ช่องที่นับแล้ว (รวมในใบนี้)', r.nBins], ['ช่องที่ยังไม่นับ (ไม่รวม)', r.nTodo], ['รายการทั้งหมด (รหัส+Lot+ช่อง)', r.lines.length],
       ['ตรง', r.nEq, 'ความแม่นยำ (IRA) %', ira], ['โอนย้าย (ผิดที่) รายการ', r.moves.length, 'จำนวนรวม', r.moveQ],
+      ['รอนับช่องต้นทาง (Kingdee อยู่ช่องที่ยังไม่นับ)', r.wait.length],
       ['盘盈 ของเกิน รายการ', r.gain.length, 'จำนวนรวม', r.gainQ], ['盘亏 ของขาด รายการ', r.loss.length, 'จำนวนรวม', r.lossQ], ['ต้องตรวจก่อนปรับ', r.check.length], [],
       ['ขั้นตอน'], ['1. ตรวจรายการในชีต "ทั้งหมด" ใส่เหตุผลทุกบรรทัดที่ต้องปรับ'], ['2. หัวหน้าตรวจ/อนุมัติ (ลงชื่อด้านล่าง)'],
       ['3. คีย์/นำเข้า Kingdee: 调拨单 (โอนย้าย) ก่อน → 其他入库单 (盘盈) → 其他出库单 (盘亏)'], ['4. หลังปรับ ดึงยอด Kingdee ใหม่ในแอป แล้วเปิดใบปรับยอดอีกครั้ง — ควรเหลือ 0 รายการ'], [],
@@ -10346,18 +10436,21 @@ function exportStockAdjust(r) {
     ], [34, 22, 20, 14]);
     var hd = ['物料编码 รหัส', '物料名称 ชื่อ', '规格型号 Spec', '批号 Lot', '单位 หน่วย'];
     sheet('ทั้งหมด', [hd.concat(['仓库 คลัง', '仓位 ช่อง', 'ยอด Kingdee', 'นับได้', 'ต่าง', 'โอนย้าย', 'ปรับได้/เสีย', 'สถานะ', reasonHint, 'หมายเหตุ'])].concat(r.lines.map(function (l) {
-      var st = l.eq ? 'ตรง' : l.unitBad ? 'หน่วยไม่ตรง' : l.noQty ? 'ไม่มียอด' : l.left > 0 ? '盘盈 เกิน' : l.left < 0 ? '盘亏 ขาด' : 'ผิดที่ (โอนย้าย)';
-      return [l.part, l.name, l.spec, l.lot, l.unit, l.wh, l.loc, l.k, l.a, l.d, l.mv || '', l.left || '', st, l.mv && !l.left ? 'ผิดที่' : '', ''];
-    })), [16, 28, 18, 14, 8, 16, 12, 11, 11, 10, 10, 11, 14, 22, 20]);
+      var st = l.eq ? 'ตรง' : l.noQty ? 'ไม่มียอด' : l.left > 0 ? '盘盈 เกิน' : l.left < 0 ? '盘亏 ขาด' : l.wait ? 'รอนับช่องต้นทาง' : l.mv ? 'ผิดที่ (โอนย้าย)' : 'หักกลบแล้ว (นับไม่มี Lot)';
+      return [l.part, l.name, l.spec, l.lot, l.unit, l.wh, l.loc, l.k, l.a, l.d, l.mv || '', l.left || '', st, l.mv && !l.left ? 'ผิดที่' : '', (l.notes || []).join(' · ')];
+    })), [16, 28, 18, 14, 8, 16, 12, 11, 11, 10, 10, 11, 18, 22, 50]);
     sheet('调拨单 โอนย้าย', [hd.concat(['调出仓库 คลังต้นทาง', '调出仓位 ช่องต้นทาง', '调入仓库 คลังปลายทาง', '调入仓位 ช่องปลายทาง', '调拨数量 จำนวน', '备注 หมายเหตุ'])].concat(r.moves.map(function (m) {
-      return [m.part, m.name, m.spec, m.lot, m.unit, m.wh, m.from, m.wh, m.to, m.q, 'ปรับจากการนับสต๊อก ' + rk + ' (ผิดที่)'];
-    })), [16, 28, 18, 14, 8, 16, 12, 16, 12, 12, 30]);
-    var adjRow = function (l, q) { return [l.part, l.name, l.spec, l.lot, l.unit, l.wh, l.loc, q, '', 'ปรับจากการนับสต๊อก ' + rk + ' · Kingdee ' + l.k + ' นับได้ ' + l.a]; };
+      return [m.part, m.name, m.spec, m.lot, m.unit, m.fromWh || m.wh, m.from, m.toWh || m.wh, m.to, m.q, 'ปรับจากการนับสต๊อก ' + rk + ' (ผิดที่)' + (m.note ? ' · ' + m.note : '')];
+    })), [16, 28, 18, 14, 8, 16, 12, 16, 12, 12, 40]);
+    if (r.wait.length) sheet('รอนับช่องต้นทาง', [hd.concat(['Kingdee อยู่คลัง', 'Kingdee อยู่ช่อง (ยังไม่นับ)', 'นับเจอคลัง', 'นับเจอช่อง', 'จำนวน'])].concat(r.wait.map(function (m) {
+      return [m.part, m.name, m.spec, m.lot, m.unit, m.fromWh, m.from, m.toWh, m.to, m.q];
+    })), [16, 28, 18, 14, 8, 16, 14, 16, 12, 12]);
+    var adjRow = function (l, q) { return [l.part, l.name, l.spec, l.lot, l.unit, l.wh, l.loc, q, '', 'ปรับจากการนับสต๊อก ' + rk + ' · Kingdee ' + l.k + ' นับได้ ' + l.a + ((l.notes || []).length ? ' · ' + l.notes.join(' · ') : '')]; };
     var ah = hd.concat(['仓库 คลัง', '仓位 ช่อง', '数量 จำนวน', reasonHint, '备注 หมายเหตุ']);
     sheet('盘盈 其他入库', [ah].concat(r.gain.map(function (l) { return adjRow(l, l.left); })), [16, 28, 18, 14, 8, 16, 12, 11, 22, 36]);
     sheet('盘亏 其他出库', [ah].concat(r.loss.map(function (l) { return adjRow(l, -l.left); })), [16, 28, 18, 14, 8, 16, 12, 11, 22, 36]);
     if (r.check.length) sheet('ต้องตรวจ', [hd.concat(['仓位 ช่อง', 'ยอด Kingdee', 'นับได้', 'ปัญหา'])].concat(r.check.map(function (l) {
-      return [l.part, l.name, l.spec, l.lot, l.unit, l.loc, l.k, l.a, l.unitBad ? 'หน่วยไม่ตรงกับ Kingdee' : 'มีรายการที่ไม่ได้ใส่ยอด'];
+      return [l.part, l.name, l.spec, l.lot, l.unit, l.loc, l.k, l.a, 'มีรายการที่ไม่ได้ใส่ยอด'];
     })), [16, 28, 18, 14, 8, 12, 11, 11, 24]);
     XLSX.writeFile(wb, 'ใบปรับยอดสต๊อก_' + (rk || 'รอบ') + '.xlsx');
     toast('ดาวน์โหลดใบปรับยอดแล้ว');
