@@ -1545,3 +1545,4 @@ body.sdb-tv .sp-dt { font-size: 15px; }
 .kdp-chips .kda-chip.tv-err { background: #fee4e2; border-color: #d92d20; color: #912018; font-weight: 600; }
 .kdp-chips .kda-chip.tv-warn { background: #fffaeb; border-color: #fdb022; color: #93370d; }
 .tv-alert { font-size: 15px; } .tv-alert ul { margin: 4px 0 0 18px; }
+body.sdb-tv .sdb-tvtools .sdb-sort { height: auto; padding: 4px 8px; font-size: 14px; }

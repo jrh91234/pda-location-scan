@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261221-0757'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261221-0845'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7178,6 +7178,7 @@ function stkDashRows(v) {
     : SDB.sort === 'k' ? function (a, b) { return b.k - a.k || (a.part < b.part ? -1 : 1); }
     : function (a, b) { return (a.n ? 0 : 1) - (b.n ? 0 : 1) || Math.abs(b.n ? b.diff : b.k) - Math.abs(a.n ? a.diff : a.k) || (a.part < b.part ? -1 : 1); }); // นับแล้วขึ้นก่อน (Diff มากสุด) แล้วค่อยยังไม่นับ
 }
+function sdbSortOpts() { return '<option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option><option value="name"' + (SDB.sort === 'name' ? ' selected' : '') + '>เรียง: ชื่อพาร์ท</option><option value="spec"' + (SDB.sort === 'spec' ? ' selected' : '') + '>เรียง: Spec</option>'; }
 function sdbCompact() { return !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches); }
 function stkDashRowHtml(e, i) {
   var z = function (n) { return n ? kdFmt(n) : '<span class="sdb-z">–</span>'; };
@@ -7207,7 +7208,7 @@ function renderStockDash() {
   var r = KD.count && KD.count.round, osc = main.querySelector('.sdb-scroll'), keepTop = osc ? osc.scrollTop : 0, keepLeft = osc ? osc.scrollLeft : 0;
   main.innerHTML = '<section class="sdb">' +
     '<div class="sdb-head"><button type="button" class="btn small sdb-back" id="sdbBack">←</button><h2>📊 Dashboard นับสต๊อก</h2>' +
-      (SDB.tv ? '<span class="sdb-clock" id="sdbClock">' + sdbClock() + '</span><span class="sdb-tvtools"><button type="button" class="btn small" id="sdbZm">A−</button><button type="button" class="btn small" id="sdbZp">A+</button><button type="button" class="btn small" id="sdbTvX">✕ ออก TV</button></span>'
+      (SDB.tv ? '<span class="sdb-clock" id="sdbClock">' + sdbClock() + '</span><span class="sdb-tvtools"><select id="sdbSortTv" class="field sdb-sort" title="เรียงลำดับ">' + sdbSortOpts() + '</select><button type="button" class="btn small" id="sdbZm">A−</button><button type="button" class="btn small" id="sdbZp">A+</button><button type="button" class="btn small" id="sdbTvX">✕ ออก TV</button></span>'
         : '<button type="button" class="btn small sdb-tvbtn" id="sdbTv">📺 TV</button>') + '</div>' +
     '<details class="sdb-info"><summary>🕘 Kingdee ' + esc(kdSnapText() || '-') + (r ? ' · รอบเริ่ม ' + esc(String(r.start || '').slice(0, 16)) : ' · ยังไม่ได้เปิดรอบนับ') + ' <span class="sdb-i">ⓘ</span></summary>' +
       '<div>ยอด Kingdee รวมทุก Lot ทุกช่อง และ Public area ทุกคลัง · ยอดนับได้บวกเพิ่มทุกครั้งที่สแกน (ช่องที่นับซ้ำใช้ยอดครั้งล่าสุด)</div></details>' +
@@ -7224,7 +7225,7 @@ function renderStockDash() {
     '<div class="sdb-bar sdb-bar-big"><i style="width:' + (c.all ? done / c.all * 100 : 0) + '%"></i></div>' +
     '<div class="kdp-chips">' + chips.map(function (x) { return '<button type="button" class="kda-chip' + (SDB.f === x[0] ? ' on' : '') + '" data-sdbf="' + x[0] + '">' + x[1] + ' ' + x[2].toLocaleString('en-US') + '</button>'; }).join('') + '</div>' +
     '<div class="kdp-bar sdb-bar2"><input id="sdbQ" class="field" placeholder="กรอง รหัส · ชื่อ · Spec · คลัง" value="' + esc(SDB.q) + '" autocomplete="off">' +
-      '<select id="sdbSort" class="field sdb-sort"><option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option><option value="name"' + (SDB.sort === 'name' ? ' selected' : '') + '>เรียง: ชื่อพาร์ท</option><option value="spec"' + (SDB.sort === 'spec' ? ' selected' : '') + '>เรียง: Spec</option></select>' +
+      '<select id="sdbSort" class="field sdb-sort">' + sdbSortOpts() + '</select>' +
       '<button type="button" class="btn small" id="sdbXlsx">⬇ Excel</button></div>' +
     '<div class="small muted">' + rows.length.toLocaleString('en-US') + ' พาร์ท · Diff = นับได้ − Kingdee</div>' +
     (rows.length ? '<div class="sdb-scroll"><table class="sdb-t"><thead>' + (sdbCompact() ? '<tr class="sdb-h1"><th class="sdb-no">#</th><th class="sdb-part">รหัส / ชื่อ</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' :
@@ -7244,6 +7245,7 @@ function renderStockDash() {
   function zoom(dv) { var f = Math.max(60, Math.min(200, Number(store('pda_tv_zoom') || 100) + dv)); store('pda_tv_zoom', String(f)); sdbTvApply(false); }
   if ($('sdbZm')) { $('sdbZm').onclick = function () { zoom(-10); }; $('sdbZp').onclick = function () { zoom(10); }; }
   Array.prototype.forEach.call(main.querySelectorAll('[data-sdbf]'), function (b) { b.onclick = function () { SDB.f = b.getAttribute('data-sdbf'); store('pda_sdb_f', SDB.f); SDB.n = 60; renderStockDash(); }; });
+  if ($('sdbSortTv')) $('sdbSortTv').onchange = function () { SDB.sort = this.value; store('pda_sdb_sort', SDB.sort); renderStockDash(); };
   $('sdbSort').onchange = function () { SDB.sort = this.value; store('pda_sdb_sort', SDB.sort); SDB.n = 60; renderStockDash(); };
   if ($('sdbMore')) $('sdbMore').onclick = function () { SDB.n += 200; renderStockDash(); };
   $('sdbXlsx').onclick = function () { exportStockDash(rows); };
