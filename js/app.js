@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261221-1053'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261221-1109'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6089,7 +6089,7 @@ function flushMarks() {
   });
 }
 function setKdCount(d) {
-  KD.count = markOverlay({ round: d.round, marks: d.marks || {}, marks2: d.marks2 || {}, adopt: d.adopt || {}, outs: d.outs || [], base: d.base === 'first' ? 'first' : 'kingdee' }); if (!KD.viewRound) storeJson('pda_kd_count', KD.count); kdCompute.key = null;
+  KD.count = markOverlay({ round: d.round, marks: d.marks || {}, marks2: d.marks2 || {}, adopt: d.adopt || {}, outs: d.outs || [], spot: d.spot || {}, base: d.base === 'first' ? 'first' : 'kingdee' }); if (!KD.viewRound) storeJson('pda_kd_count', KD.count); kdCompute.key = null;
 }
 
 function loadKd(force) {
@@ -6226,6 +6226,52 @@ function loadCountScansOld(force) {
     kdRefreshViews();
   }, function () { KD.countItemsLoading = false; });
 }
+// ===== 🎯 สุ่มเช็คสต๊อก: แอดมินสุ่มช่องที่นับจบแล้ว → อีกคนนับซ้ำแบบ blind → เทียบกับยอดเดิม (ผ่าน / ไม่ผ่าน) =====
+function spotMap() { return (KD.count && KD.count.spot) || {}; }
+var SPOT_IDX = null;   // รายการนับแยกตามช่อง — แคชแค่ภายในรอบการวาดเดียว (ล้างทิ้งใน tick ถัดไป จึงไม่ค้างของเก่า)
+function spotPassData(loc) {
+  var ck = typeof kdCompute !== 'undefined' && kdCompute.key;   // ข้อมูลนับเปลี่ยน → kdCompute.key ถูกล้าง → สร้างใหม่
+  if (!SPOT_IDX || !ck || SPOT_IDX.k !== ck) { var m = {}; stockAllRawItems().forEach(function (it) { (m[it.loc] || (m[it.loc] = [])).push(it); }); SPOT_IDX = { k: ck, m: m }; setTimeout(function () { SPOT_IDX = null; }, 0); }
+  var lot = KD.mode === 'lot', P = {};
+  (SPOT_IDX.m[loc] || []).forEach(function (it) {
+    if (isTestUser(it.by)) return;
+    var p = P[it.pass] || (P[it.pass] = { tot: {}, t0: '', t1: '', n: 0, by: {} }), q = kdNum(it.qty), k = lot ? it.part + '|' + it.lot : it.part;
+    if (q != null) p.tot[k] = (p.tot[k] || 0) + q; else if (!(k in p.tot)) p.tot[k] = 0;
+    var t = String(it.at || '').slice(0, 16); if (t) { if (!p.t0 || t < p.t0) p.t0 = t; if (t > p.t1) p.t1 = t; }
+    p.n++; if (it.by) p.by[it.by] = 1;
+  });
+  return P;
+}
+function spotPassBy(loc, pass) {
+  var c = KD.count || {}, m = pass === 1 ? (c.marks || {})[loc] : ((c.marks2 || {})[loc] || [])[pass - 2];
+  return m ? String(m[1] || '') : '';
+}
+// สถานะสุ่มเช็คของช่อง → null (ไม่ได้ถูกสุ่ม) | { st: wait / pass / fail / adopt, base, at, by, origBy, auditBy, diffs }
+function spotState(loc) {
+  var s = spotMap()[loc]; if (!s) return null;
+  var c = KD.count || {}, o = { base: Number(s[0]) || 1, at: s[1], by: s[2], st: 'wait', diffs: [] };
+  o.origBy = spotPassBy(loc, o.base);
+  var closed = (c.marks || {})[loc] ? kdCurrentPass(loc) - 1 : 0, ad = (c.adopt || {})[loc];
+  if (closed <= o.base) { if (ad && ad[0]) o.st = 'adopt'; return o; }
+  o.auditBy = spotPassBy(loc, o.base + 1);
+  var P = spotPassData(loc), a = P[o.base] || { tot: {} }, b = P[o.base + 1] || { tot: {} }, base = {};
+  Object.keys(a.tot).forEach(function (k) { base[k] = a.tot[k]; });
+  stockOuts().forEach(function (x) {   // ตัดออกหลังนับครั้งเดิม แต่ก่อนผู้ตรวจนับ → หักจากยอดเดิมก่อนเทียบ
+    if (x.loc !== loc) return; var t = String(x.at).slice(0, 16), k = KD.mode === 'lot' ? x.part + '|' + x.lot : x.part;
+    if (a.t1 && t >= a.t1 && (!b.t0 || t < b.t0) && k in base) base[k] = Math.round((base[k] - x.q) * 1e6) / 1e6;
+  });
+  Object.keys(base).concat(Object.keys(b.tot)).forEach(function (k) {
+    if (o.diffs.some(function (d) { return d.k === k; })) return;
+    var x = base[k] || 0, y = b.tot[k] || 0; if (!kdQtyEq(x, y) && (x || y)) o.diffs.push({ k: k, a: x, b: y });
+  });
+  o.st = o.diffs.length ? 'fail' : 'pass';
+  return o;
+}
+var SPOT_ST = { wait: ['🎯', 'รอตรวจ'], pass: ['✅', 'ผ่าน'], fail: ['❌', 'ไม่ผ่าน'], adopt: ['📌', 'แอดมินยึดยอด'] };
+function spotAll() {
+  var m = spotMap();
+  return Object.keys(m).sort().map(function (loc) { var o = spotState(loc); o.loc = loc; return o; });
+}
 function kdCurrentPass(loc) {
   var cnt = KD.count || {}, marks = cnt.marks || {}, marks2 = cnt.marks2 || {};
   if (!loc || !marks[loc]) return 1;
@@ -6252,6 +6298,7 @@ function kdLocDone(loc) {
   if (!loc) return null;
   var cnt = KD.count || {}, ad = (cnt.adopt || {})[loc];
   if (!(cnt.marks || {})[loc]) return null;                 // ยังไม่ปิดครั้งที่ 1
+  var spt = spotState(loc); if (spt && spt.st === 'wait') return null;   // 🎯 ถูกสุ่มเช็ค → ต้องมีอีกคนนับซ้ำก่อน
   if (ad && ad[0]) return { text: 'แอดมินยึดยอดครั้งที่ ' + ad[0] + (ad[2] ? ' (โดย ' + ad[2] + ')' : '') };
   var rd = kdCurrentPass(loc) - 1;                          // จำนวนครั้งที่ปิดแล้ว
   if (isVirtLoc(loc)) {
@@ -7505,6 +7552,150 @@ function pubPairText(part, lot) {
   if (!r) return '';
   return '<br><span class="small">📥 จับคู่ Public: Kingdee ' + (r.k ? '<b>' + kdFmt(r.k.q) + '</b>' : 'ไม่มี') + ' · นับรวมทุกงาน <b>' + kdFmt(r.a ? r.a.q : 0) + '</b> ' + PUB_ST[r.st][0] + ' ' + PUB_ST[r.st][1] + '</span>';
 }
+// ===== 🎯 สุ่มเช็ค: แอดมินสุ่มช่องที่ "ตรงแล้ว จบงาน" ให้อีกคนนับซ้ำแบบ blind =====
+// คะแนนความเสี่ยงของช่อง (ใช้ถ่วงน้ำหนักตอนสุ่ม) → { w, why[] }
+function spotRisk(loc, ctx) {
+  var why = [], w = 1, rd = kdCurrentPass(loc) - 1, st = ctx.loc[loc] || { n: 0, q: 0, t0: '', t1: '', parts: {} };
+  var nk = Object.keys(st.parts).length;
+  if (nk >= 3) { w += Math.min(nk, 10) / 2; why.push(nk + ' รายการ'); }
+  if (st.q >= ctx.q75 && st.q > 0) { w += 2; why.push('ยอดสูง'); }
+  if (rd <= 1) { w += 1.5; why.push('นับครั้งเดียวจบ'); }
+  if (st.t0 && st.t1 && st.n >= 3) {
+    var sec = (Date.parse(st.t1.replace(' ', 'T') + ':00') - Date.parse(st.t0.replace(' ', 'T') + ':00')) / 1000;
+    if (sec >= 0 && sec / st.n < 8) { w += 1.5; why.push('นับเร็วมาก'); }
+  }
+  var rc = Object.keys(st.parts).filter(function (k) { return ctx.recPart[k]; }).length;
+  if (rc) { w += 2; why.push('พาร์ทนี้เคยนับผิดที่ช่องอื่น'); }
+  return { w: w, why: why };
+}
+function spotCtx() {
+  var c = KD.count || {}, loc = {}, recPart = {};
+  stockAllItems().forEach(function (it) {
+    if (isTestUser(it.by)) return;
+    var e = loc[it.loc] || (loc[it.loc] = { n: 0, q: 0, t0: '', t1: '', parts: {} }), q = kdNum(it.qty), t = String(it.at || '').slice(0, 16);
+    e.n++; if (q != null) e.q += Math.abs(q); e.parts[it.part] = 1;
+    if (t) { if (!e.t0 || t < e.t0) e.t0 = t; if (t > e.t1) e.t1 = t; }
+  });
+  stockAllRawItems().forEach(function (it) { var m2 = (c.marks2 || {})[it.loc]; if (m2 && m2.length && !isTestUser(it.by)) recPart[it.part] = 1; }); // ช่องที่ต้องนับซ้ำ (เคยไม่ตรง)
+  var qs = Object.keys(loc).map(function (l) { return loc[l].q; }).sort(function (a, b) { return a - b; });
+  return { loc: loc, recPart: recPart, q75: qs.length ? qs[Math.floor(qs.length * 0.75)] : 0 };
+}
+// ช่องที่สุ่มได้: ช่องจริงในผัง · กดนับเสร็จแล้ว · ตรงแล้วจบงาน · ไม่ใช่แอดมินยึดยอด · ยังไม่เคยถูกสุ่ม
+function spotCandidates(o) {
+  o = o || {}; var c = KD.count || {}, sp = spotMap(), zone = String(o.zone || '').trim().toUpperCase();
+  return Object.keys(c.marks || {}).filter(function (loc) {
+    if (isVirtLoc(loc) || sp[loc] || ((c.adopt || {})[loc] || [])[0]) return false;
+    if (zone && String(loc).toUpperCase().indexOf(zone) !== 0) return false;
+    if (o.wh && whOf(loc) !== o.wh) return false;
+    return !!kdLocDone(loc);
+  }).sort();
+}
+// สุ่ม n ช่อง · risk = ถ่วงน้ำหนักตามความเสี่ยง (Efraimidis–Spirakis: key = u^(1/w) เลือก key มากสุด)
+function spotSample(cands, n, risk, rnd) {
+  rnd = rnd || Math.random; var ctx = spotCtx();
+  return cands.map(function (loc) { var r = spotRisk(loc, ctx), w = risk ? r.w : 1; return { loc: loc, why: r.why, key: Math.pow(rnd() || 1e-9, 1 / w) }; })
+    .sort(function (a, b) { return b.key - a.key; }).slice(0, Math.max(0, n)).sort(function (a, b) { return a.loc < b.loc ? -1 : 1; });
+}
+// ความแม่นยำจากการสุ่มเช็ค: ต่อคนนับ (คนที่นับครั้งที่ถูกตรวจ) และต่อโซน (ตัวอักษรนำหน้าของช่อง)
+function spotStats(all) {
+  var by = {}, zn = {}, t = { n: 0, ok: 0, bad: 0, wait: 0 };
+  all.forEach(function (o) {
+    if (o.st === 'wait') { t.wait++; return; } if (o.st !== 'pass' && o.st !== 'fail') return;
+    t.n++; o.st === 'pass' ? t.ok++ : t.bad++;
+    var z = String(o.loc).replace(/[0-9].*$/, '') || o.loc;
+    [[by, o.origBy || '(ไม่ทราบ)'], [zn, z]].forEach(function (p) { var e = p[0][p[1]] || (p[0][p[1]] = { n: 0, ok: 0 }); e.n++; if (o.st === 'pass') e.ok++; });
+  });
+  function arr(m) { return Object.keys(m).map(function (k) { return { k: k, n: m[k].n, ok: m[k].ok }; }).sort(function (a, b) { return a.ok / a.n - b.ok / b.n || b.n - a.n; }); }
+  return { t: t, by: arr(by), zone: arr(zn) };
+}
+function spotPct(ok, n) { return n ? Math.round(ok / n * 1000) / 10 + '%' : '—'; }
+function openSpotCheck() {
+  if (!adminOn()) { toast('สุ่มเช็คได้เฉพาะแอดมิน (กด 🔒 ที่หัวแอป)', 3000); return; }
+  var round = KD.count && KD.count.round;
+  if (!round || !round.start) { toast('ยังไม่ได้เริ่มรอบนับ'); return; }
+  var SP = { prev: null, zone: '', wh: '', n: store('pda_spot_n') || '10', risk: store('pda_spot_risk') !== '0' };
+  openModal('<h3>🎯 สุ่มเช็คสต๊อก</h3>' +
+    '<p class="small muted">สุ่มช่องที่<b>ตรงแล้ว จบงาน</b> → ช่องนั้นกลับมาเปิดให้<b>อีกคน</b>นับซ้ำแบบ blind (คนนับไม่รู้ว่าถูกสุ่ม และไม่เห็นยอดเดิม) → ระบบเทียบกับยอดเดิมให้ · ✅ ตรง = ผ่าน · ❌ ไม่ตรง = ช่องกลับไปต้องนับซ้ำตามปกติจนกว่าจะตรง</p>' +
+    '<div id="spForm"></div><div id="spPrev"></div><div id="spRes"></div>' +
+    '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
+  $('mCancel').onclick = closeModal;
+  function form() {
+    var el = $('spForm'); if (!el) return;
+    if (kdRoundEnded()) { el.innerHTML = '<div class="msg warn small">รอบนับนี้จบแล้ว — สุ่มเพิ่มไม่ได้ (ดูผลได้อย่างเดียว)</div>'; return; }
+    var all = spotCandidates(), whs = {}; all.forEach(function (l) { var w = whOf(l); if (w) whs[w] = 1; });
+    var cands = spotCandidates({ zone: SP.zone, wh: SP.wh });
+    el.innerHTML = '<div class="sp-form"><div class="small">ช่องที่ตรงแล้วจบงาน (สุ่มได้) <b>' + all.length.toLocaleString() + '</b> ช่อง' + (cands.length !== all.length ? ' · ตามเงื่อนไข <b>' + cands.length + '</b>' : '') + '</div>' +
+      '<div class="sp-row"><label>จำนวน<input id="spN" class="field" inputmode="decimal" value="' + esc(SP.n) + '" placeholder="10 หรือ 5%"></label>' +
+      '<label>โซน (ขึ้นต้นด้วย)<input id="spZone" class="field" autocapitalize="characters" value="' + esc(SP.zone) + '" placeholder="เช่น A, H9"></label>' +
+      (Object.keys(whs).length ? '<label>คลัง<select id="spWh" class="field"><option value="">ทุกคลัง</option>' + Object.keys(whs).sort().map(function (w) { return '<option' + (w === SP.wh ? ' selected' : '') + '>' + esc(w) + '</option>'; }).join('') + '</select></label>' : '') + '</div>' +
+      '<label class="chk"><input type="checkbox" id="spRisk"' + (SP.risk ? ' checked' : '') + '> เน้นช่องเสี่ยง (หลายรายการ · ยอดสูง · นับครั้งเดียวจบ · นับเร็ว · พาร์ทที่เคยนับผิด)</label>' +
+      '<div class="actions"><button class="btn primary" id="spGo" type="button"' + (cands.length ? '' : ' disabled') + '>🎲 สุ่ม</button></div></div>';
+    $('spN').oninput = function () { SP.n = this.value; };
+    $('spZone').onchange = function () { SP.zone = this.value.trim(); SP.prev = null; form(); prev(); };
+    if ($('spWh')) $('spWh').onchange = function () { SP.wh = this.value; SP.prev = null; form(); prev(); };
+    $('spRisk').onchange = function () { SP.risk = this.checked; };
+    $('spGo').onclick = function () {
+      var c = spotCandidates({ zone: SP.zone, wh: SP.wh }), v = String(SP.n).trim(), n = /%$/.test(v) ? Math.ceil(c.length * (parseFloat(v) || 0) / 100) : Math.floor(Number(v) || 0);
+      n = Math.min(Math.max(n, 0), 500, c.length); if (!n) { toast('ใส่จำนวนที่จะสุ่ม'); return; }
+      store('pda_spot_n', v); store('pda_spot_risk', SP.risk ? '1' : '0');
+      SP.prev = spotSample(c, n, SP.risk); prev();
+    };
+  }
+  function prev() {
+    var el = $('spPrev'); if (!el) return;
+    if (!SP.prev || !SP.prev.length) { el.innerHTML = ''; return; }
+    el.innerHTML = '<h4>สุ่มได้ ' + SP.prev.length + ' ช่อง</h4><div class="sp-list">' + SP.prev.map(function (o, i) {
+      return '<label class="sp-item"><input type="checkbox" data-spi="' + i + '" checked> <b>' + esc(o.loc) + '</b> <span class="small muted">ครั้งที่ ' + (kdCurrentPass(o.loc) - 1) + ' · 👤 ' + esc(spotPassBy(o.loc, kdCurrentPass(o.loc) - 1)) + (o.why.length ? ' · ' + esc(o.why.join(' · ')) : '') + '</span></label>';
+    }).join('') + '</div><div class="actions"><button class="btn" id="spRe" type="button">🎲 สุ่มใหม่</button><button class="btn primary" id="spOk" type="button">🎯 ส่งไปตรวจ</button></div>';
+    $('spRe').onclick = function () { $('spGo').click(); };
+    $('spOk').onclick = function () {
+      var add = []; Array.prototype.forEach.call(el.querySelectorAll('[data-spi]'), function (c) { if (c.checked) { var l = SP.prev[Number(c.getAttribute('data-spi'))].loc; add.push([l, kdCurrentPass(l) - 1]); } });
+      if (!add.length) { toast('ยังไม่ได้เลือกช่อง'); return; }
+      var b = this; b.disabled = true;
+      api('setRoundSpot', { add: add }, S.user, ADMIN_PIN).then(function (d) {
+        setKdCount(d); kdRefreshViews(); SP.prev = null; form(); prev(); res(); toast('🎯 ส่ง ' + add.length + ' ช่องไปตรวจแล้ว');
+      }, function (err) { b.disabled = false; toast(err.message, 3500); });
+    };
+  }
+  function res() {
+    var el = $('spRes'); if (!el) return;
+    var all = spotAll(); if (!all.length) { el.innerHTML = '<p class="small muted center">ยังไม่มีช่องที่ถูกสุ่มในรอบนี้</p>'; return; }
+    var S2 = spotStats(all), t = S2.t;
+    function tbl(title, rows) {
+      return rows.length ? '<details><summary>' + title + '</summary><table class="kd-table"><thead><tr><th></th><th class="num">ตรวจ</th><th class="num">ผ่าน</th><th class="num">แม่นยำ</th></tr></thead><tbody>' + rows.map(function (r) {
+        return '<tr class="' + (r.ok === r.n ? 'ok' : 'bad') + '"><td>' + esc(r.k) + '</td><td class="num">' + r.n + '</td><td class="num">' + r.ok + '</td><td class="num"><b>' + spotPct(r.ok, r.n) + '</b></td></tr>';
+      }).join('') + '</tbody></table></details>' : '';
+    }
+    el.innerHTML = '<h4>ผลสุ่มเช็ครอบนี้</h4><div class="sp-sum">🎯 ทั้งหมด <b>' + all.length + '</b> · ⏳ รอตรวจ <b>' + t.wait + '</b> · ✅ ผ่าน <b>' + t.ok + '</b> · ❌ ไม่ผ่าน <b>' + t.bad + '</b>' + (t.n ? ' · ความแม่นยำ <b>' + spotPct(t.ok, t.n) + '</b>' : '') + '</div>' +
+      tbl('👤 แยกตามคนนับ (คนที่ถูกตรวจ)', S2.by) + tbl('🗺 แยกตามโซน', S2.zone) +
+      '<div class="sp-list">' + all.map(function (o) {
+        var ic = SPOT_ST[o.st] || ['', o.st];
+        return '<div class="sp-res sp-' + o.st + '"><div><b>' + esc(o.loc) + '</b> ' + ic[0] + ' ' + ic[1] +
+          '<br><span class="small muted">ครั้งที่ ' + o.base + ' 👤 ' + esc(o.origBy || '—') + (o.auditBy ? ' → ตรวจโดย 👤 ' + esc(o.auditBy) : '') + ' · สุ่มโดย ' + esc(o.by || '') + '</span>' +
+          (o.diffs.length ? '<br><span class="small">' + o.diffs.slice(0, 6).map(function (d) { return esc(d.k.replace('|', ' · Lot ')) + ': เดิม ' + kdFmt(d.a) + ' → ตรวจ ' + kdFmt(d.b); }).join('<br>') + (o.diffs.length > 6 ? '<br>… อีก ' + (o.diffs.length - 6) : '') + '</span>' : '') + '</div>' +
+          (o.st === 'wait' && !kdRoundEnded() ? '<button class="btn small" data-spdel="' + esc(o.loc) + '" title="ยกเลิกการสุ่มช่องนี้">✕</button>' : '') + '</div>';
+      }).join('') + '</div>';
+    Array.prototype.forEach.call(el.querySelectorAll('[data-spdel]'), function (b) {
+      b.onclick = function () {
+        var l = b.getAttribute('data-spdel'); if (!window.confirm('ยกเลิกการสุ่มเช็คช่อง ' + l + ' ?')) return;
+        b.disabled = true;
+        api('setRoundSpot', { del: [l] }, S.user, ADMIN_PIN).then(function (d) { setKdCount(d); kdRefreshViews(); form(); res(); toast('ยกเลิกแล้ว'); },
+          function (err) { b.disabled = false; toast(err.message, 3000); });
+      };
+    });
+  }
+  form(); prev(); res();
+}
+// การ์ด "🎯 ช่องที่ต้องนับตรวจ" สำหรับคนนับ: แสดงเฉพาะชื่อช่อง (ไม่บอกยอดเดิม) · แตะเพื่อเริ่มนับ
+function renderStockSpot() {
+  var el = $('stkSpotCard'); if (!el) return;
+  var wait = KD.viewRound || kdRoundEnded() ? [] : spotAll().filter(function (o) { return o.st === 'wait'; });
+  var h = !wait.length ? '' : '<div class="find-box sp-card"><div><b>🎯 ช่องที่ต้องนับตรวจ (' + wait.length + ')</b> <span class="small muted">— ต้องเป็นคนละคนกับคนที่นับครั้งก่อน</span></div><div class="kd-chips">' +
+    wait.map(function (o) { var mine = S.user && String(o.origBy).trim().toLowerCase() === String(S.user).trim().toLowerCase(); return '<button type="button" class="find-zone sp-chip' + (mine ? ' sp-mine' : '') + '" data-spgo="' + esc(o.loc) + '"' + (mine ? ' title="คุณนับครั้งก่อน — ให้คนอื่นนับ"' : '') + '>🎯 ' + esc(o.loc) + '</button>'; }).join('') + '</div></div>';
+  if (el._h === h) return; el._h = h; el.innerHTML = h;
+  Array.prototype.forEach.call(el.querySelectorAll('[data-spgo]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-spgo')); }; });
+}
+document.addEventListener('click', function (e) { var t = e.target && e.target.closest && e.target.closest('#stkSpotBtn'); if (t) openSpotCheck(); });
 function renderStockPub() {
   var el = $('stkPubCard'); if (!el) return;
   var x = pubCompute(), jobs = Object.keys(x.jobs).sort(), open = store('pda_stk_pub') === '1', BLD = stkBlind(); // ค่าเริ่มต้น = หุบ
@@ -7758,7 +7949,7 @@ function stockTopHtml() {
     '<div class="map-legend small"><b>ตัวเลข = นับไปแล้วกี่ครั้ง:</b><span><i class="lg kd-rd-ok"></i>ตรง (จบ)</span><span><i class="lg kd-rd1"></i>ครั้งที่ 1 ไม่ตรง</span>' +
       '<span><i class="lg kd-rd2"></i>ครั้งที่ 2 ไม่ตรง</span><span><i class="lg kd-rd3"></i>ครั้งที่ 3 ไม่ตรง</span><span><i class="lg kd-rd4"></i>ครั้งที่ 4+</span></div>' +
     '<div class="small muted stk-help">กติกา: นับครั้งที่ 1 → กดนับเสร็จ → ถ้าไม่ตรง Kingdee ให้<b>อีกคน</b>นับซ้ำ (ครั้งที่ 2, 3, 4…) จนกว่าจะตรง</div>' +
-    '<div id="stkPubCard"></div><div id="kdList"></div>';
+    '<div id="stkSpotCard"></div><div id="stkPubCard"></div><div id="kdList"></div>';
 }
 function kdOptsSummary() {
   return '<b>' + (KD.mode === 'lot' ? 'รหัส + Lot' : 'รหัสอย่างเดียว') + '</b> · <b>' + (KD.color === 'age' ? '🕒 อายุในช่อง' : 'เทียบยอด') + '</b>' + (KDM.trail ? ' · <b>➜ ความเคลื่อนไหว</b>' : '');
@@ -7967,6 +8158,7 @@ function renderKdRound() {
           STK && r && !KD.viewRound ? '<button class="btn small' + (r.end ? '' : ' kd-endbtn') + '" id="kdRoundEnd">' + (r.end ? '↩ เปิดรอบอีกครั้ง' : '🏁 จบรอบนับ') + '</button>' : '',
           '<button class="btn small" id="kdRoundsHist">🗂 รอบที่ผ่านมา</button>',
           '<button class="btn small" id="kdBaseBtn">⚖ เทียบกับ: <b>' + (kdBase() === 'first' ? 'รอบแรก' : 'Kingdee') + '</b></button>',
+          STK && r && !KD.viewRound && adminOn() ? '<button class="btn small" id="stkSpotBtn">🎯 สุ่มเช็ค' + (Object.keys(spotMap()).length ? ' <span class="badge">' + Object.keys(spotMap()).length + '</span>' : '') + '</button>' : '',
           STK && r && !KD.viewRound && adminOn() ? '<button class="btn small" id="kdBlindTgl" data-off="' + (stkBlindOff() ? '0' : '1') + '">' + (stkBlindOff() ? '🙈 กลับมาใช้ Blind' : '👁 ปลด Blind ให้ทุกคน') + '</button>' : '']) +
         g('รายงาน', ['<button class="btn small primary" id="kdExportStock">⬇ Excel นับสต๊อก</button>',
           STK ? '<button class="btn small" id="kdStkReport">📊 รายงานการนับ</button>' : '',
@@ -7995,6 +8187,7 @@ function renderKdRound() {
   if ($('stkHelpBtn')) stkHelpInit();
   if ($('stkAccBtn')) $('stkAccBtn').onclick = kdAccuracyModal;
   if ($('stkTvBtn')) $('stkTvBtn').onclick = function () { store('pda_stk_tv', '1'); stkTvApply(); kdRefreshViews(); };
+  renderStockSpot();
 }
 // ===== รอบนับที่ผ่านมา: ดูรายการ / ส่งออก Excel / ลบทั้งรอบ (ต้องใส่รหัสแอดมิน) =====
 function openCountRounds() {
@@ -8311,7 +8504,7 @@ function renderKdSummary(x) {
       (!KD.rows.length && !KD.loading ? ' <span class="err-text">· ยังไม่มียอด Kingdee</span>' : '');
     renderKdList(x); return;
   }
-  renderStockPub(); renderStockTags();
+  renderStockSpot(); renderStockPub(); renderStockTags();
   el.innerHTML = (MAP.err ? '<span class="err-text">(อัปเดตผังไม่ได้: ' + esc(MAP.err) + ')</span>' : '') +
     (!KD.rows.length && !KD.loading ? '<span class="err-text">ยังไม่มียอด Kingdee</span>' : '');
   renderTvPanel(x);
@@ -8610,9 +8803,12 @@ function kdCellHtml(code, x) {
   if (KDF.hits && KDF.hits[code]) cls += KDF.hits[code] === 'lot' ? ' kdf-hit' : ' kdf-hit2';
   if (KDF.pkgState === 'found' && KDF.pkgRecs.some(function (x) { return x.location === code; })) cls += ' kdf-pkg-cell';
   if (code === S.location) cls += ' cur';
+  var spS = stk && spotMap()[code] ? spotState(code) : null;
+  if (spS) cls += ' kd-spot kd-spot-' + spS.st;
   var txt = !b ? '' : b.st === 'todo' ? (b.nk > 1 ? b.nk : '') : b.st === 'diff' ? b.nd : b.st === 'extra' ? (b.na > 1 ? b.na : '') : '';
   if (stk && b) txt = rd ? rd : b.na ? '…' : '';
   if (kdColor() === 'age') txt = ag ? ag.days : '';
+  else if (spS && spS.st === 'wait') txt = '🎯';
   return '<td><button class="' + cls + '" data-cell="' + code + '" title="' + code + (ag ? ' · อยู่ช่องนี้ ' + kdAgeText(ag) : '') + (b ? ' · ' + kdLabel(b) + ' · Kingdee ' + b.nk + ' รายการ' + (stk && stkBlind() ? '' : ' · นับได้ ' + b.na + ' รายการ') : '') + (cw ? ' · คลัง ' + esc(cw) : '') + (wm ? ' · ⚠ มีของคลัง ' + esc(Object.keys(wm.got).join(', ')) : '') + '">' + txt + whCellBar(code) + '</button></td>';
 }
 // รายการช่องที่ต้องดู (กรองตามสถานะ)
@@ -10369,6 +10565,12 @@ function exportStockCount() {
       var cwo = rptAfterLot(outRows, [17, 12, 16, 14, 12, 8, 30, 16, 30, 28]), wso = XLSX.utils.json_to_sheet(outRows);
       wso['!cols'] = cwo.map(function (w) { return { wch: w }; });
       XLSX.utils.book_append_sheet(wb, wso, 'ตัดออกหลังนับ');
+    }
+    var spAll = spotAll();
+    if (spAll.length) {
+      var spRows = spAll.map(function (o) { return { 'Location': o.loc, 'ผล': (SPOT_ST[o.st] || ['', o.st]).join(' '), 'ครั้งที่ถูกตรวจ': o.base, 'คนนับเดิม': o.origBy || '', 'คนตรวจนับ': o.auditBy || '', 'สุ่มโดย': o.by || '', 'เวลาสุ่ม': o.at || '', 'รายการที่ไม่ตรง': o.diffs.map(function (d) { return d.k.replace('|', ' Lot ') + ': เดิม ' + d.a + ' → ตรวจ ' + d.b; }).join('\n') }; });
+      var wsp = XLSX.utils.json_to_sheet(spRows); wsp['!cols'] = [12, 16, 10, 16, 16, 14, 17, 60].map(function (w) { return { wch: w }; });
+      XLSX.utils.book_append_sheet(wb, wsp, 'สุ่มเช็ค');
     }
     pubSheets.forEach(function (ps) { XLSX.utils.book_append_sheet(wb, ps[0], ps[1]); });
     // 🏷 กอง/พาเลท: จัดเรียงแบบเดียวกับชีต "ผลนับสต๊อก" (หนึ่งแถวต่อ กอง + รหัส(+Lot) · คอลัมน์นับครั้งที่ 1, 2, … พร้อมคนนับ)
