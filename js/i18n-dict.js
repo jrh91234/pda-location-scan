@@ -9547,4 +9547,8 @@ window.I18N_DICT = {
 // ---- audit: whole-phrase entries for leftover UI strings ----
 "คลัง Kingdee (ตาม Material code)": ["Kingdee warehouse (by Material code)","Kingdee 仓库（按物料编码）"],
 "— ไม่มีใน Kingdee": ["— not in Kingdee","— Kingdee 中没有"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"Kingdee ไม่มียอด (0)": ["No stock in Kingdee (0)","Kingdee 无库存 (0)"],
+"ไม่มียอดคงเหลือ": ["no stock on hand","无现存量"],
+"ของรหัสนี้ (On-hand = 0 · ไม่อยู่ในไฟล์ยอด Kingdee) — มีในรายการพาร์ท (BOM / Material Planner)": ["for this code (On-hand = 0 · not in the Kingdee stock file) — listed in the parts list (BOM / Material Planner)","此编码 (现存量 = 0 · 不在 Kingdee 库存文件中) — 存在于物料清单 (BOM / Material Planner)"],
 };
