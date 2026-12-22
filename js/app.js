@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-0716'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-0730'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7373,6 +7373,14 @@ function sdbTvApply(fs) {
 function sdbClock() { var d = new Date(), z = function (n) { return ('0' + n).slice(-2); }; return z(d.getHours()) + ':' + z(d.getMinutes()); }
 setInterval(function () { sdbTvApply(false); var c = $('sdbClock'); if (c) c.textContent = sdbClock(); }, 1000);
 var SDB_ST = { todo: ['○', 'ยังไม่นับ'], short: ['🔻', 'ขาด'], over: ['🔺', 'เกิน'], ok: ['✅', 'ตรง'] };
+// แยกยอดตามคลัง (breakdown ในตาราง Dashboard)
+function sdbW(m, w, q) { var k = w ? kdPubWhShort(w) : 'ไม่ระบุคลัง'; m[k] = (m[k] || 0) + q; }
+function sdbLocWh(loc) {
+  if (isPubLoc(loc)) return 'Public area (งาน)'; if (isTagLoc(loc)) return 'กอง / พาเลท';
+  if (whOf(loc)) return whOf(loc);
+  if (sdbLocWh.n !== KD.rows) { sdbLocWh.n = KD.rows; sdbLocWh.m = {}; KD.rows.forEach(function (r) { if (r[7] && !sdbLocWh.m[r[0]]) sdbLocWh.m[r[0]] = r[7]; }); } // ช่องที่ไม่ได้ผูกคลัง → คลังตาม Kingdee ของช่องนั้น
+  return sdbLocWh.m[loc] || '';
+}
 function stkDashCompute() {
   var items = stockAllItems(), xs = KD.pub.concat(KD.pubX || []);
   var key = [stockOutsSig(), KD.rows.length, xs.length, KD.snapshotAt, KD.countItemsSig, KD.countItemsLoadedAt, items.length, S.countRecent.length, JSON.stringify((KD.count && KD.count.adopt) || {}), whSkipSig(), nocntSig(), SDB.cust ? 'c1' : 'c0'].join('|');
@@ -7380,25 +7388,27 @@ function stkDashCompute() {
   var P = {};
   function g(part) {
     var k = String(part || '').trim().toUpperCase(); if (!k) return null;
-    return P[k] || (P[k] = { part: k, name: '', spec: '', unit: '', kLoc: 0, kPub: 0, aLoc: 0, aPub: 0, aTag: 0, n: 0, locs: {}, clocs: {}, whs: {} });
+    return P[k] || (P[k] = { part: k, name: '', spec: '', unit: '', kLoc: 0, kPub: 0, aLoc: 0, aPub: 0, aTag: 0, n: 0, locs: {}, clocs: {}, whs: {}, kw: {}, aw: {} });
   }
   function meta(e, r) { if (!e.name) e.name = r[5] || ''; if (!e.spec) e.spec = r[6] || ''; if (!e.unit) e.unit = r[4] || ''; if (r[7]) e.whs[r[7]] = 1; }
   var xb = kdCompute().bins; function npl(loc) { return locNoCount(loc) && !(xb[loc] && xb[loc].outPlan); } // ไม่นับ และไม่มีใครนับนอกผัง
   KD.rows.forEach(function (r) {
     if (r[0] === 'Public area' || !LOCATION_SET[r[0]] || whSkipped(r[7]) || npl(r[0])) return;
-    var e = g(r[1]); if (!e) return; e.kLoc += Number(r[3]) || 0; e.locs[r[0]] = 1; meta(e, r);
+    var e = g(r[1]); if (!e) return; e.kLoc += Number(r[3]) || 0; e.locs[r[0]] = 1; meta(e, r); sdbW(e.kw, r[7], Number(r[3]) || 0);
   });
-  xs.forEach(function (r) { if (whSkipped(r[7])) return; var e = g(r[1]); if (!e) return; e.kPub += Number(r[3]) || 0; meta(e, r); });
+  xs.forEach(function (r) { if (whSkipped(r[7])) return; var e = g(r[1]); if (!e) return; e.kPub += Number(r[3]) || 0; meta(e, r); sdbW(e.kw, r[7], Number(r[3]) || 0); });
   items.forEach(function (it) {
     if (isTestUser(it.by) || whSkipped(whOf(it.loc)) || npl(it.loc)) return; // ช่องที่กำหนดเป็นคลังที่ไม่ต้องนับ (นับนอกผัง → รวมด้วย)
     var q = kdNum(it.qty), e = g(it.part); if (q == null || !e) return;
     if (isPubLoc(it.loc)) e.aPub += q; else if (isTagLoc(it.loc)) e.aTag += q; else e.aLoc += q;
+    sdbW(e.aw, sdbLocWh(it.loc), q);
     e.n++; if (!isVirtLoc(it.loc)) e.clocs[it.loc] = 1; if (!e.unit) e.unit = it.unit || '';
   });
   stockOutsActive(items).forEach(function (o) {   // ตัดยอดออกหลังนับ
     if (whSkipped(whOf(o.loc)) || npl(o.loc)) return;
     var e = g(o.part); if (!e) return;
     if (isPubLoc(o.loc)) e.aPub -= o.q; else if (isTagLoc(o.loc)) e.aTag -= o.q; else e.aLoc -= o.q;
+    sdbW(e.aw, sdbLocWh(o.loc), -o.q);
     e.out = (e.out || 0) + o.q;
   });
   var nCust = 0;
@@ -7464,7 +7474,7 @@ function sdbSpecGroups(v) {
   var G = {};
   v.rows.forEach(function (e) {
     var key = sdbSpecKey(e), g = G[key] || (G[key] = { key: key, spec: sdbSpecOf(e), unit: e.unit || '', parts: [], k: 0, a: 0, nc: 0 });
-    g.parts.push(e.part); g.k += e.k; g.a += e.a; if (e.n) g.nc++;
+    g.parts.push(e.part); (g.rows || (g.rows = [])).push(e); g.k += e.k; g.a += e.a; if (e.n) g.nc++;
   });
   Object.keys(G).forEach(function (k) { var g = G[k]; g.diff = g.a - g.k; g.st = !g.nc ? 'todo' : kdQtyEq(g.k, g.a) ? 'ok' : g.a < g.k ? 'short' : 'over'; });
   sdbSpecGroups.v = v; sdbSpecGroups.g = G; return G;
@@ -7472,31 +7482,53 @@ function sdbSpecGroups(v) {
 function sdbGroupHtml(g) {
   var head = '<span class="kd-spec">' + (g.spec ? esc(g.spec) : 'ไม่มี Spec') + '</span> <span class="sdb-gn">' + g.parts.length + ' พาร์ท' + (g.nc < g.parts.length ? ' · นับแล้ว ' + g.nc : '') + '</span>';
   var df = g.nc ? '<b>' + (g.diff > 0 ? '+' : '') + kdFmt(g.diff) + '</b>' : '<span class="sdb-z">–</span>';
-  if (sdbCompact()) return '<tr class="sdb-grp sdbg-' + g.st + '"><td class="sdb-no">Σ</td><td class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td><td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td>' +
+  if (sdbCompact()) return '<tr class="sdb-grp sdbg-' + g.st + '" data-sdbg="' + esc(g.key) + '"><td class="sdb-no">Σ</td><td class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td><td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td>' +
     '<td class="num sdb-diff">' + df + '<div class="sdb-unit">' + esc(g.unit) + ' ' + SDB_ST[g.st][0] + '</div></td></tr>';
-  return '<tr class="sdb-grp sdbg-' + g.st + '"><td class="sdb-no">Σ</td><td colspan="4" class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td><td colspan="3"></td>' +
+  return '<tr class="sdb-grp sdbg-' + g.st + '" data-sdbg="' + esc(g.key) + '"><td class="sdb-no">Σ</td><td colspan="4" class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td><td colspan="3"></td>' +
     '<td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td><td class="num sdb-diff">' + df + '</td><td class="sdb-unit">' + esc(g.unit) + '</td><td colspan="2"><span class="sdb-pill sdb-pill-' + g.st + '">' + SDB_ST[g.st][1] + '</span></td></tr>';
+}
+// แตะแถวพาร์ท / หัวกลุ่ม Σ → breakdown: พาร์ท Spec เดียวกันแยกตาม Process (Material code) + ยอดของพาร์ทนี้แยกตามคลัง
+function sdbProcOf(e) { var p = bomProc(e.part); return [p[0], p[1] || kdPubWhShort(Object.keys(e.whs)[0] || '') || '—']; }
+function sdbDetailRow(e, g) {
+  if (!g) { var v = stkDashCompute(); g = sdbSpecGroups(v)[sdbSpecKey(e)]; }
+  var dfc = function (d, has) { return has ? '<b class="' + (kdQtyEq(d, 0) ? 'sdb-ok' : d < 0 ? 'sdb-short' : 'sdb-over') + '">' + (d > 0 ? '+' : '') + kdFmt(d) + '</b>' : '<span class="sdb-z">–</span>'; };
+  var list = (g && g.spec ? g.rows : [e]).slice().sort(function (a, b) { return sdbProcOf(a)[0] - sdbProcOf(b)[0] || (a.part < b.part ? -1 : 1); });
+  var unit = esc((e || list[0]).unit || '');
+  var h = '<div class="sdb-bd-h">⚙ แยกตาม Process (Material code)' + (g && g.spec ? ' · Spec <span class="kd-spec">' + esc(g.spec) + '</span>' : '') + '</div>' +
+    '<table class="sdb-bd-t"><thead><tr><th>Process / Material code</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' +
+    list.map(function (x) {
+      return '<tr' + (e && x.part === e.part ? ' class="cur"' : '') + '><td><span class="sdb-proc">' + esc(sdbProcOf(x)[1]) + '</span><div class="mono">' + esc(x.part) + '</div></td><td class="num">' + kdFmt(x.k) + '</td><td class="num">' + (x.n ? kdFmt(x.a) : '<span class="sdb-z">–</span>') + '</td><td class="num">' + dfc(x.diff, x.n) + '</td></tr>';
+    }).join('') +
+    (list.length > 1 ? '<tr class="sum"><td>Σ รวม ' + list.length + ' code</td><td class="num">' + kdFmt(g.k) + '</td><td class="num">' + (g.nc ? kdFmt(g.a) : '–') + '</td><td class="num">' + dfc(g.diff, g.nc) + '</td></tr>' : '') +
+    '</tbody></table>';
+  if (e) {
+    var ws = {}; Object.keys(e.kw).concat(Object.keys(e.aw)).forEach(function (w) { ws[w] = 1; });
+    var wl = Object.keys(ws).sort(function (a, b) { return Math.abs((e.aw[b] || 0) - (e.kw[b] || 0)) - Math.abs((e.aw[a] || 0) - (e.kw[a] || 0)); });
+    if (wl.length) h += '<div class="sdb-bd-h">🏭 ' + esc(e.part) + ' แยกตามคลัง</div><table class="sdb-bd-t"><thead><tr><th>คลัง</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' +
+      wl.map(function (w) { var k = e.kw[w] || 0, a = e.aw[w] || 0; return '<tr><td>' + esc(w) + '</td><td class="num">' + (k ? kdFmt(k) : '<span class="sdb-z">–</span>') + '</td><td class="num">' + (w in e.aw ? kdFmt(a) : '<span class="sdb-z">–</span>') + '</td><td class="num">' + dfc(a - k, e.n) + '</td></tr>'; }).join('') + '</tbody></table>';
+  }
+  return '<tr class="sdb-bd-row"><td colspan="' + (sdbCompact() ? 5 : 14) + '"><div class="sdb-bd">' + h + '<div class="sdb-bd-u muted small">หน่วย ' + unit + ' · แตะแถวอีกครั้งเพื่อปิด</div></div></td></tr>';
 }
 function sdbRowsHtml(rows) {
   var last = null;
   return rows.map(function (e, i) {
     var h = '';
-    if (SDB.sort === 'specg' && e.sg && e.sg !== last) { last = e.sg; h = sdbGroupHtml(e.sg); }
-    return h + stkDashRowHtml(e, i);
+    if (SDB.sort === 'specg' && e.sg && e.sg !== last) { last = e.sg; h = sdbGroupHtml(e.sg); if (SDB.open === 'G:' + e.sg.key) h += sdbDetailRow(null, e.sg); }
+    return h + stkDashRowHtml(e, i) + (SDB.open === e.part ? sdbDetailRow(e, null) : '');
   }).join('');
 }
 // Spec งาน: บรรทัดของตัวเองใต้ชื่อ (Kingdee ก่อน → BOM)
 function sdbSpecLine(e) { var sp = e.spec || kdSpecOf(e.part); return sp ? '<div class="sdb-spec" title="' + esc(sp) + '"><span class="kd-spec">' + esc(sp) + '</span></div>' : ''; }
 function stkDashRowHtml(e, i) {
   var z = function (n) { return n ? kdFmt(n) : '<span class="sdb-z">–</span>'; };
-  if (sdbCompact()) return '<tr class="sdbr-' + e.st + '"><td class="sdb-no">' + (i + 1) + '</td>' +
+  if (sdbCompact()) return '<tr class="sdbr-' + e.st + (SDB.open === e.part ? ' sdb-open' : '') + '" data-sdbp="' + esc(e.part) + '"><td class="sdb-no">' + (i + 1) + '</td>' +
     '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + sdbProcTag(e) + (e.name ? '<div class="sdb-name">' + esc(e.name) + '</div>' : '') + sdbSpecLine(e) + '</td>' +
     '<td class="num sdb-tot">' + kdFmt(e.k) + '</td><td class="num sdb-tot">' + (e.n ? kdFmt(e.a) : '<span class="sdb-z">–</span>') + '</td>' +
     '<td class="num sdb-diff">' + (e.n ? '<b>' + (e.diff > 0 ? '+' : '') + kdFmt(e.diff) + '</b>' : '<span class="sdb-z">–</span>') + '<div class="sdb-unit">' + esc(e.unit) + ' ' + SDB_ST[e.st][0] + '</div></td></tr>';
   var whs = Object.keys(e.whs), wc = whs.map(function (w) { var c = whCk(w); return c ? c[0] : kdPubWhShort(w); });
   var pct = e.k > 0 ? Math.min(100, Math.round(e.a / e.k * 100)) : (e.a ? 100 : 0);
   var nk = Object.keys(e.locs).length, nc = Object.keys(e.clocs).length;
-  return '<tr class="sdbr-' + e.st + '"><td class="sdb-no">' + (i + 1) + '</td>' +
+  return '<tr class="sdbr-' + e.st + (SDB.open === e.part ? ' sdb-open' : '') + '" data-sdbp="' + esc(e.part) + '"><td class="sdb-no">' + (i + 1) + '</td>' +
     '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + sdbProcTag(e) + (e.name ? '<div class="sdb-name" title="' + esc(e.name) + '">' + esc(e.name) + '</div>' : '') + sdbSpecLine(e) + '</td>' +
     '<td class="sdb-wh" title="' + esc(whs.map(kdPubWhShort).join('\n')) + '">' + (sdbTvOn() ? esc(wc.join(', ')) : esc(wc.slice(0, 2).join(', ')) + (wc.length > 2 ? ' <span class="muted">+' + (wc.length - 2) + '</span>' : '')) + '</td>' +
     '<td class="num sdb-k">' + z(e.kLoc) + '</td><td class="num sdb-k">' + z(e.kPub) + '</td><td class="num sdb-k sdb-tot">' + kdFmt(e.k) + '</td>' +
@@ -7557,6 +7589,9 @@ function renderStockDash() {
   if ($('sdbSortTv')) $('sdbSortTv').onchange = function () { SDB.sort = this.value; store('pda_sdb_sort', SDB.sort); renderStockDash(); };
   $('sdbSort').onchange = function () { SDB.sort = this.value; store('pda_sdb_sort', SDB.sort); SDB.n = 60; renderStockDash(); };
   if ($('sdbMore')) $('sdbMore').onclick = function () { SDB.n += 200; renderStockDash(); };
+  Array.prototype.forEach.call(main.querySelectorAll('[data-sdbp],[data-sdbg]'), function (tr) {
+    tr.onclick = function () { var k = tr.getAttribute('data-sdbp') || 'G:' + tr.getAttribute('data-sdbg'); SDB.open = SDB.open === k ? '' : k; renderStockDash(); };
+  });
   $('sdbXlsx').onclick = function () { exportStockDash(rows); };
   if ($('sdbCust')) $('sdbCust').onclick = function () { SDB.cust = !SDB.cust; store('pda_sdb_cust', SDB.cust ? '1' : ''); SDB.n = 60; renderStockDash(); };
   bindWhSkipBox(); bindNoCntBox();
