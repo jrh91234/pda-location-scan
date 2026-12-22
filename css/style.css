@@ -1657,3 +1657,4 @@ body.sdb-full-on { overflow: hidden; }
 .newc-t td { vertical-align: top; }
 .newc-t tr.newc-pend td { background: #fffbea; }
 .newc-act { justify-content: flex-start; margin: 4px 0; }
+.kd-rec-nt { margin: 2px 0 4px 14px; padding: 3px 8px; border-left: 3px solid #f59e0b; background: #fff8e6; color: #6b4a00; border-radius: 4px; white-space: pre-wrap; word-break: break-word; text-align: left; }
