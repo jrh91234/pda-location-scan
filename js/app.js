@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-0834'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-0859'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -193,7 +193,7 @@ function render() {
       var v = b.getAttribute('data-view');
       if (v === 'scan') setBackTo('');
       if (v === S.view) { if (v === 'scan') render(); return; }
-      if (v !== S.view) SDB.on = false; S.view = v; render(); if (S.view !== 'history' && S.view !== 'count' && S.view !== 'scrap' && S.view !== 'label' && S.view !== 'blankqr' && S.view !== 'prodreport' && S.view !== 'sale' && !isMapView()) syncRecent();
+      if (v !== S.view) { SDB.on = false; SDB.full = false; document.body.classList.remove('sdb-full-on'); } S.view = v; render(); if (S.view !== 'history' && S.view !== 'count' && S.view !== 'scrap' && S.view !== 'label' && S.view !== 'blankqr' && S.view !== 'prodreport' && S.view !== 'sale' && !isMapView()) syncRecent();
     };
   });
   if (S.view === 'scan') renderScan(); else if (S.view === 'manual') renderManual(); else if (S.view === 'count') renderCount(); else if (isMapView()) renderMap(); else if (S.view === 'scrap') renderScrap(); else if (S.view === 'label') renderLabel(); else if (S.view === 'blankqr') renderBlankQr(); else if (S.view === 'prodreport') renderProdReport(); else if (S.view === 'parts') renderPartSet(); else if (S.view === 'sale') renderSale(); else renderHistory();
@@ -7572,8 +7572,8 @@ function renderStockDash() {
     '<div class="sdb-cols"><div class="sdb-col">' +
     (function () { var sp = stkProgHtml(kdCompute(), { ringOut: true }); // วงแหวน % อยู่เหนือกรอบ ข้างหัวข้อ
       return '<div class="sdb-sec sdb-sec-ring"><span>📍 ความคืบหน้าต่อช่อง</span>' + sp.ring + '</div>' + '<div class="sdb-prog">' + sp.html + '</div>'; })() +
-    '</div><div class="sdb-col">' +
-    '<div class="sdb-sec">📦 ยอดรวมต่อพาร์ท</div>' +
+    '</div><div class="sdb-col sdb-col-parts' + (SDB.full ? ' sdb-full' : '') + '">' +
+    '<div class="sdb-sec sdb-sec-parts">📦 ยอดรวมต่อพาร์ท<button type="button" class="btn small sdb-fullbtn" id="sdbFull">' + (SDB.full ? '✕ ย่อ' : '⛶ เต็มจอ') + '</button></div>' +
     '<div class="stats sdb-stats"><div><b>' + c.all.toLocaleString('en-US') + '</b><span>พาร์ททั้งหมด</span></div>' +
       '<div><b>' + done.toLocaleString('en-US') + '</b><span>นับแล้ว (' + (c.all ? Math.floor(done * 100 / c.all) : 0) + '%)</span></div>' +
       '<div><b class="sdb-ok">' + c.ok.toLocaleString('en-US') + '</b><span>ตรง</span></div>' +
@@ -7595,7 +7595,7 @@ function renderStockDash() {
     '</div></div>' +
     (adminOn() ? '<div class="sdb-sec sdb-setsec">⚙ ตั้งค่าการนับ <span class="sp-hint">แอดมิน</span></div><div class="sdb-set">' + noCntBoxHtml() + whSkipBoxHtml() + '</div>' : '') +
   '</section>';
-  $('sdbBack').onclick = function () { SDB.on = false; sdbTvApply(false); renderMap(); window.scrollTo(0, 0); };
+  $('sdbBack').onclick = function () { SDB.on = false; SDB.full = false; document.body.classList.remove('sdb-full-on'); sdbTvApply(false); renderMap(); window.scrollTo(0, 0); };
   sdbTvApply(false);
   var nsc = main.querySelector('.sdb-scroll'); if (nsc && (keepTop || keepLeft)) { nsc.scrollTop = keepTop; nsc.scrollLeft = keepLeft; } // ข้อมูลอัปเดต → ตารางไม่เด้งกลับบนสุด
   function sdbTvSet(on) { SDB.tv = on; store('pda_sdb_tv', on ? '1' : '0'); sdbTvApply(on); renderStockDash(); window.scrollTo(0, 0); }
@@ -7607,6 +7607,8 @@ function renderStockDash() {
   if ($('sdbSortTv')) $('sdbSortTv').onchange = function () { SDB.sort = this.value; store('pda_sdb_sort', SDB.sort); renderStockDash(); };
   $('sdbSort').onchange = function () { SDB.sort = this.value; store('pda_sdb_sort', SDB.sort); SDB.n = 60; renderStockDash(); };
   if ($('sdbMore')) $('sdbMore').onclick = function () { SDB.n += 200; renderStockDash(); };
+  document.body.classList.toggle('sdb-full-on', !!SDB.full);
+  $('sdbFull').onclick = function () { SDB.full = !SDB.full; var sc = main.querySelector('.sdb-scroll'); if (sc) { sc.scrollTop = 0; } renderStockDash(); if (!SDB.full) { var el = main.querySelector('.sdb-col-parts'); if (el) el.scrollIntoView({ block: 'start' }); } };
   Array.prototype.forEach.call(main.querySelectorAll('[data-sdbp],[data-sdbg]'), function (tr) {
     tr.onclick = function () { var k = tr.getAttribute('data-sdbp') || 'G:' + tr.getAttribute('data-sdbg'); SDB.open = SDB.open === k ? '' : k; SDB.sub = SDB.subw = ''; renderStockDash(); };
   });
@@ -11879,7 +11881,7 @@ function resumeSave() {
   try {
     var sc = document.querySelector('.sdb-scroll');
     sessionStorage.setItem('pda_resume', JSON.stringify({ at: Date.now(), view: S.view, zone: MAP.zone,
-      sdb: { on: !!SDB.on, q: SDB.q, n: SDB.n, open: SDB.open || '', sub: SDB.sub || '', subw: SDB.subw || '' },
+      sdb: { on: !!SDB.on, full: !!SDB.full, q: SDB.q, n: SDB.n, open: SDB.open || '', sub: SDB.sub || '', subw: SDB.subw || '' },
       y: window.scrollY || 0, st: sc ? sc.scrollTop : 0, sl: sc ? sc.scrollLeft : 0 }));
   } catch (e) { /* */ }
 }
@@ -11887,7 +11889,7 @@ function resumeLoad() {
   var r; try { r = JSON.parse(sessionStorage.getItem('pda_resume') || 'null'); sessionStorage.removeItem('pda_resume'); } catch (e) { r = null; }
   if (!r || Date.now() - r.at > 30 * 60000 || r.view !== S.view) return;
   if (r.zone) MAP.zone = r.zone;
-  if (r.sdb && r.sdb.on && S.view === 'stock') { SDB.on = true; SDB.q = r.sdb.q || ''; SDB.n = Math.max(60, r.sdb.n || 60); SDB.open = r.sdb.open; SDB.sub = r.sdb.sub; SDB.subw = r.sdb.subw; }
+  if (r.sdb && r.sdb.on && S.view === 'stock') { SDB.on = true; SDB.full = !!r.sdb.full; SDB.q = r.sdb.q || ''; SDB.n = Math.max(60, r.sdb.n || 60); SDB.open = r.sdb.open; SDB.sub = r.sdb.sub; SDB.subw = r.sdb.subw; }
   // ข้อมูลโหลดตามมาทีหลัง (ผัง / Kingdee) → ลองเลื่อนกลับตำแหน่งเดิมซ้ำจนหน้ายาวพอ
   var tries = 0;
   setTimeout(function again() {

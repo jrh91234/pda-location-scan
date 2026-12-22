@@ -1637,3 +1637,12 @@ body.sdb-tv .sdb-tvtools .sdb-sort { height: auto; padding: 4px 8px; font-size: 
 .sdb-t .sdb-loc-t th { background: #ede9fe !important; color: #4c1d95; }
 .sdb-t .sdb-loc-t td { white-space: normal; }
 .sdb-t .sdb-loc-t td.num, .sdb-t .sdb-loc-t th.num { white-space: nowrap; }
+/* ยอดรวมต่อพาร์ท: ขยายเต็มจอ */
+.sdb-sec-parts { display: flex; align-items: center; gap: 8px; }
+.sdb-sec-parts .sdb-fullbtn { margin-left: auto; font-weight: 600; }
+.sdb-col-parts.sdb-full { position: fixed; inset: 0; z-index: 12; background: var(--bg, #f4f6fa); padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+.sdb-col-parts.sdb-full .sdb-sec-parts { position: static; margin: 0; padding-top: env(safe-area-inset-top); }
+.sdb-col-parts.sdb-full .sdb-scroll { flex: 1; min-height: 0; max-height: none; overflow: auto; }
+.sdb-col-parts.sdb-full .sdb-fullbtn { background: var(--blue); color: #fff; border-color: var(--blue); }
+body.sdb-full-on { overflow: hidden; }
+.sdb-col-parts.sdb-full .sdb-stats, .sdb-col-parts.sdb-full .sdb-bar-big { display: none; } /* ตัวเลขสรุปซ้ำกับชิป → เต็มจอให้ตารางได้พื้นที่มากสุด */
