@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-0859'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-0906'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7481,6 +7481,7 @@ function bomProc(code) {
   if (wh) for (var i = 0; i < BOM_PROC.length; i++) if (wh.indexOf(BOM_PROC[i][0]) >= 0) return [i, BOM_PROC[i][1]];
   return wh ? [BOM_PROC.length, wh] : [BOM_PROC.length + 1, ''];
 }
+function sdbNewTag(e) { var o = SDB.newPer && SDB.newPer[e.part]; return o ? ' <span class="sdb-newb" title="นับเพิ่มล่าสุด ' + esc(o.last) + '">🆕 ' + (o.q >= 0 ? '+' : '') + kdFmt(o.q) + '</span>' : ''; }
 function sdbProcTag(e) { return SDB.sort === 'proc' && e.proc && e.proc[1] ? ' <span class="sdb-proc">' + esc(e.proc[1]) + '</span>' : ''; }
 function sdbSortOpts() { return '<option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option><option value="name"' + (SDB.sort === 'name' ? ' selected' : '') + '>เรียง: ชื่อพาร์ท</option><option value="spec"' + (SDB.sort === 'spec' ? ' selected' : '') + '>เรียง: Spec</option><option value="proc"' + (SDB.sort === 'proc' ? ' selected' : '') + '>เรียง: ขั้นตอน (BOM)</option><option value="specg"' + (SDB.sort === 'specg' ? ' selected' : '') + '>จัดกลุ่ม: Spec เดียวกัน (ผลรวม)</option>'; }
 function sdbCompact() { return !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches); }
@@ -7540,14 +7541,14 @@ function sdbSpecLine(e) { var sp = e.spec || kdSpecOf(e.part); return sp ? '<div
 function stkDashRowHtml(e, i) {
   var z = function (n) { return n ? kdFmt(n) : '<span class="sdb-z">–</span>'; };
   if (sdbCompact()) return '<tr class="sdbr-' + e.st + (SDB.open === e.part ? ' sdb-open' : '') + '" data-sdbp="' + esc(e.part) + '"><td class="sdb-no">' + (i + 1) + '</td>' +
-    '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + sdbProcTag(e) + (e.name ? '<div class="sdb-name">' + esc(e.name) + '</div>' : '') + sdbSpecLine(e) + '</td>' +
+    '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + sdbNewTag(e) + sdbProcTag(e) + (e.name ? '<div class="sdb-name">' + esc(e.name) + '</div>' : '') + sdbSpecLine(e) + '</td>' +
     '<td class="num sdb-tot">' + kdFmt(e.k) + '</td><td class="num sdb-tot">' + (e.n ? kdFmt(e.a) : '<span class="sdb-z">–</span>') + '</td>' +
     '<td class="num sdb-diff">' + (e.n ? '<b>' + (e.diff > 0 ? '+' : '') + kdFmt(e.diff) + '</b>' : '<span class="sdb-z">–</span>') + '<div class="sdb-unit">' + esc(e.unit) + ' ' + SDB_ST[e.st][0] + '</div></td></tr>';
   var whs = Object.keys(e.whs), wc = whs.map(function (w) { var c = whCk(w); return c ? c[0] : kdPubWhShort(w); });
   var pct = e.k > 0 ? Math.min(100, Math.round(e.a / e.k * 100)) : (e.a ? 100 : 0);
   var nk = Object.keys(e.locs).length, nc = Object.keys(e.clocs).length;
   return '<tr class="sdbr-' + e.st + (SDB.open === e.part ? ' sdb-open' : '') + '" data-sdbp="' + esc(e.part) + '"><td class="sdb-no">' + (i + 1) + '</td>' +
-    '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + sdbProcTag(e) + (e.name ? '<div class="sdb-name" title="' + esc(e.name) + '">' + esc(e.name) + '</div>' : '') + sdbSpecLine(e) + '</td>' +
+    '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + sdbNewTag(e) + sdbProcTag(e) + (e.name ? '<div class="sdb-name" title="' + esc(e.name) + '">' + esc(e.name) + '</div>' : '') + sdbSpecLine(e) + '</td>' +
     '<td class="sdb-wh" title="' + esc(whs.map(kdPubWhShort).join('\n')) + '">' + (sdbTvOn() ? esc(wc.join(', ')) : esc(wc.slice(0, 2).join(', ')) + (wc.length > 2 ? ' <span class="muted">+' + (wc.length - 2) + '</span>' : '')) + '</td>' +
     '<td class="num sdb-k">' + z(e.kLoc) + '</td><td class="num sdb-k">' + z(e.kPub) + '</td><td class="num sdb-k sdb-tot">' + kdFmt(e.k) + '</td>' +
     '<td class="num sdb-a">' + (e.n ? z(e.aLoc) : '') + '</td><td class="num sdb-a">' + (e.n ? z(e.aPub) : '') + '</td><td class="num sdb-a">' + (e.n ? z(e.aTag) : '') + '</td>' +
@@ -7560,6 +7561,9 @@ function stkDashRowHtml(e, i) {
 function renderStockDash() {
   var main = $('main'); if (!main) return;
   var v = stkDashCompute(), rows = stkDashRows(v), c = v.cnt, done = c.all - c.todo;
+  var ni = sdbNewInfo(); SDB.newPer = ni.per;
+  if (SDB.newN != null && ni.sum.n > SDB.newN && !document.hidden) toast('🆕 นับเพิ่ม ' + (ni.sum.n - SDB.newN) + ' รายการ', 3000);
+  SDB.newN = ni.sum.n;
   var hadFocus = document.activeElement && document.activeElement.id === 'sdbQ';
   var chips = [['all', 'ทั้งหมด', c.all], ['todo', '○ ยังไม่นับ', c.todo], ['bad', '⚠ Diff (ขาด+เกิน)', c.short + c.over], ['short', '🔻 ขาด', c.short], ['over', '🔺 เกิน', c.over], ['ok', '✅ ตรง', c.ok]];
   var r = KD.count && KD.count.round, osc = main.querySelector('.sdb-scroll'), keepTop = osc ? osc.scrollTop : 0, keepLeft = osc ? osc.scrollLeft : 0;
@@ -7569,11 +7573,12 @@ function renderStockDash() {
         : '<button type="button" class="btn small sdb-tvbtn" id="sdbTv">📺 TV</button>') + '</div>' +
     '<details class="sdb-info"><summary>🕘 Kingdee ' + esc(kdSnapText() || '-') + (r ? ' · รอบเริ่ม ' + esc(String(r.start || '').slice(0, 16)) : ' · ยังไม่ได้เปิดรอบนับ') + ' <span class="sdb-i">ⓘ</span></summary>' +
       '<div>ยอด Kingdee รวมทุก Lot ทุกช่อง และ Public area ทุกคลัง · ยอดนับได้บวกเพิ่มทุกครั้งที่สแกน (ช่องที่นับซ้ำใช้ยอดครั้งล่าสุด)</div></details>' +
+    (SDB.tv ? '' : sdbNewBarHtml(ni, true)) +
     '<div class="sdb-cols"><div class="sdb-col">' +
     (function () { var sp = stkProgHtml(kdCompute(), { ringOut: true }); // วงแหวน % อยู่เหนือกรอบ ข้างหัวข้อ
       return '<div class="sdb-sec sdb-sec-ring"><span>📍 ความคืบหน้าต่อช่อง</span>' + sp.ring + '</div>' + '<div class="sdb-prog">' + sp.html + '</div>'; })() +
     '</div><div class="sdb-col sdb-col-parts' + (SDB.full ? ' sdb-full' : '') + '">' +
-    '<div class="sdb-sec sdb-sec-parts">📦 ยอดรวมต่อพาร์ท<button type="button" class="btn small sdb-fullbtn" id="sdbFull">' + (SDB.full ? '✕ ย่อ' : '⛶ เต็มจอ') + '</button></div>' +
+    '<div class="sdb-sec sdb-sec-parts">📦 ยอดรวมต่อพาร์ท<button type="button" class="btn small sdb-fullbtn" id="sdbFull">' + (SDB.full ? '✕ ย่อ' : '⛶ เต็มจอ') + '</button></div>' + sdbNewBarHtml(ni) +
     '<div class="stats sdb-stats"><div><b>' + c.all.toLocaleString('en-US') + '</b><span>พาร์ททั้งหมด</span></div>' +
       '<div><b>' + done.toLocaleString('en-US') + '</b><span>นับแล้ว (' + (c.all ? Math.floor(done * 100 / c.all) : 0) + '%)</span></div>' +
       '<div><b class="sdb-ok">' + c.ok.toLocaleString('en-US') + '</b><span>ตรง</span></div>' +
@@ -7608,6 +7613,12 @@ function renderStockDash() {
   $('sdbSort').onchange = function () { SDB.sort = this.value; store('pda_sdb_sort', SDB.sort); SDB.n = 60; renderStockDash(); };
   if ($('sdbMore')) $('sdbMore').onclick = function () { SDB.n += 200; renderStockDash(); };
   document.body.classList.toggle('sdb-full-on', !!SDB.full);
+  Array.prototype.forEach.call(main.querySelectorAll('[data-sdbnew]'), function (b) {
+    b.onclick = function () {
+      if (b.getAttribute('data-sdbnew') === 'list') { NEWC.rng = ni.sum.n ? 'seen' : 'today'; openStkReport('new'); return; }
+      newMarkSeen(); SDB.newN = 0; renderStockDash(); toast('✓ บันทึกจุดดูล่าสุดแล้ว');
+    };
+  });
   $('sdbFull').onclick = function () { SDB.full = !SDB.full; var sc = main.querySelector('.sdb-scroll'); if (sc) { sc.scrollTop = 0; } renderStockDash(); if (!SDB.full) { var el = main.querySelector('.sdb-col-parts'); if (el) el.scrollIntoView({ block: 'start' }); } };
   Array.prototype.forEach.call(main.querySelectorAll('[data-sdbp],[data-sdbg]'), function (tr) {
     tr.onclick = function () { var k = tr.getAttribute('data-sdbp') || 'G:' + tr.getAttribute('data-sdbg'); SDB.open = SDB.open === k ? '' : k; SDB.sub = SDB.subw = ''; renderStockDash(); };
@@ -8134,7 +8145,7 @@ function stockTopHtml() {
     (stkBlind() ? '<div class="msg small blind-note">🙈 <b>โหมด blind</b> — ทุกคนเห็นยอด Kingdee แต่เห็นเฉพาะยอดที่ตัวเองนับ (ไม่เห็นยอดของกันและกัน) · รายงาน / ยอดของคนอื่น เห็นได้เฉพาะแอดมิน (กด 🔒 ที่หัวแอป)</div>'
       : (stkBlindOff() && !KD.viewRound ? '<div class="msg small">👁 แอดมินปลดโหมด Blind แล้ว — ทุกคนเห็นยอดที่คนอื่นนับ / รายงาน' + (KD.count.round.blindBy ? ' (โดย ' + esc(KD.count.round.blindBy) + ')' : '') + '</div>' : '')) +
     (stkPhotoOff() && !KD.viewRound ? '<div class="msg small">📷 แอดมินปิดการบังคับถ่ายรูปแล้ว — บันทึกยอดนับได้โดยไม่ต้องถ่ายรูป' + (KD.count.round.photoBy ? ' (โดย ' + esc(KD.count.round.photoBy) + ')' : '') + '</div>' : '') +
-    '<button type="button" class="btn stk-dash-btn" id="stkDashBtn">📊 Dashboard — ยอดรวมต่อพาร์ท (Kingdee vs นับได้)</button>' +
+    '<button type="button" class="btn stk-dash-btn" id="stkDashBtn">📊 Dashboard — ยอดรวมต่อพาร์ท (Kingdee vs นับได้)' + (function () { var n = newSince(newSeen()).length; return n ? ' <span class="sdb-newb">🆕 ' + n + '</span>' : ''; })() + '</button>' +
     (KD.count && KD.count.round && !KD.viewRound ? '<button type="button" class="btn stk-out-btn" id="stkOutBtn">📤 ตัดยอดออกหลังนับ (ขาย / เบิก)' + (stockOuts().length ? ' <span class="badge">' + stockOuts().length + '</span>' : '') + '</button>' : '') +
     '<button type="button" class="btn primary stk-pick" id="stkPick">📍 เลือก Location ที่จะนับ' + (S.location ? ' <span class="muted small">(ล่าสุด ' + esc(S.location) + ')</span>' : '') + '</button>' +
     '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="kdfQ" class="field" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="สแกน / พิมพ์ รหัส · Lot · ชื่อพาร์ท · Spec · ช่อง" value="' + esc(KDF.q) + '">' +
@@ -8296,20 +8307,97 @@ function renderKdSnap() {
     : KD.err ? '<span class="err-text">' + esc(KD.err) + '</span>' + (KD.rows.length ? ' (ใช้ข้อมูลล่าสุดที่มี)' : '')
     : KD.snapshotAt ? 'ยอด Kingdee ณ <b>' + esc(fmtWhen(kdSnapText())) + '</b> · ' + KD.rows.length.toLocaleString() + ' แถว' : '';
 }
+// ===== 🕘 นับเพิ่มล่าสุด: รายการนับตามช่วงเวลา + แจ้งเตือนนับเพิ่มตั้งแต่ "ดูล่าสุด" ของเครื่องนี้ =====
+var NEWC = { rng: 'seen', from: '' };
+function nowBkkMin() { return bkkMin(new Date().toISOString()); }
+function bkkMinAgo(ms) { return bkkMin(new Date(Date.now() - ms).toISOString()); }
+function newCountItems() { return stockAllRawItems().filter(function (it) { return it.at && !isTestUser(it.by); }); }
+// จุด "ดูล่าสุด" (ต่อรอบนับ) · ครั้งแรกตั้งเป็นรายการล่าสุดที่มี → ไม่แจ้งของเก่าทั้งหมด
+function newSeen() {
+  var rs = (KD.count && KD.count.round && KD.count.round.start) || '', o = storeJson('pda_new_seen');
+  if (o && o.r === rs && o.at) return o.at;
+  if (!KD.countItemsLoadedAt) return '';
+  var mx = newCountItems().reduce(function (m, it) { return String(it.at) > m ? String(it.at) : m; }, '') || nowBkkMin();
+  storeJson('pda_new_seen', { r: rs, at: mx }); return mx;
+}
+function newMarkSeen() {
+  var rs = (KD.count && KD.count.round && KD.count.round.start) || '';
+  var mx = newCountItems().reduce(function (m, it) { return String(it.at) > m ? String(it.at) : m; }, newSeen());
+  storeJson('pda_new_seen', { r: rs, at: mx });
+}
+function newSince(from) { return from ? newCountItems().filter(function (it) { return String(it.at) > from; }) : []; }
+function newSum(list) {
+  var L = {}, P = {}, B = {};
+  list.forEach(function (it) { L[it.loc] = 1; P[it.part] = 1; B[it.by] = 1; });
+  return { n: list.length, locs: Object.keys(L).length, parts: Object.keys(P).length, by: Object.keys(B).length };
+}
+function newRange() {
+  var t = nowBkkMin(), d = t.slice(0, 10), y = bkkMin(new Date(Date.parse(d + 'T00:00:00+07:00') - 3600000).toISOString()).slice(0, 10);
+  switch (NEWC.rng) {
+    case 'seen': return { from: newSeen(), gt: true, label: 'ตั้งแต่ดูล่าสุด ' + fmtWhen(newSeen()) };
+    case '1h': return { from: bkkMinAgo(3600000), label: '1 ชั่วโมงล่าสุด' };
+    case '3h': return { from: bkkMinAgo(3 * 3600000), label: '3 ชั่วโมงล่าสุด' };
+    case 'today': return { from: d + ' 00:00', label: 'วันนี้' };
+    case 'yday': return { from: y + ' 00:00', to: y + ' 23:59', label: 'เมื่อวาน' };
+    case 'custom': return { from: NEWC.from || d + ' 00:00', label: 'ตั้งแต่ ' + fmtWhen(NEWC.from || d + ' 00:00') };
+    default: return { from: '', label: 'ทั้งรอบนับ' };
+  }
+}
+function newCountHtml() {
+  var r = newRange(), list = newCountItems().filter(function (it) {
+    var a = String(it.at); return (!r.from || (r.gt ? a > r.from : a >= r.from)) && (!r.to || a <= r.to);
+  }).sort(function (a, b) { return String(b.at) < String(a.at) ? -1 : String(b.at) > String(a.at) ? 1 : 0; });
+  var sm = newSum(list), cur = NEWC.from ? NEWC.from.replace(' ', 'T') : nowBkkMin().slice(0, 10) + 'T00:00';
+  var chips = [['seen', '🆕 ตั้งแต่ดูล่าสุด'], ['1h', '1 ชม.'], ['3h', '3 ชม.'], ['today', 'วันนี้'], ['yday', 'เมื่อวาน'], ['all', 'ทั้งรอบ'], ['custom', 'ตั้งแต่…']];
+  return '<div class="newc"><div class="kdp-chips">' + chips.map(function (c) { return '<button type="button" class="kda-chip' + (NEWC.rng === c[0] ? ' on' : '') + '" data-nr="' + c[0] + '">' + c[1] + '</button>'; }).join('') + '</div>' +
+    (NEWC.rng === 'custom' ? '<div class="newc-from"><input type="datetime-local" id="nrFrom" class="field" value="' + esc(cur) + '"></div>' : '') +
+    '<div class="newc-sum"><b>' + esc(r.label) + '</b> · ' + sm.n.toLocaleString('en-US') + ' รายการ · ' + sm.locs + ' ช่อง · ' + sm.parts + ' พาร์ท · ' + sm.by + ' คน</div>' +
+    (NEWC.rng === 'seen' && sm.n ? '<div class="actions newc-act"><button type="button" class="btn small" id="newcSeen">✓ ดูแล้ว (เริ่มนับใหม่จากตอนนี้)</button></div>' : '') +
+    (list.length ? '<table class="kd-table newc-t"><thead><tr><th>เวลา</th><th>ช่อง / พาเลท</th><th>พาร์ท</th><th class="num">จำนวน</th><th>คนนับ</th></tr></thead><tbody>' +
+      list.slice(0, 400).map(function (it) {
+        return '<tr' + (it.pending ? ' class="newc-pend"' : '') + '><td class="small">' + esc(String(it.at).slice(5, 16).replace('-', '/')) + (it.pending ? ' ⏳' : '') + '</td>' +
+          '<td><button type="button" class="btn small" data-nccell="' + esc(it.loc) + '">' + esc(isVirtLoc(it.loc) ? (isTagLoc(it.loc) ? '🏷 พาเลท ' + tagNo(it.loc) : virtName(it.loc)) : '📍 ' + it.loc) + '</button>' + (it.pass > 1 ? '<div class="small muted">ครั้งที่ ' + it.pass + '</div>' : '') + '</td>' +
+          '<td><b class="mono">' + esc(it.part) + '</b>' + (it.lot ? '<div class="small muted">Lot ' + esc(it.lot) + '</div>' : '') + '</td>' +
+          '<td class="num">' + (it.qty === '' || it.qty == null ? '–' : kdFmt(kdNum(it.qty))) + ' <span class="small muted">' + esc(it.unit || '') + '</span></td>' +
+          '<td class="small">' + esc(it.by) + '</td></tr>';
+      }).join('') + '</tbody></table>' + (list.length > 400 ? '<div class="small muted">แสดง 400 รายการล่าสุด จาก ' + list.length.toLocaleString('en-US') + '</div>' : '')
+      : '<div class="muted small pad">ไม่มีรายการนับในช่วงนี้</div>') + '</div>';
+}
+function bindNewCount() {
+  var m = $('modal');
+  Array.prototype.forEach.call(m.querySelectorAll('[data-nr]'), function (b) { b.onclick = function () { NEWC.rng = b.getAttribute('data-nr'); openStkReport('new'); }; });
+  if ($('nrFrom')) $('nrFrom').onchange = function () { NEWC.from = String(this.value || '').replace('T', ' ').slice(0, 16); openStkReport('new'); };
+  if ($('newcSeen')) $('newcSeen').onclick = function () { newMarkSeen(); openStkReport('new'); if (S.view === 'stock' && SDB.on) renderStockDash(); toast('✓ บันทึกจุดดูล่าสุดแล้ว'); };
+  Array.prototype.forEach.call(m.querySelectorAll('[data-nccell]'), function (b) { b.onclick = function () { var c = b.getAttribute('data-nccell'); if (isVirtLoc(c)) { toast(virtName(c)); return; } openKdCellModal(c); }; });
+}
+// แถบแจ้งเตือนใน Dashboard + ป้าย 🆕 ต่อพาร์ท
+function sdbNewInfo() {
+  var seen = newSeen(), list = newSince(seen), per = {};
+  list.forEach(function (it) { var k = String(it.part).toUpperCase(), q = kdNum(it.qty) || 0, o = per[k] || (per[k] = { q: 0, n: 0, last: '' }); o.q += q; o.n++; if (String(it.at) > o.last) o.last = String(it.at); });
+  return { seen: seen, list: list, sum: newSum(list), per: per };
+}
+function sdbNewBarHtml(ni, top) {
+  if (!ni.seen) return '';
+  if (!ni.sum.n) return top ? '' : '<div class="sdb-new none"><span>✅ ไม่มีนับเพิ่มตั้งแต่ ' + esc(fmtWhen(ni.seen)) + '</span><button type="button" class="btn small" data-sdbnew="list">🕘 นับเพิ่มล่าสุด</button></div>';
+  return '<div class="sdb-new"><span>🆕 มีนับเพิ่ม <b>' + ni.sum.n.toLocaleString('en-US') + '</b> รายการ · ' + ni.sum.locs + ' ช่อง · ' + ni.sum.parts + ' พาร์ท <span class="small">ตั้งแต่ ' + esc(fmtWhen(ni.seen)) + '</span></span>' +
+    '<span class="sdb-new-btns"><button type="button" class="btn small" data-sdbnew="list">ดูรายการ</button><button type="button" class="btn small" data-sdbnew="ok">✓ ดูแล้ว</button></span></div>';
+}
 // เมนูย่อย "รายงานการนับ": 👥 ใครนับช่องไหน · 📷 ไม่มีรูปแนบ (แยกออกจากหน้าผังให้ไม่รก)
 function openStkReport(tab) {
   tab = tab || openStkReport.tab || 'who'; openStkReport.tab = tab;
   openModal('<h3>📊 รายงานการนับ</h3>' +
     '<div class="seg"><button type="button" class="' + (tab === 'who' ? 'active' : '') + '" data-rtab="who">👥 ใครนับช่องไหน</button>' +
     '<button type="button" class="' + (tab === 'photo' ? 'active' : '') + '" data-rtab="photo">📷 ไม่มีรูปแนบ</button>' +
+    '<button type="button" class="' + (tab === 'new' ? 'active' : '') + '" data-rtab="new">🕘 นับเพิ่มล่าสุด</button>' +
     '<button type="button" class="' + (tab === 'fix' ? 'active' : '') + '" data-rtab="fix">🛠 ลบหลังปิด</button></div>' +
-    '<div class="kd-scroll" style="max-height:60vh" id="stkRepBody">' + (tab === 'who' ? stkWhoHtml() : tab === 'photo' ? stkNoPhotoHtml() : '<div class="muted small">⏳ กำลังตรวจ…</div>') + '</div>' +
+    '<div class="kd-scroll" style="max-height:60vh" id="stkRepBody">' + (tab === 'who' ? stkWhoHtml() : tab === 'photo' ? stkNoPhotoHtml() : tab === 'new' ? newCountHtml() : '<div class="muted small">⏳ กำลังตรวจ…</div>') + '</div>' +
     '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
   var m = $('modal');
   Array.prototype.forEach.call(m.querySelectorAll('[data-rtab]'), function (b) { b.onclick = function () { openStkReport(b.getAttribute('data-rtab')); }; });
   Array.prototype.forEach.call(m.querySelectorAll('[data-npcell]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-npcell')); }; });
   if (tab === 'fix') stkRepairLoad();
+  if (tab === 'new') bindNewCount();
 }
 // ตามแก้ช่องที่ลบรายการหลังกด "นับเสร็จ" (ก่อนมีระบบเปิดครั้งนั้นกลับอัตโนมัติ)
 function stkRepairLoad() {
