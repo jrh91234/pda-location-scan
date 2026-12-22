@@ -1619,11 +1619,21 @@ body.sdb-tv .sdb-tvtools .sdb-sort { height: auto; padding: 4px 8px; font-size: 
 .sdb-t .sdb-bd-t tbody tr td, .sdb-t tbody .sdb-bd-t tr:nth-child(even) td, .sdb-t tbody .sdb-bd-t tr:hover td { background: #fff; }
 .sdb-bd-t { border-radius: 6px; overflow: hidden; }
 .sdb-bd-proc { border: 1px solid #f5c26b; }
-.sdb-bd-proc th { background: #fde9c2 !important; color: #7a4a00; }
+.sdb-bd-proc > thead th { background: #fde9c2 !important; color: #7a4a00; }
 .sdb-t .sdb-bd-proc tr.sum td { background: #fbd38d !important; color: #5c3600; border-top: 2px solid #e8a33a; }
 .sdb-t .sdb-bd-proc tr.cur td { background: #fff4dc !important; }
 .sdb-bd-wh { border: 1px solid #8fd3c7; }
-.sdb-bd-wh th { background: #d5f2ec !important; color: #0f5e52; }
-.sdb-t .sdb-bd-wh tbody tr:nth-child(even) td { background: #f3fbf9 !important; }
-.sdb-bd-wh td:first-child { white-space: normal; }
+.sdb-bd-wh > thead th { background: #d5f2ec !important; color: #0f5e52; }
+.sdb-t .sdb-bd-wh > tbody > tr:nth-child(even):not(.sdb-sub) > td { background: #f3fbf9 !important; }
+.sdb-bd-wh > tbody > tr > td:first-child { white-space: normal; }
 .sdb-bd-h { color: #7a4a00; }
+.sdb-bd-t tr[data-sdbsub], .sdb-bd-t tr[data-sdbsw] { cursor: pointer; }
+.sdb-t .sdb-bd-t tr.sub-open td { background: #ede9fe !important; }
+.sdb-t .sdb-bd-t tr.sdb-sub > td { background: #f8f6ff !important; padding: 4px 4px 8px 14px; white-space: normal; border-left: 3px solid #8b5cf6; }
+.sdb-loc-t { width: 100%; border-collapse: collapse; font-size: 12px; background: #fff; border: 1px solid #c4b5fd; border-radius: 6px; overflow: hidden; }
+.sdb-loc-t th { background: #ede9fe; color: #4c1d95; font-weight: 600; font-size: 11.5px; text-align: left; padding: 3px 5px; white-space: normal; }
+.sdb-loc-t td { padding: 3px 5px; border-bottom: 1px solid #f1eefe; background: #fff !important; }
+.sdb-loc-t .num { text-align: right; white-space: nowrap; }
+.sdb-t .sdb-loc-t th { background: #ede9fe !important; color: #4c1d95; }
+.sdb-t .sdb-loc-t td { white-space: normal; }
+.sdb-t .sdb-loc-t td.num, .sdb-t .sdb-loc-t th.num { white-space: nowrap; }
