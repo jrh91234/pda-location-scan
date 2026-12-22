@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-1547'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-1559'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6145,10 +6145,11 @@ function flushMarks() {
   }
   flushMarks.wait = 0;
   flushMarks.busy = true;
-  api('markBinCounted', m.loc, true, m.by, m.pass, m.mid).then(function (d) {
+  api('markBinCounted', m.loc, true, m.by, m.pass, m.mid, 1).then(function (d) {
     flushMarks.busy = false; flushMarks.fail = 0;
     markQueueSet(markQueue().filter(function (x) { return x.mid !== m.mid; }));
-    setKdCount(d); kdRefreshViews(); renderSync();
+    if (d.lite) { if (!markQueue().length) countSync(true); } else { setKdCount(d); kdRefreshViews(); } // lite: ช่องปิดในเครื่องอยู่แล้ว → ส่งครบคิวค่อยซิงก์ครั้งเดียว
+    renderSync();
     if (markQueue().length) flushMarks();
   }, function (err) {
     flushMarks.busy = false;
@@ -6233,6 +6234,18 @@ function applyCountScans(d, ver) {
   kdCompute.key = null;
   return true;
 }
+// สถานะรอบนับจากเซิร์ฟเวอร์: เต็ม หรือเฉพาะช่องที่เปลี่ยนจากชุดก่อน (KD.stRaw = ชุดล่าสุดที่ยังไม่ปนคิว "นับเสร็จ" ในเครื่อง) · null = ประกอบไม่ได้ ต้องขอเต็ม
+function countStateMerge(s) {
+  var raw = KD.stRaw, big = ['marks', 'marks2', 'adopt'], out = Object.assign({}, s);
+  if (s.delta) {
+    if (!raw || raw.sid !== s.base) { KD.stRaw = null; return null; }
+    big.forEach(function (k) { var m = Object.assign({}, raw[k]), d = s[k] || {}; (d.rm || []).forEach(function (l) { delete m[l]; }); out[k] = Object.assign(m, d.up || {}); });
+  }
+  KD.stRaw = s.sid ? { sid: s.sid, marks: out.marks || {}, marks2: out.marks2 || {}, adopt: out.adopt || {} } : null;
+  var m2 = {}; Object.keys(out.marks2 || {}).forEach(function (l) { m2[l] = out.marks2[l].slice(); });
+  out.marks = Object.assign({}, out.marks); out.marks2 = m2; out.adopt = Object.assign({}, out.adopt); // คิวในเครื่องแก้สำเนา ไม่แก้ชุดต้นฉบับ
+  return out;
+}
 function countSync(force) {
   if (!apiUrl() || KD.viewRound) return; // กำลังดูรอบเก่า → หยุดซิงก์รอบปัจจุบันไว้ก่อน
   if (countSync.busy) { if (force) countSync.again = true; return; }
@@ -6241,12 +6254,14 @@ function countSync(force) {
   if (verify) countSync.verifyAt = Date.now();
   var known = KD.countItemsLoadedAt && !loadCountScans.forceRender ? KD.countItemsSig : '';
   var base = known && KD.itemsVer ? KD.itemsVer : '';
-  api('getCountSync', verify ? '' : (KD.syncVer || ''), known, base).then(function (d) {
+  api('getCountSync', verify ? '' : (KD.syncVer || ''), known, base, (KD.stRaw && KD.stRaw.sid) || '').then(function (d) {
     countSync.busy = false; countSync.lastMs = Date.now() - t0; countSync.fail = 0; S.online = true;
     if (d.same) { KD.countItemsLoadedAt = Date.now(); }
     else {
       KD.syncVer = d.ver || '';
-      var st = d.state ? applyCountState(d.state) : { changed: false };
+      var ms = d.state ? countStateMerge(d.state) : null;
+      if (d.state && !ms) countSync.again = true;
+      var st = ms ? applyCountState(ms) : { changed: false };
       var sc = d.scans ? applyCountScans(d.scans, d.ver) : false;
       if (sc === null) { countSync.again = true; KD.itemsVer = ''; KD.countItemsSig = ''; } // ประกอบแถวที่เปลี่ยนไม่ลงตัว → ขอข้อมูลเต็มใหม่
       if (st.changed || sc) kdRefreshViews();
