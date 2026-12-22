@@ -9532,4 +9532,10 @@ window.I18N_DICT = {
 "ตรงกัน (จบ)": ["Matched (done)","一致（完成）"],
 "ตรง Kingdee (จบ)": ["match Kingdee (done)","与 Kingdee 一致（完成）"],
 "ตรง (จบ)": ["matched (done)","一致（完成）"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"Kingdee จริง": ["Kingdee (strict)","Kingdee（严格）"],
+"Kingdee จริง (เข้มงวด)": ["Kingdee strict","严格按 Kingdee"],
+"ทุกช่องเทียบยอดนับกับยอด Kingdee ล่าสุดจริง ๆ · ตรงถึงขึ้นเขียว · 📌 ยึดยอด = เลือกครั้งที่นับไปเทียบ Kingdee (ไม่ปิดช่องให้เอง)": ["Every bin compares its count with the latest Kingdee qty · green only when it matches · 📌 Pin = choose which count to compare with Kingdee (doesn't close the bin by itself)","每个库位用盘点数量对比最新 Kingdee 数量 · 一致才变绿 · 📌 采用 = 选择用哪次盘点对比 Kingdee（不会自动关闭库位）"],
+"ไปเทียบกับยอด Kingdee (โหมด Kingdee จริง: ตรงถึงจะขึ้นเขียว)": ["to compare with Kingdee qty (Kingdee strict mode: green only when it matches)","对比 Kingdee 数量（严格模式：一致才变绿）"],
+"📌 ยึดครั้งที่": ["📌 Pinned count #","📌 采用第"],
 };
