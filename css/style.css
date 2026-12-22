@@ -1614,3 +1614,16 @@ body.sdb-tv .sdb-tvtools .sdb-sort { height: auto; padding: 4px 8px; font-size: 
 .sdb-bd-u { margin-top: 4px; }
 .sdb-bd-t th { white-space: normal; }
 @media (max-width: 700px) { .sdb-bd-t th, .sdb-bd-t td { padding: 4px 3px; font-size: 12px; } .sdb-bd-t .sdb-proc { font-size: 11px; padding: 0 4px; } }
+/* breakdown ใต้แถว: คนละโทนกับหัวกลุ่ม Σ (ฟ้า) → Process = ส้ม/อำพัน · คลัง = เขียวอมฟ้า */
+.sdb-t tr.sdb-bd-row > td { background: #fffaf0 !important; border-left: 4px solid #f59e0b; }
+.sdb-t .sdb-bd-t tbody tr td, .sdb-t tbody .sdb-bd-t tr:nth-child(even) td, .sdb-t tbody .sdb-bd-t tr:hover td { background: #fff; }
+.sdb-bd-t { border-radius: 6px; overflow: hidden; }
+.sdb-bd-proc { border: 1px solid #f5c26b; }
+.sdb-bd-proc th { background: #fde9c2 !important; color: #7a4a00; }
+.sdb-t .sdb-bd-proc tr.sum td { background: #fbd38d !important; color: #5c3600; border-top: 2px solid #e8a33a; }
+.sdb-t .sdb-bd-proc tr.cur td { background: #fff4dc !important; }
+.sdb-bd-wh { border: 1px solid #8fd3c7; }
+.sdb-bd-wh th { background: #d5f2ec !important; color: #0f5e52; }
+.sdb-t .sdb-bd-wh tbody tr:nth-child(even) td { background: #f3fbf9 !important; }
+.sdb-bd-wh td:first-child { white-space: normal; }
+.sdb-bd-h { color: #7a4a00; }
