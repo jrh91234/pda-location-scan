@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-0730'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-0815'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7495,7 +7495,7 @@ function sdbDetailRow(e, g) {
   var list = (g && g.spec ? g.rows : [e]).slice().sort(function (a, b) { return sdbProcOf(a)[0] - sdbProcOf(b)[0] || (a.part < b.part ? -1 : 1); });
   var unit = esc((e || list[0]).unit || '');
   var h = '<div class="sdb-bd-h">⚙ แยกตาม Process (Material code)' + (g && g.spec ? ' · Spec <span class="kd-spec">' + esc(g.spec) + '</span>' : '') + '</div>' +
-    '<table class="sdb-bd-t"><thead><tr><th>Process / Material code</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' +
+    '<table class="sdb-bd-t sdb-bd-proc"><thead><tr><th>Process / Material code</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' +
     list.map(function (x) {
       return '<tr' + (e && x.part === e.part ? ' class="cur"' : '') + '><td><span class="sdb-proc">' + esc(sdbProcOf(x)[1]) + '</span><div class="mono">' + esc(x.part) + '</div></td><td class="num">' + kdFmt(x.k) + '</td><td class="num">' + (x.n ? kdFmt(x.a) : '<span class="sdb-z">–</span>') + '</td><td class="num">' + dfc(x.diff, x.n) + '</td></tr>';
     }).join('') +
@@ -7504,7 +7504,7 @@ function sdbDetailRow(e, g) {
   if (e) {
     var ws = {}; Object.keys(e.kw).concat(Object.keys(e.aw)).forEach(function (w) { ws[w] = 1; });
     var wl = Object.keys(ws).sort(function (a, b) { return Math.abs((e.aw[b] || 0) - (e.kw[b] || 0)) - Math.abs((e.aw[a] || 0) - (e.kw[a] || 0)); });
-    if (wl.length) h += '<div class="sdb-bd-h">🏭 ' + esc(e.part) + ' แยกตามคลัง</div><table class="sdb-bd-t"><thead><tr><th>คลัง</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' +
+    if (wl.length) h += '<div class="sdb-bd-h">🏭 ' + esc(e.part) + ' แยกตามคลัง</div><table class="sdb-bd-t sdb-bd-wh"><thead><tr><th>คลัง</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' +
       wl.map(function (w) { var k = e.kw[w] || 0, a = e.aw[w] || 0; return '<tr><td>' + esc(w) + '</td><td class="num">' + (k ? kdFmt(k) : '<span class="sdb-z">–</span>') + '</td><td class="num">' + (w in e.aw ? kdFmt(a) : '<span class="sdb-z">–</span>') + '</td><td class="num">' + dfc(a - k, e.n) + '</td></tr>'; }).join('') + '</tbody></table>';
   }
   return '<tr class="sdb-bd-row"><td colspan="' + (sdbCompact() ? 5 : 14) + '"><div class="sdb-bd">' + h + '<div class="sdb-bd-u muted small">หน่วย ' + unit + ' · แตะแถวอีกครั้งเพื่อปิด</div></div></td></tr>';
