@@ -1646,3 +1646,14 @@ body.sdb-tv .sdb-tvtools .sdb-sort { height: auto; padding: 4px 8px; font-size: 
 .sdb-col-parts.sdb-full .sdb-fullbtn { background: var(--blue); color: #fff; border-color: var(--blue); }
 body.sdb-full-on { overflow: hidden; }
 .sdb-col-parts.sdb-full .sdb-stats, .sdb-col-parts.sdb-full .sdb-bar-big { display: none; } /* ตัวเลขสรุปซ้ำกับชิป → เต็มจอให้ตารางได้พื้นที่มากสุด */
+/* 🕘 นับเพิ่มล่าสุด */
+.sdb-new { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; padding: 8px 10px; border-radius: 10px; background: #fff4e5; border: 1px solid #f5b453; color: #7a4a00; font-size: 13.5px; }
+.sdb-new.none { background: #f1f8f3; border-color: #b7e0c4; color: #1e6b3a; }
+.sdb-new .sdb-new-btns { margin-left: auto; display: flex; gap: 6px; }
+.sdb-new.none .btn { margin-left: auto; }
+.sdb-newb { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; background: #f97316; color: #fff; font-size: .78em; font-weight: 700; vertical-align: middle; white-space: nowrap; }
+.newc-sum { margin: 6px 0; font-size: 13.5px; }
+.newc-from { margin: 6px 0; } .newc-from input { width: 100%; }
+.newc-t td { vertical-align: top; }
+.newc-t tr.newc-pend td { background: #fffbea; }
+.newc-act { justify-content: flex-start; margin: 4px 0; }
