@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-0827'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-0834'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -11795,6 +11795,7 @@ function bindCntDone() {
 window.addEventListener('resize', function () { if (S.view === 'count' && CNT.src && !CNT.done) cntDraw(); });
 
 (function init() {
+  resumeLoad(); // อัปเดต/รีเฟรช → กลับหน้าเดิม (Dashboard / โซนผัง / ตำแหน่งเลื่อน)
   render();
   loadWhImg(); loadPartKw(); loadPlanner();
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { loadWhImg(); loadPartKw(); } });
@@ -11873,7 +11874,32 @@ function hintArm() {
   }, HINT_IDLE_MS);
 }
 function hintInit() { /* ปิดแล้ว: ไม่เด้งไปหาปุ่ม/ขั้นตอนต่อไปเอง */ }
-function doUpdateReload() { location.replace(location.pathname + '?v=' + encodeURIComponent(updateReady)); }
+// ===== อัปเดต / รีเฟรช → กลับมาหน้าเดิม: Dashboard, ตัวกรอง, แถวที่กางไว้, โซนผัง และตำแหน่งเลื่อน (เก็บใน sessionStorage ของแท็บนี้) =====
+function resumeSave() {
+  try {
+    var sc = document.querySelector('.sdb-scroll');
+    sessionStorage.setItem('pda_resume', JSON.stringify({ at: Date.now(), view: S.view, zone: MAP.zone,
+      sdb: { on: !!SDB.on, q: SDB.q, n: SDB.n, open: SDB.open || '', sub: SDB.sub || '', subw: SDB.subw || '' },
+      y: window.scrollY || 0, st: sc ? sc.scrollTop : 0, sl: sc ? sc.scrollLeft : 0 }));
+  } catch (e) { /* */ }
+}
+function resumeLoad() {
+  var r; try { r = JSON.parse(sessionStorage.getItem('pda_resume') || 'null'); sessionStorage.removeItem('pda_resume'); } catch (e) { r = null; }
+  if (!r || Date.now() - r.at > 30 * 60000 || r.view !== S.view) return;
+  if (r.zone) MAP.zone = r.zone;
+  if (r.sdb && r.sdb.on && S.view === 'stock') { SDB.on = true; SDB.q = r.sdb.q || ''; SDB.n = Math.max(60, r.sdb.n || 60); SDB.open = r.sdb.open; SDB.sub = r.sdb.sub; SDB.subw = r.sdb.subw; }
+  // ข้อมูลโหลดตามมาทีหลัง (ผัง / Kingdee) → ลองเลื่อนกลับตำแหน่งเดิมซ้ำจนหน้ายาวพอ
+  var tries = 0;
+  setTimeout(function again() {
+    tries++;
+    if (r.y && document.documentElement.scrollHeight >= r.y + 200) window.scrollTo(0, r.y);
+    var sc = document.querySelector('.sdb-scroll'); if (sc && (r.st || r.sl)) { sc.scrollTop = r.st; sc.scrollLeft = r.sl; }
+    var okY = !r.y || Math.abs((window.scrollY || 0) - r.y) < 5, okS = !(r.st || r.sl) || (sc && Math.abs(sc.scrollTop - r.st) < 5);
+    if ((!okY || !okS) && tries < 20) setTimeout(again, 500);
+  }, 300);
+}
+window.addEventListener('pagehide', resumeSave);
+function doUpdateReload() { resumeSave(); location.replace(location.pathname + '?v=' + encodeURIComponent(updateReady)); }
 function tryReload() {
   if (!updateReady) return;
   if (updateBusy()) { showUpdateBar(); setTimeout(tryReload, 5000); return; }
