@@ -1,5 +1,6 @@
 // ทดสอบ appscript/code.gs กับบริการ Google จำลองในหน่วยความจำ:  node tools/test-server.js [ไฟล์ code.gs รุ่นเก่า เพื่อเทียบผลการโอน]
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
+const zlib = require('zlib'), blob = b => ({ getBytes: () => Buffer.from(b), getDataAsString: () => Buffer.from(b).toString('utf8') });
 const NOW = path.join(__dirname, '../appscript/code.gs');
 function load(srcFile) {
   const sheets = {}, cache = {}, props = {}, st = { reads: 0, cells: 0, locks: 0, files: 0, uid: 0 };
@@ -13,19 +14,20 @@ function load(srcFile) {
     return me;
   }
   const sheet = n => ({ getLastRow: () => sheets[n].length, getMaxRows: () => 1000, getLastColumn: () => Math.max(0, ...sheets[n].slice(0, 2).map(r => r.length)), setFrozenRows() {}, getRange: (r, c, a, b) => range(n, r, c, a || 1, b || 1), appendRow(r) { sheets[n].push(r.map(x => typeof x === 'string' && x[0] === "'" ? x.slice(1) : x)); } });
+  const onLock = { fn: null };
   const book = { getSheetByName: n => sheets[n] ? sheet(n) : null, insertSheet: n => { sheets[n] = []; return sheet(n); }, getSpreadsheetTimeZone: () => 'Asia/Bangkok' };
-  const lock = () => ({ tryLock: () => { st.locks++; return true; }, waitLock: () => { st.locks++; }, releaseLock() {} });
+  const lock = () => ({ tryLock: () => { st.locks++; return true; }, waitLock: () => { st.locks++; if (onLock.fn) { const f = onLock.fn; onLock.fn = null; f(); } st.lockReads = st.reads; st.lockCells = st.cells; }, releaseLock() { st.heldReads = st.reads - st.lockReads; st.heldCells = st.cells - st.lockCells; } });
   const file = { getId: () => 'f' + st.files, getUrl: () => 'u', setTrashed() {} };
   const box = { console, Date, SpreadsheetApp: { flush() {}, getActiveSpreadsheet: () => book },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => k in props ? props[k] : null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; } }) },
     CacheService: { getScriptCache: () => ({ get: k => k in cache ? cache[k] : null, put: (k, v) => { assert(Buffer.byteLength(v) <= 100000, 'cache > 100KB'); cache[k] = v; }, remove: k => { delete cache[k]; },
       getAll: ks => { const o = {}; ks.forEach(k => { if (k in cache) o[k] = cache[k]; }); return o; }, putAll: o => Object.keys(o).forEach(k => { assert(Buffer.byteLength(o[k]) <= 100000, 'cache > 100KB'); cache[k] = o[k]; }) }) },
     LockService: { getScriptLock: lock, getUserLock: lock, getDocumentLock: lock },
-    Utilities: { formatDate: (d, tz, p) => { const t = new Date(d.getTime() + 7 * 3600000).toISOString(); return p === 'yyyy-MM-dd HH:mm:ss' ? t.slice(0, 19).replace('T', ' ') : t.replace(/\W/g, '').slice(0, 14); }, getUuid: () => 'u' + (++st.uid), base64Decode: s => ({ length: s.length }), newBlob: () => ({}) },
+    Utilities: { formatDate: (d, tz, p) => { if (p === 'Z') return '+0700'; const t = new Date(d.getTime() + 7 * 3600000).toISOString(); return p === 'yyyy-MM-dd HH:mm:ss' ? t.slice(0, 19).replace('T', ' ') : t.replace(/\W/g, '').slice(0, 14); }, getUuid: () => 'u' + (++st.uid), base64Decode: s => Buffer.from(s, 'base64'), base64Encode: b => Buffer.from(b).toString('base64'), newBlob: b => blob(b), gzip: b => blob(zlib.gzipSync(b.getBytes())), ungzip: b => blob(zlib.gunzipSync(b.getBytes())) },
     DriveApp: { createFolder: () => ({ getId: () => 'd', createFile: () => { st.files++; return file; } }), getFolderById: () => ({ createFile: () => { st.files++; return file; } }) },
     ContentService: { MimeType: {}, createTextOutput: s => ({ setMimeType: () => s }) } };
   vm.createContext(box); vm.runInContext(fs.readFileSync(srcFile, 'utf8'), box);
-  return { box, sheets, cache, props, st, get: x => vm.runInContext(x, box),
+  return { onLock, box, sheets, cache, props, st, get: x => vm.runInContext(x, box),
     call(action, ...args) { const r = JSON.parse(box.doPost({ postData: { contents: JSON.stringify({ action, args }) } })); if (!r.ok) throw new Error(r.error); return r.data; } };
 }
 function rnd(s) { return () => (s = s * 16807 % 2147483647) / 2147483647; }
@@ -91,6 +93,51 @@ console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.
   e.call('deletePhoto', 'p1', 'x'); assert.deepStrictEqual(e.call('getTimeline', 's1').events.filter(x => /photo/.test(x.event)).map(x => x.event).sort(), ['photo_add', 'photo_delete']);
   e.cache['ph:p9'] = 'busy'; assert(e.call('uploadPhotos', [ph('p9', 's1')])[0].busy);
   console.log('PASS ส่งรูป');
+}
+{ // บันทึกยอดนับ: เทียบกับรุ่นเก่า + งานที่ทำระหว่างถือล็อก
+  const C = load(NOW).get('COUNT_SCANS_HEADERS');
+  const strip = e => JSON.stringify(e.sheets.CountScans.map(r => r.filter((x, i) => C[i] !== 'saved_at')));
+  let line = '';
+  for (let s = 1; s <= 15; s++) {
+    const es = [NOW, process.argv[2]].filter(Boolean).map(f => { const e = load(f); seed(e, s, 60, 600); return e; });
+    const r = rnd(s + 99), int = n => Math.floor(r() * n);
+    for (let b = 0; b < 6; b++) {
+      const items = Array.from({ length: 6 }, (_, i) => ({ scan_id: int(6) ? 'n' + b + '_' + i : 'c' + int(600), count_pass: 1 + int(2), scanned_at: new Date(T0 + int(14) * 3600000).toISOString(), location: 'AA-01-' + String(1 + int(60)).padStart(2, '0') + 'A', qr_raw: 'QR' + int(900), part_code: 'P1', qty: int(50), scanned_by: 'คน' + int(6) }));
+      const out = es.map(e => e.call('saveCountScans', items, RS, 'x').map(x => [x.scan_id, x.result, x.pass, x.existing && x.existing.scan_id]));
+      if (es[1]) assert.deepStrictEqual(out[0], out[1]);
+    }
+    if (es[1]) assert.strictEqual(strip(es[0]), strip(es[1]));
+    line = es.map(e => e.st.heldCells).join(' / รุ่นเก่า ');
+  }
+  // คนอื่นบันทึก / ลบ ระหว่างที่เรารอล็อก
+  const e = load(NOW); seed(e, 5, 20, 100); const it = (id, qr) => ({ scan_id: id, count_pass: 1, scanned_at: new Date(T0).toISOString(), location: 'AA-09-01A', qr_raw: qr, qty: 1, scanned_by: 'x' });
+  const st = C.indexOf('status'), row = (id, qr) => C.map(h => ({ scan_id: id, round_start: RS, count_pass: 1, qr_raw: qr, location: 'AA-09-02A', status: 'active' })[h] || '');
+  e.onLock.fn = () => e.sheets.CountScans.push(row('other', 'RACE'));
+  assert.strictEqual(e.call('saveCountScans', [it('mine', 'RACE')], RS, '')[0].result, 'duplicate', 'ต้องเห็นแถวที่คนอื่นเพิ่งเขียน');
+  e.onLock.fn = () => { e.sheets.CountScans[e.sheets.CountScans.length - 1][st] = 'deleted'; };
+  assert.strictEqual(e.call('saveCountScans', [it('mine', 'RACE')], RS, '')[0].result, 'saved', 'ตัวซ้ำเพิ่งถูกลบ → บันทึกได้');
+  e.onLock.fn = () => e.sheets.CountScans.splice(5, 3);
+  assert.strictEqual(e.call('saveCountScans', [it('mine', 'RACE')], RS, '')[0].result, 'exists', 'มีการลบแถว → อ่านใหม่');
+  console.log('PASS บันทึกยอดนับ · เซลล์ที่อ่านระหว่างถือล็อก: ' + line);
+}
+{ // ซิงก์สถานะเฉพาะที่เปลี่ยน (ใช้โค้ดประกอบจริงจาก js/app.js)
+  const src = fs.readFileSync(path.join(__dirname, '../js/app.js'), 'utf8'), m = /function countStateMerge\(s\) \{[\s\S]*?\n\}/.exec(src)[0];
+  const KD = {}, merge = new Function('KD', m + '; return countStateMerge;')(KD);
+  const e = load(NOW); seed(e, 7, 900, 3000); let shown = merge(e.call('getCountSync', '', '', '').state), full = 0, small = 0;
+  const same = () => { const now = JSON.parse(JSON.stringify(e.box.getCountState())); ['marks', 'marks2', 'adopt'].forEach(k => assert.deepStrictEqual(shown[k], now[k])); };
+  same();
+  for (let i = 0; i < 12; i++) {
+    const loc = 'AA-' + String(1 + i).padStart(2, '0') + '-05A';
+    assert.deepStrictEqual(e.call('markBinCounted', loc, i % 4 !== 3, 'ก', i % 3 ? 1 : 2, 'm' + i, 1), { lite: true });
+    if (i === 5) e.call('setCountAdopt', loc, 2, 'ก', '4321');
+    Object.keys(e.cache).filter(k => k.startsWith('cs:latest')).forEach(k => delete e.cache[k]);
+    if (i === 8) Object.keys(e.cache).filter(k => k.startsWith('st:')).forEach(k => delete e.cache[k]); // แคชหาย → ส่งเต็ม
+    const d = e.call('getCountSync', '', '', '', KD.stRaw.sid).state; assert.strictEqual(!!d.delta, i !== 8);
+    if (d.delta) small = Math.max(small, JSON.stringify(d).length); else full = JSON.stringify(d).length;
+    shown = merge(d); shown.marks.LOCAL = 1; delete shown.marks.LOCAL; same();
+  }
+  assert.strictEqual(merge({ delta: true, base: 'zzz' }), null);
+  console.log('PASS ซิงก์สถานะ · เต็ม ' + full + ' ไบต์ → เฉพาะที่เปลี่ยน ' + small + ' ไบต์');
 }
 { // ความเร็ว (เฉพาะส่วนคำนวณ ไม่รวมเวลาอ่าน/เขียนชีตจริง) + จำนวนครั้งที่เรียก Utilities.formatDate
   [NOW, process.argv[2]].filter(Boolean).forEach(f => { const e = load(f); seed(e, 9, 800, 5000); let n = 0; const o = e.box.Utilities.formatDate; e.box.Utilities.formatDate = (...a) => { n++; return o(...a); };

@@ -45,7 +45,7 @@
   Sheet.prototype.getMaxRows = function () { return 1000; };
   Sheet.prototype.getRange = function (r, c, nr, nc) { return new Range(this, r, c, nr || 1, nc || 1); };
   Sheet.prototype.setFrozenRows = function () {};
-  Sheet.prototype.appendRow = function (row) { sheets[this.name].push(row.slice()); persist(); return this; };
+  Sheet.prototype.appendRow = function (row) { sheets[this.name].push(row.map(function (x) { return typeof x === 'string' && x[0] === "'" ? x.slice(1) : x; })); /* เหมือนชีตจริง: ' นำหน้า = ข้อความ */ persist(); return this; };
   Sheet.prototype.clearContents = function () { sheets[this.name] = []; persist(); return this; };
   Sheet.prototype.deleteRow = function (r) { sheets[this.name].splice(r - 1, 1); persist(); };
   Sheet.prototype.deleteColumn = function (c) { sheets[this.name].forEach(function (row) { row.splice(c - 1, 1); }); persist(); };
@@ -102,7 +102,7 @@
       for (var j = 0; j < s.length; j++) { var c = s.charCodeAt(j); for (var k = 0; k < 32; k++) h[k] = (h[k] * 31 + c + k) % 256; }
       return h.map(function (b) { return b > 127 ? b - 256 : b; });
     },
-    formatDate: function (d, tz, pattern) { return fmt(d, pattern); },
+    formatDate: function (d, tz, pattern) { if (pattern === 'Z') return '+0700'; return fmt(d, pattern); },
     parseCsv: function (text) { // CSV แบบง่าย (รองรับ "…" และ "" ภายใน)
       var out = [], row = [], cur = '', q = false;
       for (var i = 0; i < text.length; i++) {
@@ -117,6 +117,7 @@
     },
     // ไบต์จำลอง: เก็บ base64 ไว้ตรงๆ (length ≈ ขนาดไฟล์)
     base64Decode: function (s) { var o = { __b64: s, length: Math.floor(String(s).length * 3 / 4) }; return o; },
+    gzip: function () { throw new Error('mock: no gzip'); }, // → แคชเก็บแบบไม่บีบ
     base64Encode: function (bytes) { return bytes && bytes.__b64 || ''; },
     newBlob: function (bytes, mime, name) { return { bytes: bytes, mime: mime, name: name }; }
   };
