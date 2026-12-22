@@ -9551,4 +9551,7 @@ window.I18N_DICT = {
 "Kingdee ไม่มียอด (0)": ["No stock in Kingdee (0)","Kingdee 无库存 (0)"],
 "ไม่มียอดคงเหลือ": ["no stock on hand","无现存量"],
 "ของรหัสนี้ (On-hand = 0 · ไม่อยู่ในไฟล์ยอด Kingdee) — มีในรายการพาร์ท (BOM / Material Planner)": ["for this code (On-hand = 0 · not in the Kingdee stock file) — listed in the parts list (BOM / Material Planner)","此编码 (现存量 = 0 · 不在 Kingdee 库存文件中) — 存在于物料清单 (BOM / Material Planner)"],
+"⚠ โอนแล้ว": ["⚠ Transferred","⚠ 已转入"],
+"แล้วหยุด:": ["then stopped:","后停止："],
+"กด \"ดูตัวอย่าง\" เพื่อโอนช่องที่เหลือต่อ (ช่องที่โอนแล้วไม่ซ้ำ)": ["Press \"Preview\" to continue with the remaining bins (already transferred bins are not repeated)","按“预览”继续转入其余库位（已转入的不会重复）"],
 };

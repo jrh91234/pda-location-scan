@@ -19,7 +19,7 @@ const TZ = 'Asia/Bangkok';
 const MAX_BATCH = 50;
 
 // ======================= Web App =======================
-const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, endCountRound: endCountRound, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getLocationEvents: getLocationEvents,
+const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, endCountRound: endCountRound, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getScansSync: getScansSync, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, uploadPhotos: uploadPhotos, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
   getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, deactivateTags: deactivateTags, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminSetCountNotes: adminSetCountNotes, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, setRoundPhoto: setRoundPhoto, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges, getLotFirstIn: getLotFirstIn, saveCountOut: saveCountOut, deleteCountOut: deleteCountOut, setRoundSpot: setRoundSpot,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
@@ -35,7 +35,7 @@ const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outSca
 const READ_ACTION_RE = /^(get|list|find|ping)/;
 // คำสั่งเขียนที่ไม่กระทบข้อมูลนับ (CountScans / CountMarks / CountAdopt / รอบนับ) → ไม่ต้องเปลี่ยนเวอร์ชัน
 // (เดิมส่งรูป 1 รูป = ทุกเครื่องต้องดึงข้อมูลนับใหม่หมด → ตอนคนนับเยอะเซิร์ฟเวอร์ทำงานเกินโควตาพร้อมกัน จนบันทึกช้า/ค้าง)
-const NO_BUMP_RE = /^(uploadPhoto|deletePhoto|activateTag|deactivateTag|setTagActPhoto|setTagDepts|issueTagLabels|userLogin|adminSaveUser|adminDeleteUser|adminImportUsers|addPartKeywords|deletePartKeyword|setGeofence|saveScans|updateQty|updateLocation|outScan|undoOut|deleteScan|saveSaleScans|deleteSaleScan|updateSaleQty|setSaleTrucks|scrap)/;
+const NO_BUMP_RE = /^(uploadPhoto|deletePhoto|activateTag|deactivateTag|setTagActPhoto|setTagDepts|issueTagLabels|userLogin|adminSaveUser|adminDeleteUser|adminImportUsers|addPartKeywords|deletePartKeyword|setGeofence|saveScans|updateQty|updateLocation|outScan|undoOut|deleteScan|saveSaleScans|deleteSaleScan|updateSaleQty|setSaleTrucks|scrap|adminTransferCountToMap|adminRestoreXferRemoved)/;
 function curCountVer_() {
   const c = CacheService.getScriptCache().get('cver');
   return c || PropertiesService.getScriptProperties().getProperty('CNT_VER') || '0';
@@ -51,16 +51,46 @@ function cacheGetBig_(key) {
   const cache = CacheService.getScriptCache(), head = cache.get(key);
   if (!head) return null;
   const n = Number(head); if (!n) return null;
+  const keys = []; for (let i = 0; i < n; i++) keys.push(key + ':' + i);
+  const got = cache.getAll(keys) || {}; // ดึงทุกชิ้นในครั้งเดียว
   let txt = '';
-  for (let i = 0; i < n; i++) { const part = cache.get(key + ':' + i); if (part == null) return null; txt += part; }
+  for (let i = 0; i < n; i++) { const part = got[keys[i]]; if (part == null) return null; txt += part; }
   try { return JSON.parse(txt); } catch (e) { return null; }
+}
+// แคชจำกัด 100KB "ไบต์" ต่อชิ้น · อักษรไทย/จีน 1 ตัว = 3 ไบต์ → ตัดชิ้นตามไบต์ (ตัดตามจำนวนตัวอักษรแล้วข้อมูลที่มีภาษาไทยเยอะจะเก็บไม่ได้)
+function cacheSplit_(txt) {
+  const out = [], max = 95000;
+  let from = 0, bytes = 0;
+  for (let i = 0; i < txt.length; i++) {
+    const c = txt.charCodeAt(i), b = c < 128 ? 1 : c < 2048 ? 2 : 3;
+    if (bytes + b > max && !(c >= 0xDC00 && c <= 0xDFFF)) { out.push(txt.slice(from, i)); from = i; bytes = 0; } // ไม่ตัดกลางอีโมจิ (surrogate)
+    bytes += b;
+  }
+  out.push(txt.slice(from));
+  return out;
 }
 function cachePutBig_(key, obj, ttl) {
   try {
-    const cache = CacheService.getScriptCache(), txt = JSON.stringify(obj), size = 90000, n = Math.ceil(txt.length / size) || 1;
-    for (let i = 0; i < n; i++) cache.put(key + ':' + i, txt.slice(i * size, (i + 1) * size), ttl);
-    cache.put(key, String(n), ttl);
+    const cache = CacheService.getScriptCache(), parts = cacheSplit_(JSON.stringify(obj)), all = {};
+    parts.forEach(function (t, i) { all[key + ':' + i] = t; });
+    cache.putAll(all, ttl);
+    cache.put(key, String(parts.length), ttl);
   } catch (e) { /* ใหญ่เกินแคช → ไม่เก็บ */ }
+}
+// ===== เลขเวอร์ชันของผัง (ชีต Scans / Log) — ไม่เปลี่ยน = ตอบสั้น ๆ ไม่ต้องอ่านชีต =====
+// หมดอายุเองทุก MAP_VER_TTL วินาที → ถ้ามีคนแก้ในชีตด้วยมือ เครื่องจะเห็นภายใน 5 นาที
+const MAP_WRITE_RE = /^(saveScans|updateQty|updateLocation|outScan|undoOut|deleteScan|adminTransferCountToMap|adminRestoreXferRemoved)$/;
+const MAP_VER_TTL = 300;
+function newVer_() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function mapVer_() {
+  const cache = CacheService.getScriptCache();
+  let v = cache.get('mver');
+  if (!v) { v = newVer_(); try { cache.put('mver', v, MAP_VER_TTL); } catch (e) { /* แคชไม่พร้อม → อ่านชีตตามปกติ */ } }
+  return v;
+}
+function bumpMapVer_() {
+  try { SpreadsheetApp.flush(); } catch (e) { /* เขียนชีตไม่ผ่าน → ยังต้องเปลี่ยนเวอร์ชัน */ } // ให้ข้อมูลลงชีตก่อน เครื่องที่เห็นเวอร์ชันใหม่จึงไม่อ่านได้ของเก่า
+  try { CacheService.getScriptCache().put('mver', newVer_(), MAP_VER_TTL); } catch (e) { /* แคชไม่พร้อม */ }
 }
 /** สถานะรอบนับ (นับเสร็จ / ยึดยอด) ของเวอร์ชันล่าสุด · อ่านชีต marks (เล็ก) · แคชตามเวอร์ชัน + คำนวณไม่ถี่กว่า 2 วิ */
 function freshCountState_(ver, have) {
@@ -142,7 +172,9 @@ function doPost(e) {
     const isRead = READ_ACTION_RE.test(String(req.action)) || /^scrap(List|Get|Timeline|Departments)$/.test(String(req.action)); // ดูข้อมูลอย่างเดียว → ไม่ตรวจพื้นที่/ล็อกอิน
     if (!isRead && req.action !== 'setGeofence') geoGuard_(req.geo); // นอกพื้นที่ปฏิบัติงาน → ไม่รับการบันทึก
     if (!isRead && !/^(userLogin|admin)/.test(String(req.action)) && req.action !== 'setGeofence') userGuard_(req.auth); // บังคับล็อกอิน → ต้องมี token ที่ยังใช้ได้
-    out = { ok: true, data: fn.apply(null, Array.isArray(req.args) ? req.args : []) };
+    const args = Array.isArray(req.args) ? req.args : [];
+    const mapWrite = MAP_WRITE_RE.test(String(req.action)) && !(/^admin/.test(String(req.action)) && !(args[0] && args[0].apply)); // ดูตัวอย่างการโอน = ไม่ได้เขียน
+    try { out = { ok: true, data: fn.apply(null, args) }; } finally { if (mapWrite) bumpMapVer_(); }
     if (!READ_ACTION_RE.test(String(req.action)) && !NO_BUMP_RE.test(String(req.action))) bumpCountVer_(); // มีการเขียนข้อมูลนับ → เครื่องอื่นรู้ทันทีว่าต้องดึงใหม่
   } catch (err) {
     out = { ok: false, error: (err && err.message) || String(err) };
@@ -423,8 +455,9 @@ function readAll_(sh) {
   });
 }
 
+// เวลาไทย (UTC+7 ตลอดปี) คำนวณเอง — ไม่เรียก Utilities.formatDate เพราะถูกเรียกหลายหมื่นครั้งต่อคำขอ (ช้ามาก)
 function fmt_(d) {
-  return d instanceof Date ? Utilities.formatDate(d, TZ, 'yyyy-MM-dd HH:mm:ss') : String(d || '');
+  return d instanceof Date ? new Date(d.getTime() + 25200000).toISOString().slice(0, 19).replace('T', ' ') : String(d || '');
 }
 
 function toClient_(o) {
@@ -599,6 +632,25 @@ function listScans(filter) {
 /** สรุปต่อ Location สำหรับหน้าผัง: จำนวนกล่องที่ใช้งานอยู่ / สแกนวันนี้ / สแกนล่าสุดเมื่อไหร่ โดยใคร */
 function getLocationMap(opt) {
   opt = opt || {};
+  let ver = mapVer_();
+  if (opt.ver && String(opt.ver) === ver) return { same: true, ver: ver };
+  let full = cacheGetBig_('mp:' + ver);
+  if (!full && opt.live) { // รีเฟรชอัตโนมัติ: มีคนบันทึกรัว ๆ → ใช้ผลที่คำนวณไม่เกิน 15 วิไปก่อน (รอบหน้าได้ของใหม่)
+    const lt = cacheGetBig_('mp:latest');
+    if (lt && lt.d && Date.now() - lt.at < 15000) { ver = lt.ver; full = lt.d; }
+  }
+  if (!full) {
+    full = buildLocationMap_();
+    cachePutBig_('mp:' + ver, full, MAP_VER_TTL);
+    cachePutBig_('mp:latest', { at: Date.now(), ver: ver, d: full }, 30);
+  }
+  if (opt.ver && String(opt.ver) === ver) return { same: true, ver: ver };
+  // รายการกล่องทุกช่อง: ส่งเฉพาะเมื่อเปลี่ยนจากที่เครื่องมีอยู่ (เทียบลายเซ็น) เพื่อประหยัดเน็ต
+  const out = { ver: ver, today: full.today, map: full.map, recent: full.recent, actions: full.actions, sig: full.sig };
+  if (opt.sig !== full.sig) out.items = full.items;
+  return out;
+}
+function buildLocationMap_() {
   const today = workShift_(fmt_(new Date())).date; // "วันนี้" = วันทำงาน (ตัดวัน 08:00)
   const rows = readAll_(sheet_()).map(toClient_);
   const map = {}, items = [];
@@ -636,11 +688,8 @@ function getLocationMap(opt) {
     if (actions.length === 10) break;
     actions.push({ at: e.at, first: e.at, ev: e.ev, from: e.from, to: e.to, loc: loc, part: e.part, by: e.by, n: 1 });
   }
-  // รายการกล่องทุกช่อง: ส่งเฉพาะเมื่อเปลี่ยนจากที่เครื่องมีอยู่ (เทียบลายเซ็น) เพื่อประหยัดเน็ต
   const sig = hashStr_(JSON.stringify(items)) + '-' + items.length;
-  const out = { today: today, map: map, recent: recent.slice(0, 30), actions: actions, sig: sig };
-  if (opt.sig !== sig) out.items = items;
-  return out;
+  return { today: today, map: map, recent: recent.slice(0, 30), actions: actions, sig: sig, items: items };
 }
 // ผลนับที่อาจซ้ำ (กล่องเดียวกันถูกนับ 2 ครั้ง): รหัส + จำนวนเท่ากัน · Lot ไม่ขัดกัน · คนนับต่างกัน หรือกล่องหนึ่งไม่มี Lot
 function xferDups_(want) {
@@ -764,7 +813,21 @@ function getScans(ids) {
   if (!Array.isArray(ids) || !ids.length) return [];
   const want = {};
   ids.slice(0, 500).forEach(function (id) { want[clean_(id, 64)] = 1; });
-  return readAll_(sheet_()).filter(function (r) { return want[String(r.scan_id)]; }).map(toClient_);
+  // อ่านคอลัมน์ scan_id ก่อน แล้วอ่านเต็มเฉพาะช่วงแถวที่ต้องใช้ (มักอยู่ท้ายชีต) — ไม่อ่านทั้งชีต
+  const sh = sheet_(), n = sh.getLastRow() - 1;
+  if (n <= 0) return [];
+  let lo = 0, hi = 0;
+  sh.getRange(2, 1, n, 1).getValues().forEach(function (r, i) { if (want[String(r[0])]) { if (!lo) lo = i + 2; hi = i + 2; } });
+  if (!lo) return [];
+  return sh.getRange(lo, 1, hi - lo + 1, HEADERS.length).getValues().map(function (r) {
+    const o = {}; HEADERS.forEach(function (h, j) { o[h] = r[j]; }); return o;
+  }).filter(function (r) { return want[String(r.scan_id)]; }).map(toClient_);
+}
+/** เหมือน getScans แต่ถ้าผังไม่เปลี่ยนจากเวอร์ชันที่เครื่องมี → { same:true } ไม่อ่านชีต */
+function getScansSync(ids, knownVer) {
+  const ver = mapVer_();
+  if (knownVer && String(knownVer) === ver) return { same: true, ver: ver };
+  return { ver: ver, list: getScans(ids) };
 }
 
 /**
@@ -984,7 +1047,9 @@ function photosByScan_() {
   return map;
 }
 
-function photoFolder_() {
+let photoFolderMemo_ = null; // ส่งหลายรูปในคำขอเดียว → เปิดโฟลเดอร์ครั้งเดียว
+function photoFolder_() { return photoFolderMemo_ || (photoFolderMemo_ = photoFolderOpen_()); }
+function photoFolderOpen_() {
   const props = PropertiesService.getScriptProperties();
   const id = props.getProperty('PHOTO_FOLDER_ID');
   if (id) {
@@ -1001,6 +1066,15 @@ function photoFindRow_(sh, id) {
   const c = sh.getRange(2, 1, last - 1, 1).createTextFinder(String(id)).matchEntireCell(true).findNext();
   return c ? c.getRow() : 0;
 }
+// หารายการในผังด้วย scan_id แล้วอ่านแถวเดียว
+function scanFindById_(scanId) {
+  const sh = sheet_(), last = sh.getLastRow(); if (last < 2 || !scanId) return null;
+  const c = sh.getRange(2, 1, last - 1, 1).createTextFinder(String(scanId)).matchEntireCell(true).findNext();
+  if (!c) return null;
+  const row = sh.getRange(c.getRow(), 1, 1, HEADERS.length).getValues()[0], o = {};
+  HEADERS.forEach(function (h, i) { o[h] = row[i]; });
+  return o;
+}
 // หารายการนับด้วย scan_id (คอลัมน์แรกของ CountScans) แล้วอ่านแถวเดียว
 function countFindById_(scanId) {
   const sh = countScansSheet_(), last = sh.getLastRow(); if (last < 2 || !scanId) return null;
@@ -1016,7 +1090,19 @@ function uploadPhoto(p) {
   const bytes = Utilities.base64Decode(String(p.data));
   if (bytes.length > MAX_PHOTO_BYTES) throw new Error('รูปใหญ่เกิน 5MB');
 
-  // งานหนัก (อ่านชีต + สร้างไฟล์ใน Drive) ทำนอกล็อก → ล็อกแค่ตอนเช็กซ้ำ + เขียนแถว (ไม่ให้คนอื่นที่ส่งยอดนับต้องรอนานจน "หมดเวลาการล็อก")
+  // ไม่ใช้ล็อกรวม (ล็อกเดียวกับการบันทึกยอดของทุกคน): เพิ่มแถวด้วย appendRow ซึ่งเป็นอะตอมมิก
+  // ส่งซ้ำ: เช็กในชีต + แคช 'ph:' (กำลังทำ / เสร็จแล้ว) → เครื่องที่หมดเวลารอแล้วส่งใหม่ไม่ได้รูปซ้ำ
+  const cache = CacheService.getScriptCache(), ck = 'ph:' + id, seen = cache.get(ck);
+  if (seen === 'done') return { photo_id: id, scan_id: scanId, result: 'exists' };
+  if (seen) throw new Error('รูปนี้กำลังบันทึกอยู่ (ไม่ว่าง) — ระบบจะลองใหม่เอง');
+  try { cache.put(ck, 'busy', 90); } catch (e) { /* แคชไม่พร้อม */ }
+  try {
+    const res = uploadPhotoRun_(id, scanId, by, mime, bytes, p);
+    try { cache.put(ck, 'done', 21600); } catch (e) { /* แคชไม่พร้อม */ }
+    return res;
+  } catch (e) { try { cache.remove(ck); } catch (e2) { /* แคชไม่พร้อม */ } throw e; }
+}
+function uploadPhotoRun_(id, scanId, by, mime, bytes, p) {
   const sh = photoSheet_();
   const pre = photoFindRow_(sh, id);
   if (pre) return { photo_id: id, scan_id: String(sh.getRange(pre, 2).getValue()), result: 'exists' };
@@ -1024,7 +1110,7 @@ function uploadPhoto(p) {
   const emp = tga ? null : scanId.match(/^EMPTY~([^~]+)~(\d+)~/); // รูปยืนยันช่องว่าง (ปิดโดยไม่พบของ)
   // เครื่องส่ง Location / รหัสของรายการมาด้วย → ไม่ต้องอ่านชีต Scans / CountScans ทั้งชีตเพื่อตั้งชื่อไฟล์ (งานหนักที่สุดตอนคนนับเยอะ)
   const hint = (!tga && !emp && p.loc && p.part) ? { location: clean_(p.loc, 40), part_code: clean_(p.part, 60) } : null;
-  const scan = (tga || emp || hint) ? null : readAll_(sheet_()).filter(function (r) { return String(r.scan_id) === scanId; })[0];
+  const scan = (tga || emp || hint) ? null : scanFindById_(scanId);
   const cscan = hint || ((scan || tga || emp) ? null : countFindById_(scanId));
   const sale = (scan || cscan || tga || emp) ? null : saleFind_(scanId); // รูปของรายการนับงานขาย (ขึ้นรถ)
   const pallet = (scan || cscan || sale || tga || emp) ? null : scrapFind_(scanId); // รูปของพาเลท Scrap ใช้ระบบรูปเดียวกัน (scan_id = เลขพาเลท)
@@ -1037,20 +1123,16 @@ function uploadPhoto(p) {
   const file = (pallet ? scrapPhotoFolder_() : photoFolder_()).createFile(Utilities.newBlob(bytes, mime, name));
   if (pallet) scrapShareItem_(file);
 
-  const lock = LockService.getScriptLock();
-  try { lock.waitLock(30000); } catch (e) { try { file.setTrashed(true); } catch (e2) {} throw e; } // รอไม่ได้ → ทิ้งไฟล์ (เครื่องจะส่งรูปใหม่เอง)
-  try {
-    const existing = photoFindRow_(sh, id);
-    if (existing) { try { file.setTrashed(true); } catch (e) {} return { photo_id: id, scan_id: String(sh.getRange(existing, 2).getValue()), result: 'exists' }; } // ส่งซ้ำพร้อมกัน → ทิ้งไฟล์ที่เพิ่งสร้าง
-    const rec = { photo_id: id, scan_id: scanId, location: loc, part_code: part, file_id: file.getId(), file_url: file.getUrl(),
-                  uploaded_at: now, uploaded_by: by, status: 'active', deleted_by: '', deleted_at: '' };
-    sh.getRange(sh.getLastRow() + 1, 1, 1, PHOTO_HEADERS.length).setValues([PHOTO_HEADERS.map(function (h) { return rec[h]; })]);
-    if (pallet) scrapLog_([{ pallet_id: scanId, event: 'photo_add', by: by, at: now, ref: id }]);
-    else logEvents_([{ scan_id: scanId, event: 'photo_add', part_code: part, location_to: loc, by: by, at: now, ref: id }]);
-    return { photo_id: id, scan_id: scanId, result: 'saved' };
-  } finally {
-    lock.releaseLock();
+  const rec = { photo_id: id, scan_id: scanId, location: loc, part_code: part, file_id: file.getId(), file_url: file.getUrl(),
+                uploaded_at: now, uploaded_by: by, status: 'active', deleted_by: '', deleted_at: '' };
+  try { sh.appendRow(PHOTO_HEADERS.map(function (h) { return rec[h]; })); }
+  catch (e) { try { file.setTrashed(true); } catch (e2) { /* ลบไฟล์ไม่ได้ */ } throw e; }
+  // ประวัติการแนบรูปของรายการสแกน: timeline อ่านจากชีต Photos (ไม่เขียน Log ซ้ำ จะได้ไม่ต้องรอล็อก) · พาเลท Scrap ยังเขียน ScrapLog
+  if (pallet) {
+    const lock = LockService.getScriptLock();
+    if (lock.tryLock(20000)) { try { scrapLog_([{ pallet_id: scanId, event: 'photo_add', by: by, at: now, ref: id }]); } finally { lock.releaseLock(); } }
   }
+  return { photo_id: id, scan_id: scanId, result: 'saved' };
 }
 
 /** ส่งหลายรูปในคำขอเดียว (สูงสุด 4) · ลดจำนวนคำขอที่แย่งคิวเซิร์ฟเวอร์กับงานสำคัญ (ส่งยอด / Active / นับเสร็จ)
@@ -1087,9 +1169,9 @@ function getScanPhotos(scanIds) {
 function getPhoto(photoId) {
   const id = clean_(photoId, 64);
   const sh = book_().getSheetByName(PHOTO_SHEET);
-  const row = sh && readPhotos_(sh).filter(function (r) { return String(r.photo_id) === id; })[0];
-  if (!row) throw new Error('ไม่พบรูป');
-  const blob = DriveApp.getFileById(String(row.file_id)).getBlob();
+  const rn = sh ? photoFindRow_(sh, id) : 0;
+  if (!rn) throw new Error('ไม่พบรูป');
+  const blob = DriveApp.getFileById(String(sh.getRange(rn, PHOTO_HEADERS.indexOf('file_id') + 1).getValue())).getBlob();
   return { photo_id: id, data: 'data:' + blob.getContentType() + ';base64,' + Utilities.base64Encode(blob.getBytes()) };
 }
 
@@ -1258,18 +1340,18 @@ function getTimeline(scanId) {
       events.push(logToClient_({ at: row.deleted_at, event: 'delete', location_from: rec.location, qty_from: rec.qty, unit: rec.unit,
                                  by: rec.deleted_by, note: rec.delete_reason }, true));
     }
-    const ps = book_().getSheetByName(PHOTO_SHEET);
-    if (ps) {
-      const logged = {};
-      logs.forEach(function (e) { if (e.ref) logged[String(e.ref)] = 1; });
-      readPhotos_(ps).forEach(function (p) {
-        if (String(p.scan_id) !== id || logged[String(p.photo_id)]) return;
-        events.push(logToClient_({ at: p.uploaded_at, event: 'photo_add', location_to: String(p.location), by: String(p.uploaded_by), ref: String(p.photo_id) }, true));
-        if (String(p.status) === 'deleted') {
-          events.push(logToClient_({ at: p.deleted_at, event: 'photo_delete', by: String(p.deleted_by), ref: String(p.photo_id) }, true));
-        }
-      });
-    }
+  }
+  // รูปที่ไม่มีใน Log (รายการเก่า / ระบบใหม่ที่ไม่เขียน Log ตอนแนบรูป) → สร้างจากชีต Photos
+  const ps = book_().getSheetByName(PHOTO_SHEET);
+  if (ps) {
+    const logged = {};
+    logs.forEach(function (e) { if (e.ref) logged[String(e.event) + '|' + String(e.ref)] = 1; });
+    readPhotos_(ps).forEach(function (p) {
+      if (String(p.scan_id) !== id) return;
+      const pid = String(p.photo_id);
+      if (!logged['photo_add|' + pid]) events.push(logToClient_({ at: p.uploaded_at, event: 'photo_add', location_to: String(p.location), by: String(p.uploaded_by), ref: pid }, legacy));
+      if (String(p.status) === 'deleted' && !logged['photo_delete|' + pid]) events.push(logToClient_({ at: p.deleted_at, event: 'photo_delete', by: String(p.deleted_by), ref: pid }, legacy));
+    });
   }
   events.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
   rec.photos = photosByScan_()[id] || [];
@@ -2754,8 +2836,14 @@ function xferCountTime_(st, items, loc, pass) {
   if (!t) (items || []).forEach(function (c) { const a = fmt_(c.scanned_at); if (a > t) t = a; });
   return t;
 }
-function xferLate_(r, cut) { return !!cut && String(r.device || '') !== 'นับสต๊อก' && fmt_(r.scanned_at) > cut; }
-/** opts = { locs: [..] (ว่าง = ทุกช่องที่มีการนับในรอบนี้), apply: false = ดูตัวอย่าง } */
+function xferLate_(r, cut) {
+  if (!cut || String(r.device || '') === 'นับสต๊อก') return false;
+  if (r._sat === undefined) r._sat = fmt_(r.scanned_at); // แปลงเวลาครั้งเดียวต่อแถว
+  return r._sat > cut;
+}
+/** opts = { locs: [..] (ว่าง = ทุกช่องที่มีการนับในรอบนี้), apply: false = ดูตัวอย่าง, batch: true = โอนหลายช่องแบบแบ่งชุด }
+ *  batch: กล่องจากผลนับของช่องอื่นที่เพิ่งโอนในชุดก่อน จะไม่ถูกดึงออก → ได้ผลเท่ากับโอนทุกช่องในครั้งเดียว
+ *  อ่านผลนับนอกล็อก + ตัวอย่างไม่ล็อกเลย → คนอื่นที่กำลังส่งยอดไม่ต้องรอ */
 function adminTransferCountToMap(opts, by, pin) {
   if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
   opts = opts || {};
@@ -2765,29 +2853,35 @@ function adminTransferCountToMap(opts, by, pin) {
   const only = {};
   (Array.isArray(opts.locs) ? opts.locs : []).slice(0, 2000).forEach(function (l) { l = clean_(l, 30).toUpperCase(); if (XFER_BIN_RE.test(l)) only[l] = 1; });
   const hasOnly = Object.keys(only).length > 0;
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  const st = getCountState(), round = st.round || {}, rs = String(round.start || '');
+  if (!rs) throw new Error('ยังไม่มีรอบนับ');
+  // ผลนับรอบนี้ แยกตามช่อง/ครั้ง
+  const cnt = readCountScans_(countScansSheet_()).filter(function (r) {
+    return String(r.status || '') !== 'deleted' && String(r.round_start || '') === rs && XFER_BIN_RE.test(String(r.location || ''));
+  });
+  const byLoc = {};
+  cnt.forEach(function (r) {
+    const l = String(r.location), p = Math.max(1, Number(r.count_pass) || 1);
+    const o = byLoc[l] || (byLoc[l] = { maxP: 0, items: {} });
+    if (p > o.maxP) o.maxP = p;
+    (o.items[p] = o.items[p] || []).push(r);
+  });
+  // ช่องที่กดปิด (นับว่าง) ก็นับว่ามีผล: ครั้งที่ปิดล่าสุด
+  Object.keys(st.marks || {}).forEach(function (l) {
+    if (!XFER_BIN_RE.test(l)) return;
+    const cp = 1 + ((st.marks2 || {})[l] || []).length;
+    const o = byLoc[l] || (byLoc[l] = { maxP: 0, items: {} });
+    if (cp > o.maxP) o.maxP = cp;
+  });
+  const cntAt = {}; // batch: 'CX' + scan_id ของผลนับที่ใช้จริง → ช่องที่นับ
+  if (opts.batch) Object.keys(byLoc).forEach(function (l) {
+    const ad = (st.adopt || {})[l], p = ad && ad[0] ? Number(ad[0]) : byLoc[l].maxP;
+    (byLoc[l].items[p] || []).forEach(function (c) { cntAt['CX' + String(c.scan_id)] = l; });
+  });
+  const stay = function (r) { return !!opts.batch && cntAt[String(r.scan_id).split('_')[0]] === String(r.location); };
+  const lock = apply ? LockService.getScriptLock() : null;
+  if (lock) lock.waitLock(30000);
   try {
-    const st = getCountState(), round = st.round || {}, rs = String(round.start || '');
-    if (!rs) throw new Error('ยังไม่มีรอบนับ');
-    // ผลนับรอบนี้ แยกตามช่อง/ครั้ง
-    const cnt = readCountScans_(countScansSheet_()).filter(function (r) {
-      return String(r.status || '') !== 'deleted' && String(r.round_start || '') === rs && XFER_BIN_RE.test(String(r.location || ''));
-    });
-    const byLoc = {};
-    cnt.forEach(function (r) {
-      const l = String(r.location), p = Math.max(1, Number(r.count_pass) || 1);
-      const o = byLoc[l] || (byLoc[l] = { maxP: 0, items: {} });
-      if (p > o.maxP) o.maxP = p;
-      (o.items[p] = o.items[p] || []).push(r);
-    });
-    // ช่องที่กดปิด (นับว่าง) ก็นับว่ามีผล: ครั้งที่ปิดล่าสุด
-    Object.keys(st.marks || {}).forEach(function (l) {
-      if (!XFER_BIN_RE.test(l)) return;
-      const cp = 1 + ((st.marks2 || {})[l] || []).length;
-      const o = byLoc[l] || (byLoc[l] = { maxP: 0, items: {} });
-      if (cp > o.maxP) o.maxP = cp;
-    });
     const done = xferDone_(rs);
     const sh = sheet_(), rows = readAll_(sh);
     const activeByLoc = {}, activeByQr = {};
@@ -2805,6 +2899,8 @@ function adminTransferCountToMap(opts, by, pin) {
       if (why.indexOf('ปรับยอดจากการนับสต๊อก') === 0 || /^พบอยู่ที่ \S+ จากการนับสต๊อก/.test(why) || why.indexOf('กู้คืนกล่องเดิม') === 0) return;
       usedCx[id.split('_')[0]] = 1;
     });
+    const cxSeen = {};
+    rows.forEach(function (r) { const id = String(r.scan_id || ''); if (id.indexOf('CX') === 0) cxSeen[id.split('_')[0]] = 1; });
     const allowDup = allowDuplicate_();
     const sum = function (list) { return Math.round(list.reduce(function (a, r) { return a + (Number(r.qty) || 0); }, 0) * 1000) / 1000; };
     const now = new Date(), reason = 'ปรับยอดจากการนับสต๊อก' + (round.name ? ' ' + round.name : '') + ' (' + rs.slice(0, 16) + ')';
@@ -2817,9 +2913,8 @@ function adminTransferCountToMap(opts, by, pin) {
       const cut = xferCountTime_(st, o.items[pass], loc, pass);
       // ของที่สแกนเข้าหลังนับเสร็จ (รับเข้า/ย้ายเข้าทีหลัง) → คงไว้ ไม่เอาออก และไม่ใส่กล่อง QR เดียวกันจากผลนับซ้ำ
       const late = (activeByLoc[loc] || []).filter(function (r) { return xferLate_(r, cut); });
-      const lateQr = {};
-      rows.forEach(function (r) { if (!gone_(r.status) && xferLate_(r, cut) && r.qr_raw) lateQr[String(r.qr_raw)] = 1; });
-      const want = (o.items[pass] || []).filter(function (c) { const q = String(c.qr_raw || ''); return allowDup || !q || !lateQr[q]; });
+      const isLate = function (r) { return xferLate_(r, cut); };
+      const want = (o.items[pass] || []).filter(function (c) { const q = String(c.qr_raw || ''); return allowDup || !q || !(activeByQr[q] || []).some(isLate); });
       const have = (activeByLoc[loc] || []).filter(function (r) { return !xferLate_(r, cut); });
       // รายการที่โอนไว้แล้วและยอด/ช่องยังตรง → คงไว้
       const keepIds = {}, wantIds = {};
@@ -2829,13 +2924,14 @@ function adminTransferCountToMap(opts, by, pin) {
         // โอนไปแล้ว → คงไว้แม้ยอดเปลี่ยน (เบิก/แก้ยอดหลังโอน = ความเคลื่อนไหวจริง ห้ามใส่ยอดนับกลับเต็มจำนวน)
         if (c && !keepIds[base]) keepIds[base] = r.scan_id;
       });
-      const removed = have.filter(function (r) { return !Object.values(keepIds).some(function (k) { return k === r.scan_id; }); });
+      const kept = {}; Object.keys(keepIds).forEach(function (b) { kept[String(keepIds[b])] = 1; });
+      const removed = have.filter(function (r) { return !kept[String(r.scan_id)]; });
       const added = want.filter(function (c) { const b = 'CX' + String(c.scan_id); return !keepIds[b] && !usedCx[b]; });
       let movedFrom = 0;
       added.forEach(function (c) {
         const qr = String(c.qr_raw || c.part_code || '');
         if (allowDup || !qr) return;
-        (activeByQr[qr] || []).forEach(function (r) { if (String(r.location) !== loc && !outSet[r.scan_id] && !xferLate_(r, cut)) movedFrom++; });
+        (activeByQr[qr] || []).forEach(function (r) { if (String(r.location) !== loc && !outSet[r.scan_id] && !xferLate_(r, cut) && !stay(r)) movedFrom++; });
       });
       report.push({ loc: loc, pass: pass, adopted: !!(ad && ad[0]), mapItems: have.length, mapQty: sum(have), cntItems: want.length, cntQty: sum(want),
                     remove: removed.length, add: added.length, keep: Object.keys(keepIds).length, movedFrom: movedFrom, done: done[loc] || null,
@@ -2848,12 +2944,12 @@ function adminTransferCountToMap(opts, by, pin) {
       added.forEach(function (c, i) {
         const qr = String(c.qr_raw || c.part_code || '');
         if (!allowDup && qr) (activeByQr[qr] || []).forEach(function (r) {
-          if (String(r.location) === loc || outSet[r.scan_id] || xferLate_(r, cut)) return;
+          if (String(r.location) === loc || outSet[r.scan_id] || xferLate_(r, cut) || stay(r)) return;
           const n2 = 'พบอยู่ที่ ' + loc + ' จากการนับสต๊อก (' + rs.slice(0, 16) + ')';
           outSet[r.scan_id] = { r: r, note: n2 };
           events.push({ scan_id: r.scan_id, event: 'out', part_code: r.part_code, qr_raw: r.qr_raw, location_from: r.location, qty_from: r.qty, qty_to: 0, unit: r.unit, by: who, at: now, note: n2 });
         });
-        const exist = rows.some(function (r) { return String(r.scan_id).split('_')[0] === 'CX' + String(c.scan_id); });
+        const exist = !!cxSeen['CX' + String(c.scan_id)];
         const id = ('CX' + String(c.scan_id)).slice(0, 52) + (exist ? '_' + now.getTime().toString(36) + i : '');
         const rec = {
           scan_id: id, scanned_at: c.scanned_at instanceof Date ? c.scanned_at : (c.scanned_at ? new Date(c.scanned_at) : now), saved_at: now,
@@ -2886,9 +2982,10 @@ function adminTransferCountToMap(opts, by, pin) {
       if (toAppend.length) sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, HEADERS.length).setValues(toAppend);
       if (xrows.length) { const xs = xferSheet_(); xs.getRange(xs.getLastRow() + 1, 1, xrows.length, XFER_HEADERS.length).setValues(xrows); }
       logEvents_(events);
+      SpreadsheetApp.flush(); // ลงชีตให้ครบก่อนปล่อยล็อก
     }
     return { applied: apply, round: rs, locs: report, changed: xrows.length, removed: Object.keys(outSet).length, added: toAppend.length };
-  } finally { lock.releaseLock(); }
+  } finally { if (lock) lock.releaseLock(); }
 }
 
 /** กู้คืนรายการในผังที่ถูก "เอาออก" ตอนโอนยอดนับสต๊อก (รอบปัจจุบัน)
@@ -3083,6 +3180,7 @@ function kingdeePoll() {
     try { auto = kdAutoOut_(cur); } catch (e2) { console.error('kdAutoOut_ failed: ' + e2); }
     let dec = 0;
     try { dec = kdAutoDec_(cur); } catch (e4) { console.error('kdAutoDec_ failed: ' + e4); }
+    if (auto || lots || dec) bumpMapVer_(); // หักกล่อง / เติม Lot ในผัง → ให้เครื่องโหลดผังใหม่
     return { snapAt: snapAt, rows: nCur, moves: moves.length, first: !nPrev, autoOut: auto, autoLot: lots, autoDec: dec };
   } catch (err) {
     props.setProperty('KD_POLL_ERR', fmt_(new Date()) + ' ' + ((err && err.message) || err));

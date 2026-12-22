@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-1449'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-1547'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -1805,9 +1805,16 @@ function syncRecent() {
   var ids = S.recent.filter(function (r) { return r.status === 'saved'; }).map(function (r) { return r.scan_id; }).slice(0, 300);
   if (!ids.length) return;
   S.recentSyncing = true;
-  api('getScans', ids).then(function (list) {
+  var key = ids.join('|'), old = syncRecent.old;
+  (old ? api('getScans', ids).then(function (l) { return { list: l }; }) : api('getScansSync', ids, syncRecent.key === key ? (syncRecent.ver || '') : '').then(null, function (err) {
+    if (!/ไม่รู้จักคำสั่ง/.test(String(err && err.message))) throw err;
+    syncRecent.old = true; // เซิร์ฟเวอร์รุ่นเก่า
+    return api('getScans', ids).then(function (l) { return { list: l }; });
+  })).then(function (d) {
     S.online = true; S.recentSyncing = false;
-    var changed = false;
+    if (d.ver) { syncRecent.ver = d.ver; syncRecent.key = key; }
+    if (d.same) return;
+    var changed = false, list = d.list || [];
     list.forEach(function (rec) { if (upsertRecent(rec, false)) changed = true; });
     if (changed) { saveRecent(); refreshScanParts(); renderDraft(); }
   }, function (err) { S.recentSyncing = false; if (err.network) S.online = false; });
@@ -4457,12 +4464,14 @@ function renderMap() {
   loadMap();
 }
 
-function loadMap(manual) {
+function loadMap(manual, live) { // live = รีเฟรชอัตโนมัติ (ยอมรับผลที่เก่าไม่เกิน 15 วิ)
   if (MAP.loading) return;
   if (!apiUrl()) { MAP.err = 'ยังไม่ได้ตั้งค่า API URL (กด ⚙)'; renderMapGrid(); return; }
   MAP.loading = true;
   if ($('mapReload')) $('mapReload').disabled = true;
-  api('getLocationMap', { sig: MAP.itemsSig }).then(function (d) {
+  api('getLocationMap', { sig: MAP.itemsSig, ver: MAP.data ? (MAP.ver || '') : '', live: live ? 1 : 0 }).then(function (d) {
+    if (d.ver) MAP.ver = d.ver;
+    if (d.same) d = MAP.data; // ผังไม่เปลี่ยน → ใช้ข้อมูลเดิม (เซิร์ฟเวอร์ไม่ต้องอ่านชีต)
     if (d.items) { MAP.items = d.items; MAP.itemsSig = d.sig || ''; storeJson('pda_map_items', d.items); store('pda_map_sig', MAP.itemsSig); }
     // ช่องที่มีความเคลื่อนไหวใหม่ตั้งแต่โหลดครั้งก่อน → กระพริบให้เห็น
     var old = MAP.data && MAP.data.map, fresh = {};
@@ -4503,7 +4512,7 @@ function mapAgeTick() {
 setInterval(function () {
   if (!isMapView()) return;
   mapAgeTick();
-  if (mapLiveDue()) { loadMap(); if (isKdView()) loadCount(); }
+  if (mapLiveDue()) { loadMap(false, true); if (isKdView()) loadCount(); }
 }, 5000);
 // นับสต๊อก: ซิงก์ (ทุก 5 วินาที) รอบ/สถานะ "นับเสร็จ"/รายการนับของทุกคนอัตโนมัติ ทั้งหน้าผังและหน้าสแกน (เดิมซิงก์เฉพาะผัง Kingdee → คนที่สองยังเห็นสถานะเก่า สีผังไม่เปลี่ยน)
 var STK_SYNC_MS = 5000;
@@ -10240,6 +10249,25 @@ function kdPassHistHtml(loc) {
       (/^(?:[A-Z]{2}-\d{2}(?:-\d{2}[A-Z]?)?|[A-Z]\d{2})$/.test(loc) ? '<button type="button" class="btn small" data-xfer="' + esc(loc) + '">📥 โอนยอดช่องนี้เข้าผัง (แอดมิน)</button>' : '') + '</div>' +
     '</div>';
 }
+// โอนเป็นชุด ๆ (ช่องเยอะ → เซิร์ฟเวอร์ไม่ค้างนาน คนอื่นแทรกบันทึกได้) · เน็ตหลุด/ยุ่ง → ส่งชุดเดิมซ้ำได้ ช่องที่โอนแล้วไม่ถูกแตะ
+var XFER_CHUNK = 120;
+function kdXferRun(locs, batch, pin, onStep) {
+  var sum = { done: 0, removed: 0, added: 0 };
+  function send(part, tries) {
+    return api('adminTransferCountToMap', { locs: part, apply: true, batch: batch }, S.user, pin).then(null, function (err) {
+      if (!(err.network || err.busy) || tries <= 0) throw err;
+      if (err.network) sum.again = true; // คำตอบหาย แต่เซิร์ฟเวอร์อาจทำไปแล้ว → จำนวนรายการที่นับได้ไม่ครบ ไม่แสดง
+      return new Promise(function (r) { setTimeout(r, 5000); }).then(function () { return send(part, tries - 1); });
+    });
+  }
+  function next() {
+    if (sum.done >= locs.length) return Promise.resolve(sum);
+    var part = locs.slice(sum.done, sum.done + XFER_CHUNK);
+    onStep(sum.done);
+    return send(part, 3).then(function (res) { sum.done += part.length; sum.removed += res.removed || 0; sum.added += res.added || 0; return next(); });
+  }
+  return next().then(null, function (err) { err.done = sum.done; throw err; });
+}
 // แอดมินโอนผลนับสต๊อกเข้าผัง (ชีต Scans) · loc ว่าง = ทุกช่องที่มีการนับในรอบนี้
 // แต่ละช่องใช้ครั้งที่แอดมินยึด ไม่งั้นครั้งล่าสุด → แทนที่ของเดิมในผังของช่องนั้น (ของเดิม = เอาออก ตรวจย้อนหลังได้) · ดูตัวอย่างก่อนยืนยัน
 function kdTransferToMap(loc) {
@@ -10252,17 +10280,27 @@ function kdTransferToMap(loc) {
     '<label>🔒 รหัสแอดมิน</label><input id="xfPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
     '<div class="actions"><button class="btn primary" id="xfOk">ดูตัวอย่าง</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
   $('mCancel').onclick = closeModal;
-  var stage = 0;
+  var stage = 0, todo = [];
   $('xfOk').onclick = function () {
     var pin = $('xfPin').value.trim(); if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); $('xfPin').focus(); return; }
     var b = this, apply = stage === 1; b.disabled = true; b.textContent = apply ? 'กำลังโอน…' : 'กำลังตรวจ…';
-    api('adminTransferCountToMap', { locs: loc ? [loc] : [], apply: apply }, S.user, pin).then(function (res) {
+    if (apply) {
+      kdXferRun(todo, !loc, pin, function (done) { if (b.isConnected) b.textContent = 'กำลังโอน… ' + done + '/' + todo.length + ' ช่อง'; }).then(function (res) {
+        if (b.isConnected) closeModal();
+        try { loadMap(); } catch (e) { /* */ }
+        toast('โอนเข้าผังแล้ว ' + res.done + ' ช่อง' + (res.again ? '' : ' · เอาออก ' + res.removed + ' · ใส่ ' + res.added + ' รายการ'), 4500);
+      }, function (err) {
+        try { loadMap(); } catch (e) { /* */ }
+        beep(false); toast('โอนได้ ' + err.done + '/' + todo.length + ' ช่อง แล้วหยุด: ' + err.message, 6000);
+        if (!b.isConnected) return;
+        stage = 0; b.disabled = false; b.textContent = 'ดูตัวอย่าง';
+        $('xfPrev').innerHTML = '<div class="msg warn small">⚠ โอนแล้ว <b>' + err.done + '/' + todo.length + '</b> ช่อง แล้วหยุด: ' + esc(err.message) + '<br>กด "ดูตัวอย่าง" เพื่อโอนช่องที่เหลือต่อ (ช่องที่โอนแล้วไม่ซ้ำ)</div>';
+      });
+      return;
+    }
+    api('adminTransferCountToMap', { locs: loc ? [loc] : [], apply: false, batch: !loc }, S.user, pin).then(function (res) {
       b.disabled = false;
       var list = res.locs || [], ch = list.filter(function (x) { return x.remove || x.add; });
-      if (apply) {
-        closeModal(); try { loadMap(); } catch (e) { /* */ }
-        toast('โอนเข้าผังแล้ว ' + (res.changed || 0) + ' ช่อง · เอาออก ' + (res.removed || 0) + ' · ใส่ ' + (res.added || 0) + ' รายการ', 4500); return;
-      }
       if (!list.length) { $('xfPrev').innerHTML = '⚠ ไม่มีช่องที่มีผลนับในรอบนี้'; b.textContent = 'ดูตัวอย่าง'; return; }
       var f = function (n) { return kdFmt(kdNum(n)); };
       var nDup = list.reduce(function (t, x) { return t + ((x.dups && x.dups.length) || 0); }, 0);
@@ -10278,7 +10316,7 @@ function kdTransferToMap(loc) {
               d.boxes.map(function (z) { return esc(z.by || '-') + ' ' + (z.lot ? 'Lot ' + esc(z.lot) : 'ไม่มี Lot'); }).join(' / ') + '</span>'; }).join('') : '') + '</td></tr>';
         }).join('') + '</tbody></table></div>' + (list.length > 300 ? '… อีก ' + (list.length - 300) + ' ช่อง' : '');
       if (!ch.length) { b.textContent = 'ดูตัวอย่าง'; return; }
-      stage = 1; b.textContent = '✔ ยืนยันโอน ' + ch.length + ' ช่อง';
+      stage = 1; todo = ch.map(function (x) { return x.loc; }); b.textContent = '✔ ยืนยันโอน ' + ch.length + ' ช่อง';
     }, function (err) { b.disabled = false; b.textContent = stage ? '✔ ยืนยันโอน' : 'ดูตัวอย่าง'; beep(false); toast(err.message, 3500); $('xfPin').value = ''; });
   };
 }

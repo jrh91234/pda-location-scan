@@ -28,6 +28,14 @@
     persist(); return this;
   };
   Range.prototype.setNumberFormat = function () { return this; };
+  Range.prototype.getValue = function () { return this.getValues()[0][0]; };
+  Range.prototype.getRow = function () { return this.r; };
+  Range.prototype.createTextFinder = function (t) {
+    var me = this, f = { matchEntireCell: function () { return f; }, findNext: function () {
+      var i = me.getValues().findIndex(function (r) { return String(r[0]) === t; });
+      return i < 0 ? null : new Range(me.sh, me.r + i, me.c, 1, 1); } };
+    return f;
+  };
   Range.prototype.setValue = function (v) { return this.setValues([[v]]); };
 
   function Sheet(name) { this.name = name; }
@@ -49,7 +57,7 @@
     getSheetByName: function (n) { return sheets[n] ? new Sheet(n) : null; },
     insertSheet: function (n) { sheets[n] = []; persist(); return new Sheet(n); }
   };
-  window.SpreadsheetApp = { getActiveSpreadsheet: function () { return book; }, openById: function () { return book; } };
+  window.SpreadsheetApp = { flush: function () {}, getActiveSpreadsheet: function () { return book; }, openById: function () { return book; } };
 
   function store(prefix) {
     return {
@@ -75,7 +83,9 @@
       create: function () { var t = { getHandlerFunction: function () { return fn; } }; mockTriggers.push(t); return t; } }; return b; }
   };
   var cache = {};
-  window.CacheService = { getScriptCache: function () { return { get: function (k) { return cache[k] || null; }, put: function (k, v) { cache[k] = v; }, remove: function (k) { delete cache[k]; } }; } };
+  window.CacheService = { getScriptCache: function () { return { get: function (k) { return cache[k] || null; }, put: function (k, v) { cache[k] = v; }, remove: function (k) { delete cache[k]; },
+    getAll: function (ks) { var o = {}; ks.forEach(function (k) { if (cache[k]) o[k] = cache[k]; }); return o; },
+    putAll: function (o) { Object.keys(o).forEach(function (k) { if (new Blob([o[k]]).size > 100000) throw new Error('mock: cache value too large'); cache[k] = o[k]; }); } }; } };
   window.LockService = { getScriptLock: function () { return { tryLock: function () { return true; }, waitLock: function () { if (window.__mockLockBusy && window.__mockLockBusy-- > 0) throw new Error('หมดเวลาการล็อก: กระบวนการอื่นมีการล็อกไว้นานเกินไป'); }, releaseLock: function () {} }; }, getDocumentLock: function () { return null; }, getUserLock: function () { return { tryLock: function () { return true; }, waitLock: function () {}, releaseLock: function () {} }; } };
 
   function fmt(d, pattern) {

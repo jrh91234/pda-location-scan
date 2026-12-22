@@ -34,6 +34,8 @@ function friendlyError(msg) {
   return msg;
 }
 
+// คำสั่งที่ใช้เวลานานตามปกติ → รอนานกว่า 45 วิ (ตัดก่อน = เซิร์ฟเวอร์ยังทำต่อ แล้วเครื่องส่งซ้ำ ยิ่งช้า)
+var API_SLOW_MS = { adminTransferCountToMap: 300000, adminRestoreXferRemoved: 300000, uploadPhotos: 120000, uploadPhoto: 90000 };
 function api(action) {
   var args = Array.prototype.slice.call(arguments, 1);
   var url = apiUrl();
@@ -43,7 +45,7 @@ function api(action) {
   function once() {
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var timedOut = false;
-    var timer = ctrl && setTimeout(function () { timedOut = true; ctrl.abort(); }, 45000);
+    var timer = ctrl && setTimeout(function () { timedOut = true; ctrl.abort(); }, API_SLOW_MS[action] || 45000);
     return fetch(withNonce(url), {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
