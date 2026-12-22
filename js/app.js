@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-0701'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-0716'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7427,6 +7427,15 @@ function stkDashRows(v) {
     return q.every(function (w) { return hay.indexOf(w) >= 0; });
   });
   if (SDB.sort === 'proc') rows.forEach(function (e) { e.proc = bomProc(e.part); });
+  if (SDB.sort === 'specg') { // ผลรวมของพาร์ทที่ Spec เดียวกัน (หน่วยเดียวกัน) · รวมจากทุกพาร์ท ไม่ขึ้นกับตัวกรองสถานะ
+    var G = sdbSpecGroups(v);
+    rows.forEach(function (e) { e.sg = G[sdbSpecKey(e)]; });
+    return rows.sort(function (a, b) {
+      var x = a.sg, y = b.sg;
+      if (x !== y) return (x.spec ? 0 : 1) - (y.spec ? 0 : 1) || (x.nc ? 0 : 1) - (y.nc ? 0 : 1) || Math.abs(y.nc ? y.diff : y.k) - Math.abs(x.nc ? x.diff : x.k) || (x.key < y.key ? -1 : 1);
+      return (a.n ? 0 : 1) - (b.n ? 0 : 1) || Math.abs(b.n ? b.diff : b.k) - Math.abs(a.n ? a.diff : a.k) || (a.part < b.part ? -1 : 1);
+    });
+  }
   function byTxt(f) { return function (a, b) { var x = String(a[f] || ''), y = String(b[f] || ''); return (x ? 0 : 1) - (y ? 0 : 1) || x.localeCompare(y, 'th', { numeric: true, sensitivity: 'base' }) || (a.part < b.part ? -1 : 1); }; } // ว่างไว้ท้าย
   return rows.sort(SDB.sort === 'part' ? function (a, b) { return a.part < b.part ? -1 : 1; }
     : SDB.sort === 'name' ? byTxt('name') : SDB.sort === 'spec' ? byTxt('spec')
@@ -7445,8 +7454,37 @@ function bomProc(code) {
   return wh ? [BOM_PROC.length, wh] : [BOM_PROC.length + 1, ''];
 }
 function sdbProcTag(e) { return SDB.sort === 'proc' && e.proc && e.proc[1] ? ' <span class="sdb-proc">' + esc(e.proc[1]) + '</span>' : ''; }
-function sdbSortOpts() { return '<option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option><option value="name"' + (SDB.sort === 'name' ? ' selected' : '') + '>เรียง: ชื่อพาร์ท</option><option value="spec"' + (SDB.sort === 'spec' ? ' selected' : '') + '>เรียง: Spec</option><option value="proc"' + (SDB.sort === 'proc' ? ' selected' : '') + '>เรียง: ขั้นตอน (BOM)</option>'; }
+function sdbSortOpts() { return '<option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option><option value="name"' + (SDB.sort === 'name' ? ' selected' : '') + '>เรียง: ชื่อพาร์ท</option><option value="spec"' + (SDB.sort === 'spec' ? ' selected' : '') + '>เรียง: Spec</option><option value="proc"' + (SDB.sort === 'proc' ? ' selected' : '') + '>เรียง: ขั้นตอน (BOM)</option><option value="specg"' + (SDB.sort === 'specg' ? ' selected' : '') + '>จัดกลุ่ม: Spec เดียวกัน (ผลรวม)</option>'; }
 function sdbCompact() { return !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches); }
+// ===== ผลรวมตาม Spec (พาร์ทต่างรหัสแต่ Spec เดียวกัน) =====
+function sdbSpecOf(e) { return String(e.spec || kdSpecOf(e.part) || '').trim(); }
+function sdbSpecKey(e) { return sdbSpecOf(e).toUpperCase().replace(/\s+/g, '') + '|' + String(e.unit || '').toUpperCase(); }
+function sdbSpecGroups(v) {
+  if (sdbSpecGroups.v === v && sdbSpecGroups.g) return sdbSpecGroups.g;
+  var G = {};
+  v.rows.forEach(function (e) {
+    var key = sdbSpecKey(e), g = G[key] || (G[key] = { key: key, spec: sdbSpecOf(e), unit: e.unit || '', parts: [], k: 0, a: 0, nc: 0 });
+    g.parts.push(e.part); g.k += e.k; g.a += e.a; if (e.n) g.nc++;
+  });
+  Object.keys(G).forEach(function (k) { var g = G[k]; g.diff = g.a - g.k; g.st = !g.nc ? 'todo' : kdQtyEq(g.k, g.a) ? 'ok' : g.a < g.k ? 'short' : 'over'; });
+  sdbSpecGroups.v = v; sdbSpecGroups.g = G; return G;
+}
+function sdbGroupHtml(g) {
+  var head = '<span class="kd-spec">' + (g.spec ? esc(g.spec) : 'ไม่มี Spec') + '</span> <span class="sdb-gn">' + g.parts.length + ' พาร์ท' + (g.nc < g.parts.length ? ' · นับแล้ว ' + g.nc : '') + '</span>';
+  var df = g.nc ? '<b>' + (g.diff > 0 ? '+' : '') + kdFmt(g.diff) + '</b>' : '<span class="sdb-z">–</span>';
+  if (sdbCompact()) return '<tr class="sdb-grp sdbg-' + g.st + '"><td class="sdb-no">Σ</td><td class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td><td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td>' +
+    '<td class="num sdb-diff">' + df + '<div class="sdb-unit">' + esc(g.unit) + ' ' + SDB_ST[g.st][0] + '</div></td></tr>';
+  return '<tr class="sdb-grp sdbg-' + g.st + '"><td class="sdb-no">Σ</td><td colspan="4" class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td><td colspan="3"></td>' +
+    '<td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td><td class="num sdb-diff">' + df + '</td><td class="sdb-unit">' + esc(g.unit) + '</td><td colspan="2"><span class="sdb-pill sdb-pill-' + g.st + '">' + SDB_ST[g.st][1] + '</span></td></tr>';
+}
+function sdbRowsHtml(rows) {
+  var last = null;
+  return rows.map(function (e, i) {
+    var h = '';
+    if (SDB.sort === 'specg' && e.sg && e.sg !== last) { last = e.sg; h = sdbGroupHtml(e.sg); }
+    return h + stkDashRowHtml(e, i);
+  }).join('');
+}
 // Spec งาน: บรรทัดของตัวเองใต้ชื่อ (Kingdee ก่อน → BOM)
 function sdbSpecLine(e) { var sp = e.spec || kdSpecOf(e.part); return sp ? '<div class="sdb-spec" title="' + esc(sp) + '"><span class="kd-spec">' + esc(sp) + '</span></div>' : ''; }
 function stkDashRowHtml(e, i) {
@@ -7502,7 +7540,7 @@ function renderStockDash() {
     (rows.length ? '<div class="sdb-scroll"><table class="sdb-t"><thead>' + (sdbCompact() ? '<tr class="sdb-h1"><th class="sdb-no">#</th><th class="sdb-part">รหัส / ชื่อ</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' :
       '<tr class="sdb-h1"><th rowspan="2" class="sdb-no">#</th><th rowspan="2" class="sdb-part">รหัส / ชื่อ</th><th rowspan="2">คลัง</th><th colspan="3" class="sdb-k">Kingdee</th><th colspan="4" class="sdb-a">นับได้</th><th rowspan="2" class="num">Diff</th><th rowspan="2">หน่วย</th><th rowspan="2">ช่องที่นับ</th><th rowspan="2">สถานะ</th></tr>' +
       '<tr class="sdb-h2"><th class="num sdb-k">ในช่อง</th><th class="num sdb-k">Public</th><th class="num sdb-k sdb-tot">รวม</th><th class="num sdb-a">ในช่อง</th><th class="num sdb-a">Public</th><th class="num sdb-a">กอง</th><th class="num sdb-a sdb-tot">รวม</th></tr></thead><tbody>') +
-      rows.slice(0, sdbTvOn() ? rows.length : SDB.n).map(stkDashRowHtml).join('') + '</tbody></table></div>' : '<div class="muted small center pad">ไม่มีรายการ</div>') +
+      sdbRowsHtml(rows.slice(0, sdbTvOn() ? rows.length : SDB.n)) + '</tbody></table></div>' : '<div class="muted small center pad">ไม่มีรายการ</div>') +
     (rows.length > SDB.n && !sdbTvOn() ? '<button type="button" class="btn small" id="sdbMore">ดูเพิ่ม (เหลือ ' + (rows.length - SDB.n).toLocaleString('en-US') + ')</button>' : '') +
     '</div></div>' +
     (adminOn() ? '<div class="sdb-sec sdb-setsec">⚙ ตั้งค่าการนับ <span class="sp-hint">แอดมิน</span></div><div class="sdb-set">' + noCntBoxHtml() + whSkipBoxHtml() + '</div>' : '') +
@@ -7538,6 +7576,13 @@ function exportStockDash(rows) {
     }));
     ws['!cols'] = [6, 14, 28, 16, 30, 6, 12, 12, 12, 12, 12, 10, 12, 14, 10, 10, 10].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws, 'ยอดรวมต่อพาร์ท');
+    var G = sdbSpecGroups(stkDashCompute()), gs = Object.keys(G).map(function (k) { return G[k]; }).filter(function (g) { return g.spec; })
+      .sort(function (x, y) { return (x.nc ? 0 : 1) - (y.nc ? 0 : 1) || Math.abs(y.diff) - Math.abs(x.diff); });
+    var ws2 = XLSX.utils.json_to_sheet(gs.map(function (g, i) {
+      return { 'ลำดับ': i + 1, 'Spec': g.spec, 'หน่วย': g.unit, 'จำนวนพาร์ท': g.parts.length, 'นับแล้ว (พาร์ท)': g.nc, 'Kingdee รวม': g.k, 'นับได้ รวม': g.nc ? g.a : '', 'Diff (นับได้−Kingdee)': g.nc ? g.diff : '', 'สถานะ': SDB_ST[g.st][1], 'รหัสพาร์ท': g.parts.join(', ') };
+    }));
+    ws2['!cols'] = [6, 22, 6, 10, 10, 12, 12, 14, 10, 60].map(function (w) { return { wch: w }; });
+    XLSX.utils.book_append_sheet(wb, ws2, 'รวมตาม Spec');
     XLSX.writeFile(wb, 'StockDashboard_' + workDay() + '.xlsx');
   }, function () { toast('โหลดตัวสร้าง Excel ไม่ได้ (ต้องต่ออินเทอร์เน็ต)', 3000); });
 }
