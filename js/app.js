@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-1130'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-1135'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -11564,17 +11564,24 @@ function renderKdFind() {
   }
   var appOnly = KDF.appLocs.filter(function (l) { return !KDF.hits[l]; });
   // ยอดรวม Kingdee ของรายการช่องด้านล่าง (แยกหน่วย) — ให้เทียบกับ "นับแล้วรอบนี้ รวม" ได้ทันที
-  var lsum = {}; lots.forEach(function (e) { var u = e.unit || ''; lsum[u] = (lsum[u] || 0) + (Number(e.q) || 0); });
-  var lsumTxt = Object.keys(lsum).map(function (u) { return '<b>' + kdFmt(Math.round(lsum[u] * 1e6) / 1e6) + '</b>' + (u ? ' ' + esc(u) : ''); }).join(' + ');
-  var lsumHtml = lots.length ? ' · รวม ' + lsumTxt : '';
+  // รวม Public area ด้วย (ของที่ Kingdee ยังไม่ได้ลงช่อง) · แยกบรรทัดย่อยว่าในช่องเท่าไหร่ / Public เท่าไหร่
+  function qsum(o, u, q) { u = u || ''; o[u] = (o[u] || 0) + (Number(q) || 0); }
+  function qtxt(o) { return Object.keys(o).map(function (u) { return '<b>' + kdFmt(Math.round(o[u] * 1e6) / 1e6) + '</b>' + (u ? ' ' + esc(u) : ''); }).join(' + '); }
+  var cellS = {}, pubS = {}, allS = {}, pubN = (KDF.pub || []).length;
+  lots.forEach(function (e) { qsum(cellS, e.unit, e.q); qsum(allS, e.unit, e.q); });
+  (KDF.pub || []).forEach(function (r) { qsum(pubS, r[4], r[3]); qsum(allS, r[4], r[3]); });
+  var lsumTxt = qtxt(allS);
+  var lsumHtml = lots.length || pubN ? ' · รวม ' + lsumTxt + (pubN ? ' (รวม Public area)' : '') : '';
+  var ksumHtml = lots.length || pubN ? '<div class="find-total kdf-ksum">📍 Kingdee รวม ' + lsumTxt + '</div>' +
+    (pubN ? '<div class="small muted">ในช่อง ' + (lots.length ? qtxt(cellS) : '<b>0</b>') + ' (' + lots.length + ' ช่อง) + Public area ' + qtxt(pubS) + ' (' + pubN + ' รายการ)</div>' : '') : '';
   el.innerHTML = '<div class="find-box kdf-box">' +
     '<div class="kdm-head"><span>' + [KDF.part ? '<b>' + esc(KDF.part) + '</b>' : '', KDF.lot ? 'Lot <b>' + esc(KDF.lot) + '</b>' : '',
         KDF.parts ? '🔎 "<b>' + esc(KDF.q) + '</b>" เจอ <b>' + Object.keys(KDF.parts).length + '</b> รหัส' : ''].filter(String).join(' · ') + (name ? ' <span class="small muted">' + esc(name) + '</span>' : '') + (KDF.part && kdSpecOf(KDF.part) ? ' ' + kdSpecHtml(KDF.part) : '') + '</span>' +
       '<button type="button" class="btn small" id="kdfX">✕ ล้าง</button></div>' + kdfTotalHtml(lots, others) + kdfPkgHtml() + kdfCountHtml() +
     (lots.length && KDF.pkgRec ? '<details class="kdm-apponly"><summary>📍 Lot นี้ทั้งหมดใน Kingdee อยู่ ' + lots.length + ' ช่อง' + lsumHtml + ' (กระพริบแดงบนผัง)</summary><div class="find-list">' + lots.map(row).join('') + '</div></details>'
-      : lots.length ? '<div class="find-total kdf-ksum">📍 Kingdee รวม ' + lsumTxt + '</div><div class="small">Kingdee บอกว่า' + (KDF.lot ? ' Lot นี้' : '') + 'อยู่ <b>' + lots.length + '</b> ช่อง (กระพริบแดงบนผัง)</div><div class="find-list">' + lots.slice(0, lim).map(row).join('') + '</div>' +
+      : lots.length ? ksumHtml + '<div class="small">Kingdee บอกว่า' + (KDF.lot ? ' Lot นี้' : '') + 'อยู่ <b>' + lots.length + '</b> ช่อง (กระพริบแดงบนผัง)</div><div class="find-list">' + lots.slice(0, lim).map(row).join('') + '</div>' +
         (lots.length > lim ? '<button type="button" class="btn small" id="kdfMore">ดูทั้งหมด ' + lots.length + ' ช่อง</button>' : '')
-      : '<div class="msg warn small">Kingdee ไม่มี' + (KDF.lot ? ' Lot นี้' : 'รหัส / ชื่อนี้') + 'ในช่องไหนเลย' + ((KDF.pub || []).length ? ' — แต่มีใน Public area (ด้านล่าง)' : others.length ? '' : ' (หรือยอดเป็น 0)') + '</div>') +
+      : ksumHtml + '<div class="msg warn small">Kingdee ไม่มี' + (KDF.lot ? ' Lot นี้' : 'รหัส / ชื่อนี้') + 'ในช่องไหนเลย' + ((KDF.pub || []).length ? ' — แต่มีใน Public area (ด้านล่าง)' : others.length ? '' : ' (หรือยอดเป็น 0)') + '</div>') +
     ((KDF.pub || []).length ? '<div class="kdf-pub"><div class="small">📥 <b>Public area</b> (Kingdee ยังไม่ได้ลงช่อง) <b>' + KDF.pub.length + '</b> รายการ</div>' +
       '<div class="kdp-list">' + KDF.pub.slice(0, 20).map(kdPubRowHtml).join('') + '</div>' + (KDF.pub.length > 20 ? '<div class="small muted">… อีก ' + (KDF.pub.length - 20) + ' รายการ</div>' : '') + '</div>' : '') +
     (others.length ? '<details class="kdm-apponly"' + (lots.length ? '' : ' open') + '><summary>🔸 รหัสเดียวกัน คนละ Lot (' + others.length + ' ช่อง · กรอบส้มบนผัง)</summary><div class="find-list">' + others.slice(0, 40).map(row).join('') + '</div></details>' : '') +

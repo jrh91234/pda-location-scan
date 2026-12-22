@@ -9542,4 +9542,6 @@ window.I18N_DICT = {
 "📍 Kingdee รวม": ["📍 Kingdee total","📍 Kingdee 合计"],
 "Kingdee บอกว่าอยู่": ["Kingdee says it's in","Kingdee 显示位于"],
 "Kingdee บอกว่า Lot นี้อยู่": ["Kingdee says this Lot is in","Kingdee 显示此 Lot 位于"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"(รวม Public area)": ["(incl. Public area)","（含 Public area）"],
 };
