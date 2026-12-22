@@ -1599,3 +1599,18 @@ body.sdb-tv .sdb-tvtools .sdb-sort { height: auto; padding: 4px 8px; font-size: 
 .sdb-t tr.sdb-grp td { background: #eef4ff; border-top: 2px solid #b2ccff; font-weight: 600; }
 .sdb-t tr.sdb-grp .sdb-gn { font-size: 11.5px; color: #5b6577; font-weight: 500; white-space: nowrap; }
 .sdb-t tr.sdb-grp .kd-spec { font-weight: 700; }
+.sdb-t tr[data-sdbp], .sdb-t tr[data-sdbg] { cursor: pointer; }
+.sdb-t tr.sdb-open td { background: #fff7e6 !important; }
+.sdb-t tr.sdb-bd-row > td { background: #fffdf7 !important; padding: 6px 8px 10px; border-bottom: 2px solid #f5d491; white-space: normal; max-width: none; }
+.sdb-bd { width: calc(100vw - 76px); max-width: 640px; overflow-x: auto; }
+.sdb-bd-t .sdb-proc { margin-left: 0; }
+.sdb-bd-h { font-weight: 600; font-size: 13px; margin: 6px 0 4px; }
+.sdb-bd-t { width: 100%; border-collapse: collapse; font-size: 12.5px; background: #fff; border: 1px solid #e3e8ef; border-radius: 6px; }
+.sdb-bd-t th, .sdb-bd-t td { padding: 4px 6px; border-bottom: 1px solid #eef1f5; text-align: left; white-space: nowrap; }
+.sdb-bd-t th { font-size: 11.5px; color: #5b6577; font-weight: 600; background: #f7f9fc; }
+.sdb-bd-t .num { text-align: right; }
+.sdb-bd-t tr.cur td { background: #fff3d6; font-weight: 600; }
+.sdb-bd-t tr.sum td { font-weight: 700; background: #eef4ff; }
+.sdb-bd-u { margin-top: 4px; }
+.sdb-bd-t th { white-space: normal; }
+@media (max-width: 700px) { .sdb-bd-t th, .sdb-bd-t td { padding: 4px 3px; font-size: 12px; } .sdb-bd-t .sdb-proc { font-size: 11px; padding: 0 4px; } }
