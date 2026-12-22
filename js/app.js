@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-0906'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-0913'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -10128,10 +10128,11 @@ function kdRecsHtml(c, key) {
       return !isNaN(a) && !isNaN(b) && Math.abs(a - b) <= 120000;
     });
     if (isDup) dup++;
-    return '<div class="small' + (isDup ? ' kd-dup' : '') + '">' + (i + 1) + '. ' + esc(r.at.slice(5, 19)) + ' · 👤 ' + esc(r.by || '-') + ' · <b>' + esc(r.f || (r.q == null ? '?' : kdFmt(r.q))) + '</b>' + (r.pkg ? ' · Pkg ' + esc(r.pkg) : '') + (isDup ? ' ⚠ ซ้ำกับรายการก่อนหน้า?' : '') + '</div>';
+    return '<div class="small' + (isDup ? ' kd-dup' : '') + '">' + (i + 1) + '. ' + esc(r.at.slice(5, 19)) + ' · 👤 ' + esc(r.by || '-') + ' · <b>' + esc(r.f || (r.q == null ? '?' : kdFmt(r.q))) + '</b>' + (r.pkg ? ' · Pkg ' + esc(r.pkg) : '') + (isDup ? ' ⚠ ซ้ำกับรายการก่อนหน้า?' : '') + (r.nt ? '<div class="kd-rec-nt">📝 ' + esc(r.nt) + '</div>' : '') + '</div>';
   }).join('');
-  var op = KD_RECS_OPEN[key]; if (op == null) op = dup ? 1 : 0;
-  return '<details class="kd-recs" data-rk="' + esc(key || '') + '"' + (op ? ' open' : '') + '><summary class="small' + (dup ? ' kd-dup' : ' muted') + '">' + (dup ? '⚠ อาจบันทึกซ้ำ ' + dup + ' รายการ · ' : '') + 'ดูทีละรายการ (' + rs.length + ' ครั้ง)</summary>' + lines + '</details>';
+  var nNt = rs.filter(function (r) { return r.nt; }).length;
+  var op = KD_RECS_OPEN[key]; if (op == null) op = dup || nNt ? 1 : 0;
+  return '<details class="kd-recs" data-rk="' + esc(key || '') + '"' + (op ? ' open' : '') + '><summary class="small' + (dup ? ' kd-dup' : ' muted') + '">' + (dup ? '⚠ อาจบันทึกซ้ำ ' + dup + ' รายการ · ' : '') + 'ดูทีละรายการ (' + rs.length + ' ครั้ง' + (nNt ? ' · 📝 หมายเหตุ ' + nNt : '') + ')</summary>' + lines + '</details>';
 }
 // ตาราง "ยอดที่นับแต่ละครั้ง": สูงพอเห็น 5 รายการก่อนต้องเลื่อน (แถวสูงไม่เท่ากัน → วัดจริงหลังวาด) · ไม่เกิน 5 รายการ = ไม่ต้องเลื่อนในตาราง
 var KD_PASS_ROWS = 5;
@@ -10161,7 +10162,7 @@ function kdPassHistHtml(loc) {
     var at = bkkMin(it.at); if (at) { if (!c.t0 || at < c.t0) c.t0 = at; if (!c.t1 || at > c.t1) c.t1 = at; }   // เวลาที่นับ (แรกสุด–ล่าสุด)
     if (it.id && it.nph) { c.pids.push(it.id); c.np += it.nph; }
     var pkr = ''; if (it.qr && !/^MANUAL\|/.test(it.qr)) { try { pkr = (parseQr(it.qr) || {}).pkg_ref || ''; } catch (e) { /* QR อ่านไม่ได้ */ } }
-    c.recs.push({ at: bkkSec(it.at), by: it.by || '', q: q, f: it.f || '', pkg: pkr });
+    c.recs.push({ at: bkkSec(it.at), by: it.by || '', q: q, f: it.f || '', pkg: pkr, nt: String(it.nt || '').trim() });
     if (q == null) c.noQty++; else { c.q += q; if (it.f) c.fs.push(it.f); else c.qs.push(q); } c.n++;
     var b = byP[it.pass] || (byP[it.pass] = []); if (it.by && b.indexOf(it.by) < 0) b.push(it.by);
     if (it.pass > maxP) maxP = it.pass;
