@@ -9544,4 +9544,7 @@ window.I18N_DICT = {
 "Kingdee บอกว่า Lot นี้อยู่": ["Kingdee says this Lot is in","Kingdee 显示此 Lot 位于"],
 // ---- audit: whole-phrase entries for leftover UI strings ----
 "(รวม Public area)": ["(incl. Public area)","（含 Public area）"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"คลัง Kingdee (ตาม Material code)": ["Kingdee warehouse (by Material code)","Kingdee 仓库（按物料编码）"],
+"— ไม่มีใน Kingdee": ["— not in Kingdee","— Kingdee 中没有"],
 };

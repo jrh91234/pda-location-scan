@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-1135'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-1249'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2430,7 +2430,7 @@ function readHistFilter() {
 // ดึงทุกรายการตามตัวกรอง (ไม่จำกัด 300 แถวเหมือนหน้าจอ) แล้วสร้างไฟล์ .xlsx ในเบราว์เซอร์ด้วย SheetJS
 var XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 var XLSX_COLS = [
-  ['scanned_at', 'วันเวลาสแกน', 19], ['work_date', 'วันทำงาน', 11], ['shift', 'กะ', 6], ['location', 'Location', 12], ['mv_type', 'การย้าย', 10], ['mv_from', 'ย้ายจาก', 12], ['part_code', 'รหัสสินค้า', 16], ['bom_name', 'Child Item Name', 32], ['bom_spec', 'Specification', 16], ['bom_org', 'Issuing Organization', 40], ['bom_wh', 'Default Issuing Warehouse', 40], ['lot_no', 'Lot', 13], ['pkg_ref', 'Pkg', 10],
+  ['scanned_at', 'วันเวลาสแกน', 19], ['work_date', 'วันทำงาน', 11], ['shift', 'กะ', 6], ['location', 'Location', 12], ['mv_type', 'การย้าย', 10], ['mv_from', 'ย้ายจาก', 12], ['part_code', 'รหัสสินค้า', 16], ['bom_name', 'Child Item Name', 32], ['bom_spec', 'Specification', 16], ['bom_org', 'Issuing Organization', 40], ['bom_wh', 'Default Issuing Warehouse', 40], ['kd_wh_part', 'คลัง Kingdee (ตาม Material code)', 40], ['lot_no', 'Lot', 13], ['pkg_ref', 'Pkg', 10],
   ['qty', 'จำนวน', 9], ['unit', 'หน่วย', 7], ['scanned_by', 'ผู้สแกน', 14], ['device', 'เครื่อง', 10],
   ['status', 'สถานะ', 9], ['photos', 'จำนวนรูป', 8],
   ['mv_wh_from', 'คลังต้นทาง', 22], ['mv_wh_to', 'คลังปลายทาง', 22], ['mv_wh_part', 'คลังของพาร์ท', 22], ['mv_wh_ok', 'ปลายทางตรงคลังพาร์ท', 12], ['mv_src', 'ที่มาของต้นทาง', 18], ['mv_by', 'ย้ายโดย', 14], ['mv_at', 'วันเวลาย้าย', 19], ['mv_note', 'เหตุผลย้าย', 20],
@@ -2514,8 +2514,19 @@ function rptStatusLots(part, lots, inKd) {
   return [Object.keys(st).join(' | '), Object.keys(docs).join(', ')];
 }
 // คลังที่อยู่ใน Kingdee ตอนนี้ / เข้า Kingdee ครั้งแรกเมื่อไร (ระบบตรวจทุก 10 นาที) / เวลากด Report → ใส่ลง row
-var RPT_K = ['สถานะ Report (Kingdee)', 'เลข Report', 'คลัง Kingdee (ตอนนี้)', 'เข้า Kingdee ครั้งแรก', 'เวลา Report'];
-var RPT_W = [40, 24, 44, 30, 17];
+var RPT_K = ['สถานะ Report (Kingdee)', 'เลข Report', 'คลัง Kingdee (ตาม Material code)', 'คลัง Kingdee (ตอนนี้)', 'เข้า Kingdee ครั้งแรก', 'เวลา Report'];
+var RPT_W = [40, 24, 44, 44, 30, 17];
+// คลังใน Kingdee ของ Material code (ไม่สน Lot) — ทุกคลังที่มีรหัสนี้ (ในช่อง + Public area) เรียงยอดมาก → น้อย เช่น "CK0021 FG-Autopart 56 | CK0024 Reject 5"
+function kdPartWhText(part) {
+  var rows = KD.rows || [], pub = KD.pub || [], sig = rows.length + '|' + pub.length + '|' + (KD.snapshotAt || '');
+  if (kdPartWhText.sig !== sig) {
+    var ix = {}; rows.concat(pub).forEach(function (r) { var c = String(r[1] || '').toUpperCase(), w = r[7] || ''; if (!c || !w) return; var o = ix[c] || (ix[c] = {}); o[w] = (o[w] || 0) + (Number(r[3]) || 0); });
+    kdPartWhText.ix = ix; kdPartWhText.sig = sig;
+  }
+  if (!rows.length) return '';
+  var o = kdPartWhText.ix[String(part || '').trim().toUpperCase()]; if (!o) return '— ไม่มีใน Kingdee';
+  return Object.keys(o).sort(function (a, b) { return o[b] - o[a]; }).map(function (w) { return kdPubWhShort(w) + ' ' + (Math.round(o[w] * 1e6) / 1e6).toLocaleString(); }).join(' | ');
+}
 function rptExtra(row, part, lots) {
   part = String(part || '').trim();
   lots = (lots || []).map(function (l) { return String(l || '').trim(); }).filter(String);
@@ -2530,9 +2541,10 @@ function rptExtra(row, part, lots) {
     }
     var e = RPT && RPT.rep[k]; if (e && e.t) rt.push(pre + String(e.t).slice(0, 16));
   });
-  row[RPT_K[2]] = wh.join(' | ') || (RPT && RPT.oh && lots.length ? '— ไม่มียอดใน Kingdee' : '');
-  row[RPT_K[3]] = fi.join(' | ');
-  row[RPT_K[4]] = rt.join(' | ');
+  row[RPT_K[2]] = kdPartWhText(part);
+  row[RPT_K[3]] = wh.join(' | ') || (RPT && RPT.oh && lots.length ? '— ไม่มียอดใน Kingdee' : '');
+  row[RPT_K[4]] = fi.join(' | ');
+  row[RPT_K[5]] = rt.join(' | ');
   return row;
 }
 // ย้ายคอลัมน์ Report / คลัง ไปไว้ถัดจาก Lot (แก้ rows ในที่) · w = ความกว้างของคอลัมน์อื่น (ไม่รวมคอลัมน์ Report) ตามลำดับ → คืนความกว้างตามลำดับใหม่
@@ -2578,6 +2590,7 @@ function exportExcel() {
         if (k === 'work_date') v = shiftOf(r.scanned_at).date;
         if (k.indexOf('bom_') === 0) { var bi = bomInfo(r.part_code) || {}; v = bi[k.slice(4)] || ''; }
         if (k === 'shift') v = SHIFT_TEXT[shiftOf(r.scanned_at).shift] || '';
+        if (k === 'kd_wh_part') v = kdPartWhText(r.part_code);
         o[c[1]] = v === undefined || v === null ? '' : v;
       });
       return o;
