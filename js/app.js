@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-1259'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-1449'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -11365,6 +11365,11 @@ function kdPartSearch(q, max) {
     if (r[6]) e.specs[String(r[6])] = 1;
     if (!e.spec && r[6]) e.spec = r[6];
   });
+  // Public area (ยังไม่ลงช่อง) + พาร์ทที่ Kingdee ไม่มียอดคงเหลือ (ไม่อยู่ในไฟล์ On-hand) → หาจาก BOM / Material Planner ให้ค้นเจอด้วย
+  (KD.pub || []).forEach(function (r) { var e = by[r[1]] || (by[r[1]] = { part: r[1], name: r[5], spec: r[6], specs: {}, bins: {}, pubOnly: true }); if (r[6]) e.specs[String(r[6])] = 1; if (!e.spec && r[6]) e.spec = r[6]; });
+  function addM(k, nm, sp) { if (!k || by[k]) return; var e = by[k] = { part: k, name: nm || '', spec: sp || '', specs: {}, bins: {}, zero: true }; if (sp) e.specs[String(sp)] = 1; }
+  if (window.BOM) Object.keys(window.BOM).forEach(function (k) { var b = window.BOM[k]; addM(k, b[0], b[1]); });
+  if (typeof PLN !== 'undefined' && PLN && PLN.m) Object.keys(PLN.m).forEach(function (k) { var b = PLN.m[k] || []; addM(k, b[0], b[1]); });
   var out = [], w0 = kdNorm(words[0]);
   Object.keys(by).forEach(function (k) {
     var e = by[k], code = k.toUpperCase(), name = String(e.name || '').toUpperCase(), specs = Object.keys(e.specs).join(' ').toUpperCase();
@@ -11379,7 +11384,7 @@ function kdPartSearch(q, max) {
     if (hit) e.spec = hit;
     e.n = Object.keys(e.bins).length; out.push(e);
   });
-  out.sort(function (a, b) { return a.score - b.score || b.n - a.n || (a.part < b.part ? -1 : 1); });
+  out.sort(function (a, b) { return a.score - b.score || (a.zero ? 1 : 0) - (b.zero ? 1 : 0) || b.n - a.n || (a.part < b.part ? -1 : 1); });
   return max ? out.slice(0, max) : out;
 }
 function kdfRun(raw, jump) {
@@ -11401,7 +11406,7 @@ function kdfRun(raw, jump) {
   else {
     // ข้อความเดียว: ลองเป็นรหัส → เป็น Lot
     var u = text.toUpperCase();
-    if (KD.rows.some(function (r) { return r[1].toUpperCase() === u; })) part = u;
+    if (KD.rows.some(function (r) { return r[1].toUpperCase() === u; }) || (KD.pub || []).some(function (r) { return String(r[1]).toUpperCase() === u; }) || partKnown(u) || partKnown(text)) part = u;
     else if (KD.rows.some(function (r) { return r[2].toUpperCase() === u; })) lot = text;
     else {
       // ไม่ตรงรหัส / Lot → หาจากชื่อพาร์ท / Spec / บางส่วนของรหัส
@@ -11594,7 +11599,7 @@ function renderKdFind() {
     (lots.length && KDF.pkgRec ? '<details class="kdm-apponly"><summary>📍 Lot นี้ทั้งหมดใน Kingdee อยู่ ' + lots.length + ' ช่อง' + lsumHtml + ' (กระพริบแดงบนผัง)</summary><div class="find-list">' + lots.map(row).join('') + '</div></details>'
       : lots.length ? ksumHtml + '<div class="small">Kingdee บอกว่า' + (KDF.lot ? ' Lot นี้' : '') + 'อยู่ <b>' + lots.length + '</b> ช่อง (กระพริบแดงบนผัง)</div><div class="find-list">' + lots.slice(0, lim).map(row).join('') + '</div>' +
         (lots.length > lim ? '<button type="button" class="btn small" id="kdfMore">ดูทั้งหมด ' + lots.length + ' ช่อง</button>' : '')
-      : ksumHtml + '<div class="msg warn small">Kingdee ไม่มี' + (KDF.lot ? ' Lot นี้' : 'รหัส / ชื่อนี้') + 'ในช่องไหนเลย' + ((KDF.pub || []).length ? ' — แต่มีใน Public area (ด้านล่าง)' : others.length ? '' : ' (หรือยอดเป็น 0)') + '</div>') +
+      : ksumHtml + (KDF.part && !KDF.lot && !others.length && !(KDF.pub || []).length && partKnown(KDF.part) ? '<div class="msg warn small kdf-zero">📭 Kingdee <b>ไม่มียอดคงเหลือ</b> ของรหัสนี้ (On-hand = 0 · ไม่อยู่ในไฟล์ยอด Kingdee) — มีในรายการพาร์ท (BOM / Material Planner)</div>' : '') + '<div class="msg warn small">Kingdee ไม่มี' + (KDF.lot ? ' Lot นี้' : 'รหัส / ชื่อนี้') + 'ในช่องไหนเลย' + ((KDF.pub || []).length ? ' — แต่มีใน Public area (ด้านล่าง)' : others.length ? '' : ' (หรือยอดเป็น 0)') + '</div>') +
     ((KDF.pub || []).length ? '<div class="kdf-pub"><div class="small">📥 <b>Public area</b> (Kingdee ยังไม่ได้ลงช่อง) <b>' + KDF.pub.length + '</b> รายการ</div>' +
       '<div class="kdp-list">' + KDF.pub.slice(0, 20).map(kdPubRowHtml).join('') + '</div>' + (KDF.pub.length > 20 ? '<div class="small muted">… อีก ' + (KDF.pub.length - 20) + ' รายการ</div>' : '') + '</div>' : '') +
     (others.length ? '<details class="kdm-apponly"' + (lots.length ? '' : ' open') + '><summary>🔸 รหัสเดียวกัน คนละ Lot (' + others.length + ' ช่อง · กรอบส้มบนผัง)</summary><div class="find-list">' + others.slice(0, 40).map(row).join('') + '</div></details>' : '') +
@@ -11619,7 +11624,7 @@ function bindKdFind() {
     var list = kdPartSearch(v, 8);
     if (!list.length) { hide(); return; }
     sug.innerHTML = list.map(function (e) {
-      return '<button type="button" class="ac-item" data-kdfp="' + esc(e.part) + '"><span class="ac-code">' + markQ(e.part, v) + ' <span class="small muted">· ' + e.n + ' ช่อง</span></span>' +
+      return '<button type="button" class="ac-item" data-kdfp="' + esc(e.part) + '"><span class="ac-code">' + markQ(e.part, v) + ' <span class="small muted">· ' + (e.zero ? 'Kingdee ไม่มียอด (0)' : e.n ? e.n + ' ช่อง' : 'Public area') + '</span></span>' +
         (e.name ? '<span class="ac-name">' + markQ(e.name, v) + '</span>' : '') + (e.spec ? '<span class="ac-spec">' + markQ(e.spec, v) + '</span>' : '') + '</button>';
     }).join('');
     sug.classList.remove('hidden');
