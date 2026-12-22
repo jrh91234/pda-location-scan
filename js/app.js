@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-0913'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-0944'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6561,6 +6561,9 @@ function tagPrevToggle(on) {
     });
 }
 // ผังกอง/พาเลท: ช่องสี่เหลี่ยมต่อป้ายเลขที่ออกไว้ในรอบนี้ (+ ป้ายที่นับแล้วแต่ไม่อยู่ในทะเบียน) · สี = ยังไม่นับ / กำลังนับ / นับเสร็จ
+// แผนกที่กำหนดให้กอง/พาเลทนี้ (แสดงคู่เลขกอง ให้รู้ว่ากองอยู่ตรงไหน)
+function tagDeptOf(loc) { return isTagLoc(loc) ? String(tagDeptMapNow()[loc] || '') : ''; }
+function tagDeptTag(loc, plain) { var d = tagDeptOf(loc); return !isTagLoc(loc) ? '' : plain ? (d ? ' · 🏢 ' + d : ' · ไม่ระบุแผนก') : d ? ' <span class="tag-dept">🏢 ' + esc(d) + '</span>' : ' <span class="tag-dept none">ไม่ระบุแผนก</span>'; }
 function tagDeptMapNow() { var rk = tagRoundKey(); return (KD.tagDepts && KD.tagDepts.rk === rk && KD.tagDepts.map) || {}; }
 function tagGridHtml(tags, open) {
   var rk = tagRoundKey(), rg = KD.tagRanges && KD.tagRanges.rk === rk ? KD.tagRanges.ranges : null, pk = tagPrevKey(), marks = (KD.count && KD.count.marks) || {}, marks2 = (KD.count && KD.count.marks2) || {}, locs = {}, i;
@@ -7381,7 +7384,7 @@ function sdbL(e, loc, wh, k, a) {
   var o = e.lc[key] || (e.lc[key] = { loc: loc, w: w, k: 0, a: 0, c: 0 });
   o.k += k; o.a += a; if (a) o.c = 1;
 }
-function sdbLocName(o) { return o.loc === 'Public area' ? 'Public area' : isTagLoc(o.loc) ? '🏷 พาเลท ' + tagNo(o.loc) : isPubLoc(o.loc) ? '📋 ' + virtName(o.loc) : '📍 ' + o.loc; }
+function sdbLocName(o) { return o.loc === 'Public area' ? 'Public area' : isTagLoc(o.loc) ? '🏷 พาเลท ' + tagNo(o.loc) + tagDeptTag(o.loc, true) : isPubLoc(o.loc) ? '📋 ' + virtName(o.loc) : '📍 ' + o.loc; }
 function sdbLocsHtml(e, w, cols) {
   var dfc = function (d) { return '<b class="' + (kdQtyEq(d, 0) ? 'sdb-ok' : d < 0 ? 'sdb-short' : 'sdb-over') + '">' + (d > 0 ? '+' : '') + kdFmt(d) + '</b>'; };
   var L = Object.keys(e.lc || {}).map(function (k) { return e.lc[k]; }).filter(function (o) { return (!w || o.w === w) && (o.k || o.c); })
@@ -8356,7 +8359,7 @@ function newCountHtml() {
     (list.length ? '<table class="kd-table newc-t"><thead><tr><th>เวลา</th><th>ช่อง / พาเลท</th><th>พาร์ท</th><th class="num">จำนวน</th><th>คนนับ</th></tr></thead><tbody>' +
       list.slice(0, 400).map(function (it) {
         return '<tr' + (it.pending ? ' class="newc-pend"' : '') + '><td class="small">' + esc(String(it.at).slice(5, 16).replace('-', '/')) + (it.pending ? ' ⏳' : '') + '</td>' +
-          '<td><button type="button" class="btn small" data-nccell="' + esc(it.loc) + '">' + esc(isVirtLoc(it.loc) ? (isTagLoc(it.loc) ? '🏷 พาเลท ' + tagNo(it.loc) : virtName(it.loc)) : '📍 ' + it.loc) + '</button>' + (it.pass > 1 ? '<div class="small muted">ครั้งที่ ' + it.pass + '</div>' : '') + '</td>' +
+          '<td><button type="button" class="btn small" data-nccell="' + esc(it.loc) + '">' + esc(isVirtLoc(it.loc) ? (isTagLoc(it.loc) ? '🏷 พาเลท ' + tagNo(it.loc) + tagDeptTag(it.loc, true) : virtName(it.loc)) : '📍 ' + it.loc) + '</button>' + (it.pass > 1 ? '<div class="small muted">ครั้งที่ ' + it.pass + '</div>' : '') + '</td>' +
           '<td><b class="mono">' + esc(it.part) + '</b>' + (it.lot ? '<div class="small muted">Lot ' + esc(it.lot) + '</div>' : '') + '</td>' +
           '<td class="num">' + (it.qty === '' || it.qty == null ? '–' : kdFmt(kdNum(it.qty))) + ' <span class="small muted">' + esc(it.unit || '') + '</span></td>' +
           '<td class="small">' + esc(it.by) + '</td></tr>';
@@ -11459,7 +11462,7 @@ function kdfCountHtml() {
       e.items.forEach(function (it) { var l = it.lot || '-'; lots[l] = 1; });
       var lk = Object.keys(lots);
       return '<button type="button" class="find-item" data-kdfn="' + esc(e.loc) + '"><span class="kd-ico">' + (tag ? '🏷️' : '📦') + '</span><span class="find-main">' +
-        '<span class="find-top"><span class="loc-pill">' + esc(tag ? virtName(e.loc) : e.loc) + '</span> <b class="find-qty">' + esc(findQtyText(e.items)) + '</b> <span class="small muted">· ' + e.items.length + ' รายการ · ' + esc(kdPassText(e.pass).replace(/ \(.*\)$/, '')) + '</span></span>' +
+        '<span class="find-top"><span class="loc-pill">' + esc(tag ? virtName(e.loc) : e.loc) + '</span>' + tagDeptTag(e.loc) + ' <b class="find-qty">' + esc(findQtyText(e.items)) + '</b> <span class="small muted">· ' + e.items.length + ' รายการ · ' + esc(kdPassText(e.pass).replace(/ \(.*\)$/, '')) + '</span></span>' +
         '<span class="find-sub">' + (multi ? Object.keys(e.parts).map(function (pc) { var b = bomInfo(pc) || {}; return '<b>' + esc(pc) + '</b>' + (b.name ? ' ' + esc(b.name) : ''); }).join(', ') + ' · ' : '') +
           (lk.length > 3 ? lk.length + ' Lot' : lk.map(function (l) { return l === '-' ? 'ไม่มี Lot' : 'Lot ' + esc(l); }).join(' · ')) + '</span></span></button>';
     }).join('') + '</div>' +

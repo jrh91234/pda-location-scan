@@ -1658,3 +1658,4 @@ body.sdb-full-on { overflow: hidden; }
 .newc-t tr.newc-pend td { background: #fffbea; }
 .newc-act { justify-content: flex-start; margin: 4px 0; }
 .kd-rec-nt { margin: 2px 0 4px 14px; padding: 3px 8px; border-left: 3px solid #f59e0b; background: #fff8e6; color: #6b4a00; border-radius: 4px; white-space: pre-wrap; word-break: break-word; text-align: left; }
+.tag-dept { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 8px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; font-size: .85em; font-weight: 600; white-space: nowrap; } .tag-dept.none { background: #fef2f2; border-color: #fecaca; color: #b91c1c; font-weight: 500; }
