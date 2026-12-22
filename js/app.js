@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-0944'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-0955'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7504,9 +7504,9 @@ function sdbSpecGroups(v) {
 function sdbGroupHtml(g) {
   var head = '<span class="kd-spec">' + (g.spec ? esc(g.spec) : 'ไม่มี Spec') + '</span> <span class="sdb-gn">' + g.parts.length + ' พาร์ท' + (g.nc < g.parts.length ? ' · นับแล้ว ' + g.nc : '') + '</span>';
   var df = g.nc ? '<b>' + (g.diff > 0 ? '+' : '') + kdFmt(g.diff) + '</b>' : '<span class="sdb-z">–</span>';
-  if (sdbCompact()) return '<tr class="sdb-grp sdbg-' + g.st + '" data-sdbg="' + esc(g.key) + '"><td class="sdb-no">Σ</td><td class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td><td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td>' +
+  if (sdbCompact()) return '<tr class="sdb-grp sdbg-' + g.st + (SDB.open === 'G:' + g.key ? ' sdb-open' : '') + '" data-sdbg="' + esc(g.key) + '"><td class="sdb-no">Σ</td><td class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td><td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td>' +
     '<td class="num sdb-diff">' + df + '<div class="sdb-unit">' + esc(g.unit) + ' ' + SDB_ST[g.st][0] + '</div></td></tr>';
-  return '<tr class="sdb-grp sdbg-' + g.st + '" data-sdbg="' + esc(g.key) + '"><td class="sdb-no">Σ</td><td colspan="4" class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td><td colspan="3"></td>' +
+  return '<tr class="sdb-grp sdbg-' + g.st + (SDB.open === 'G:' + g.key ? ' sdb-open' : '') + '" data-sdbg="' + esc(g.key) + '"><td class="sdb-no">Σ</td><td colspan="4" class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td><td colspan="3"></td>' +
     '<td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td><td class="num sdb-diff">' + df + '</td><td class="sdb-unit">' + esc(g.unit) + '</td><td colspan="2"><span class="sdb-pill sdb-pill-' + g.st + '">' + SDB_ST[g.st][1] + '</span></td></tr>';
 }
 // แตะแถวพาร์ท / หัวกลุ่ม Σ → breakdown: พาร์ท Spec เดียวกันแยกตาม Process (Material code) + ยอดของพาร์ทนี้แยกตามคลัง
