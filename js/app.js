@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-1249'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-1259'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2516,7 +2516,7 @@ function rptStatusLots(part, lots, inKd) {
 // คลังที่อยู่ใน Kingdee ตอนนี้ / เข้า Kingdee ครั้งแรกเมื่อไร (ระบบตรวจทุก 10 นาที) / เวลากด Report → ใส่ลง row
 var RPT_K = ['สถานะ Report (Kingdee)', 'เลข Report', 'คลัง Kingdee (ตาม Material code)', 'คลัง Kingdee (ตอนนี้)', 'เข้า Kingdee ครั้งแรก', 'เวลา Report'];
 var RPT_W = [40, 24, 44, 44, 30, 17];
-// คลังใน Kingdee ของ Material code (ไม่สน Lot) — ทุกคลังที่มีรหัสนี้ (ในช่อง + Public area) เรียงยอดมาก → น้อย เช่น "CK0021 FG-Autopart 56 | CK0024 Reject 5"
+// คลังใน Kingdee ของ Material code (ไม่สน Lot) — ทุกคลังที่มีรหัสนี้ (ในช่อง + Public area) เรียงคลังที่มียอดมาก → น้อย เช่น "CK0021 FG-Autopart | CK0024 Reject" (ไม่แสดงจำนวน)
 function kdPartWhText(part) {
   var rows = KD.rows || [], pub = KD.pub || [], sig = rows.length + '|' + pub.length + '|' + (KD.snapshotAt || '');
   if (kdPartWhText.sig !== sig) {
@@ -2525,7 +2525,7 @@ function kdPartWhText(part) {
   }
   if (!rows.length) return '';
   var o = kdPartWhText.ix[String(part || '').trim().toUpperCase()]; if (!o) return '— ไม่มีใน Kingdee';
-  return Object.keys(o).sort(function (a, b) { return o[b] - o[a]; }).map(function (w) { return kdPubWhShort(w) + ' ' + (Math.round(o[w] * 1e6) / 1e6).toLocaleString(); }).join(' | ');
+  return Object.keys(o).sort(function (a, b) { return o[b] - o[a]; }).map(function (w) { return kdPubWhShort(w); }).join(' | ');
 }
 function rptExtra(row, part, lots) {
   part = String(part || '').trim();
