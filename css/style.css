@@ -1666,3 +1666,4 @@ body.sdb-full-on { overflow: hidden; }
 .sdb-t tr[data-sdbsub] > td:first-child, .sdb-t tr[data-sdbsw] > td:first-child { cursor: pointer; }
 .sdb-t tr[data-sdbsub] > td:first-child::before, .sdb-t tr[data-sdbsw] > td:first-child::before { content: ''; float: left; margin: 5px 5px 0 0; width: 0; height: 0; border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 6px solid #7c3aed; transition: transform .15s; }
 .sdb-t tr.sub-open > td:first-child::before { transform: rotate(90deg); }
+.sdb-t td.sdb-no.sub { font-size: .85em; color: #64748b; padding-left: 10px; } .sdb-t tr.sdb-grp td.sdb-no b { color: #1d4ed8; }

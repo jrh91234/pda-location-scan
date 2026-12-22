@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-0955'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261222-1003'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7501,12 +7501,12 @@ function sdbSpecGroups(v) {
   Object.keys(G).forEach(function (k) { var g = G[k]; g.diff = g.a - g.k; g.st = !g.nc ? 'todo' : kdQtyEq(g.k, g.a) ? 'ok' : g.a < g.k ? 'short' : 'over'; });
   sdbSpecGroups.v = v; sdbSpecGroups.g = G; return G;
 }
-function sdbGroupHtml(g) {
+function sdbGroupHtml(g, no) {
   var head = '<span class="kd-spec">' + (g.spec ? esc(g.spec) : 'ไม่มี Spec') + '</span> <span class="sdb-gn">' + g.parts.length + ' พาร์ท' + (g.nc < g.parts.length ? ' · นับแล้ว ' + g.nc : '') + '</span>';
   var df = g.nc ? '<b>' + (g.diff > 0 ? '+' : '') + kdFmt(g.diff) + '</b>' : '<span class="sdb-z">–</span>';
-  if (sdbCompact()) return '<tr class="sdb-grp sdbg-' + g.st + (SDB.open === 'G:' + g.key ? ' sdb-open' : '') + '" data-sdbg="' + esc(g.key) + '"><td class="sdb-no">Σ</td><td class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td><td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td>' +
+  if (sdbCompact()) return '<tr class="sdb-grp sdbg-' + g.st + (SDB.open === 'G:' + g.key ? ' sdb-open' : '') + '" data-sdbg="' + esc(g.key) + '"><td class="sdb-no">' + (no ? '<b>' + no + '</b>' : 'Σ') + '</td><td class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td><td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td>' +
     '<td class="num sdb-diff">' + df + '<div class="sdb-unit">' + esc(g.unit) + ' ' + SDB_ST[g.st][0] + '</div></td></tr>';
-  return '<tr class="sdb-grp sdbg-' + g.st + (SDB.open === 'G:' + g.key ? ' sdb-open' : '') + '" data-sdbg="' + esc(g.key) + '"><td class="sdb-no">Σ</td><td colspan="4" class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td><td colspan="3"></td>' +
+  return '<tr class="sdb-grp sdbg-' + g.st + (SDB.open === 'G:' + g.key ? ' sdb-open' : '') + '" data-sdbg="' + esc(g.key) + '"><td class="sdb-no">' + (no ? '<b>' + no + '</b>' : 'Σ') + '</td><td colspan="4" class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td><td colspan="3"></td>' +
     '<td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td><td class="num sdb-diff">' + df + '</td><td class="sdb-unit">' + esc(g.unit) + '</td><td colspan="2"><span class="sdb-pill sdb-pill-' + g.st + '">' + SDB_ST[g.st][1] + '</span></td></tr>';
 }
 // แตะแถวพาร์ท / หัวกลุ่ม Σ → breakdown: พาร์ท Spec เดียวกันแยกตาม Process (Material code) + ยอดของพาร์ทนี้แยกตามคลัง
@@ -7532,25 +7532,26 @@ function sdbDetailRow(e, g) {
   return '<tr class="sdb-bd-row"><td colspan="' + (sdbCompact() ? 5 : 14) + '"><div class="sdb-bd">' + h + '<div class="sdb-bd-u muted small">หน่วย ' + unit + ' · แตะ code / คลัง เพื่อดูว่าอยู่ช่องไหน · แตะแถวพาร์ทอีกครั้งเพื่อปิด</div></div></td></tr>';
 }
 function sdbRowsHtml(rows) {
-  var last = null;
+  var last = null, gi = 0, ci = 0, grp = SDB.sort === 'specg';
   return rows.map(function (e, i) {
     var h = '';
-    if (SDB.sort === 'specg' && e.sg && e.sg !== last) { last = e.sg; h = sdbGroupHtml(e.sg); if (SDB.open === 'G:' + e.sg.key) h += sdbDetailRow(null, e.sg); }
-    return h + stkDashRowHtml(e, i) + (SDB.open === e.part ? sdbDetailRow(e, null) : '');
+    if (grp && e.sg && e.sg !== last) { last = e.sg; gi++; ci = 0; h = sdbGroupHtml(e.sg, gi); if (SDB.open === 'G:' + e.sg.key) h += sdbDetailRow(null, e.sg); }
+    ci++; // จัดกลุ่ม Spec: หัวกลุ่ม = 1, 2, … · ลูกในกลุ่ม = 1.1, 1.2, …
+    return h + stkDashRowHtml(e, i, grp && e.sg ? gi + '.' + ci : null) + (SDB.open === e.part ? sdbDetailRow(e, null) : '');
   }).join('');
 }
 // Spec งาน: บรรทัดของตัวเองใต้ชื่อ (Kingdee ก่อน → BOM)
 function sdbSpecLine(e) { var sp = e.spec || kdSpecOf(e.part); return sp ? '<div class="sdb-spec" title="' + esc(sp) + '"><span class="kd-spec">' + esc(sp) + '</span></div>' : ''; }
-function stkDashRowHtml(e, i) {
+function stkDashRowHtml(e, i, lbl) {
   var z = function (n) { return n ? kdFmt(n) : '<span class="sdb-z">–</span>'; };
-  if (sdbCompact()) return '<tr class="sdbr-' + e.st + (SDB.open === e.part ? ' sdb-open' : '') + '" data-sdbp="' + esc(e.part) + '"><td class="sdb-no">' + (i + 1) + '</td>' +
+  if (sdbCompact()) return '<tr class="sdbr-' + e.st + (SDB.open === e.part ? ' sdb-open' : '') + '" data-sdbp="' + esc(e.part) + '"><td class="sdb-no' + (lbl ? ' sub' : '') + '">' + (lbl || (i + 1)) + '</td>' +
     '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + sdbNewTag(e) + sdbProcTag(e) + (e.name ? '<div class="sdb-name">' + esc(e.name) + '</div>' : '') + sdbSpecLine(e) + '</td>' +
     '<td class="num sdb-tot">' + kdFmt(e.k) + '</td><td class="num sdb-tot">' + (e.n ? kdFmt(e.a) : '<span class="sdb-z">–</span>') + '</td>' +
     '<td class="num sdb-diff">' + (e.n ? '<b>' + (e.diff > 0 ? '+' : '') + kdFmt(e.diff) + '</b>' : '<span class="sdb-z">–</span>') + '<div class="sdb-unit">' + esc(e.unit) + ' ' + SDB_ST[e.st][0] + '</div></td></tr>';
   var whs = Object.keys(e.whs), wc = whs.map(function (w) { var c = whCk(w); return c ? c[0] : kdPubWhShort(w); });
   var pct = e.k > 0 ? Math.min(100, Math.round(e.a / e.k * 100)) : (e.a ? 100 : 0);
   var nk = Object.keys(e.locs).length, nc = Object.keys(e.clocs).length;
-  return '<tr class="sdbr-' + e.st + (SDB.open === e.part ? ' sdb-open' : '') + '" data-sdbp="' + esc(e.part) + '"><td class="sdb-no">' + (i + 1) + '</td>' +
+  return '<tr class="sdbr-' + e.st + (SDB.open === e.part ? ' sdb-open' : '') + '" data-sdbp="' + esc(e.part) + '"><td class="sdb-no' + (lbl ? ' sub' : '') + '">' + (lbl || (i + 1)) + '</td>' +
     '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + sdbNewTag(e) + sdbProcTag(e) + (e.name ? '<div class="sdb-name" title="' + esc(e.name) + '">' + esc(e.name) + '</div>' : '') + sdbSpecLine(e) + '</td>' +
     '<td class="sdb-wh" title="' + esc(whs.map(kdPubWhShort).join('\n')) + '">' + (sdbTvOn() ? esc(wc.join(', ')) : esc(wc.slice(0, 2).join(', ')) + (wc.length > 2 ? ' <span class="muted">+' + (wc.length - 2) + '</span>' : '')) + '</td>' +
     '<td class="num sdb-k">' + z(e.kLoc) + '</td><td class="num sdb-k">' + z(e.kPub) + '</td><td class="num sdb-k sdb-tot">' + kdFmt(e.k) + '</td>' +
