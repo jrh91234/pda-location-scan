@@ -9654,4 +9654,13 @@ window.I18N_DICT = {
 "สร้าง QR ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่": ["Could not create the QR. Check the internet and try again", "无法生成二维码，请检查网络后重试"],
 "แอดมิน: เปิดคลังและเลือกผู้รับผิดชอบ": ["Admin: turn on warehouses and choose who is responsible", "管理员：开启仓库并选择负责人"],
 "ยังไม่อยู่ในทะเบียนผู้ใช้ ให้แอดมินเพิ่มที่ ☰ → จัดการผู้ใช้": ["is not in the user list yet. Ask an admin to add it in ☰ → Manage users", "尚未在用户名单中，请管理员在 ☰ → 用户管理 中添加"],
+"มอบหมายคลัง": ["Assign warehouses", "分配仓库"],
+"แอดมินเลือกได้ว่าใครดูคลังอะไร": ["An admin can choose who looks after which warehouse", "管理员可选择谁负责哪个仓库"],
+"ใครดูคลังอะไร": ["Who looks after which warehouse", "谁负责哪个仓库"],
+"กดที่ช่องคลังเพื่อเลือกคลังให้แต่ละคน แล้วกดบันทึกด้านล่าง": ["Press the warehouse cell to choose warehouses for each person, then press Save below", "点击仓库栏为每人选择仓库，然后按下方保存"],
+"คลังที่ดูแล": ["Warehouses", "负责仓库"],
+"นับต่อวัน": ["Counts per day", "每日盘点"],
+"เลือกคลัง": ["Choose warehouses", "选择仓库"],
+"(ยังไม่เปิดนับ)": ["(counting off)", "（未开启盘点）"],
+"เลือกคลังให้คนแรกแล้วระบบเปิดนับให้เลย · มีหลายคน งานแบ่งเท่ากัน": ["Counting turns on when a warehouse gets its first person · tasks are split equally between several people", "仓库有了第一位负责人后自动开启盘点 · 多人时任务平均分配"],
 };

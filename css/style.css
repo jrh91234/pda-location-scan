@@ -1859,3 +1859,6 @@ button.mp-loc:hover { background: #cfe0fa; }
 .mp-qr-img svg { display: block; width: 100%; height: auto; }
 .u-pin { -webkit-text-security: disc; }
 .cy-adm { margin: 14px 0 0; }
+.cy-wl { max-height: 52vh; overflow: auto; display: block; }
+.cy-wl .chk { display: block; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+.cy-empty .btn { margin-top: 14px; }
