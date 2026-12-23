@@ -4665,6 +4665,14 @@ function cycOwners_(users) {
   const o = {}; (users || userRows_()).forEach(function (u) { if (u.active === '0') return; userWhs_(u.whs).forEach(function (w) { const k = w.toLowerCase(); (o[k] || (o[k] = [])).push(u.name); }); });
   return o;
 }
+/** วันล่าสุดที่แต่ละคนได้งานของแต่ละคลัง → { 'คลัง|ชื่อ': วันที่ } (ยกเว้นเพราะลา = ถือว่าผ่านคิวแล้ว) */
+function cycServed_(rows) {
+  const m = {}; rows.forEach(function (r) { if (r.void_reason === CYC_OFF) return; const k = r.warehouse + '|' + userKey_(r.assignee); if (r.date > (m[k] || '')) m[k] = r.date; }); return m;
+}
+/** 1 คลัง = วันละ 1 คน: คนที่ไม่ได้นับคลังนี้นานที่สุดได้คิวก่อน (เท่ากัน → ตามลำดับรายชื่อ) */
+function cycTurn_(served, w, who) {
+  return who.reduce(function (a, b) { return (served[w + '|' + userKey_(b)] || '') < (served[w + '|' + userKey_(a)] || '') ? b : a; });
+}
 /** สร้างงานของวันนี้ให้คลังที่เปิดไว้และยังไม่ได้แจก (ต้องถือล็อกเอกสาร) */
 function cycGenerate_(items, cfg, now) {
   const today = saleWorkDate_(now); if (!cycIsWork_(cfg, today)) return 0;
@@ -4672,7 +4680,8 @@ function cycGenerate_(items, cfg, now) {
   // แจกหลังเที่ยง (เพิ่งเปิดคลัง / ระบบหยุดช่วงเช้า) → ครบกำหนดวันทำงานถัดไป
   const due = Number(Utilities.formatDate(new Date(now.getTime() - 8 * 3600000), TZ, 'HH')) >= 4 ? cycNext_(cfg, today) : today;
   const last = {}, busy = {}, done = {}, exp = cycAdd_(today, -CYC_EXPIRE);
-  cycRows_(cycAdd_(today, -CYC_LOOK)).forEach(function (r) {
+  const rows = cycRows_(cycAdd_(today, -CYC_LOOK)), served = cycServed_(rows);
+  rows.forEach(function (r) {
     const k = cycKey_(r.warehouse, r.location, r.part_code);
     if (r.date === today && r.void_reason !== CYC_OFF) done[r.warehouse] = 1; // ยกเว้นเพราะลา = แจกไปแล้ว
     if (r.status === 'open' || r.status === 'recount') { if (r.date >= exp) busy[k] = 1; }
@@ -4685,9 +4694,9 @@ function cycGenerate_(items, cfg, now) {
     const quota = Math.ceil(all.length / Math.max(1, cfg.whs[w].days || 26));
     const loc = function (a, b) { return a[1].loc < b[1].loc ? -1 : a[1].loc > b[1].loc ? 1 : a[1].part < b[1].part ? -1 : 1; };
     const pick = all.filter(function (x) { return !busy[x[0]]; }).sort(function (a, b) { const p = (last[a[0]] || '').slice(0, 10), q = (last[b[0]] || '').slice(0, 10); return p < q ? -1 : p > q ? 1 : loc(a, b); }).slice(0, quota).sort(loc);
-    const turn = Math.floor(Date.parse(today) / 86400000); // คลังที่มีหลายคน → แบ่งเป็นช่วงช่องติดกัน และสลับช่วงทุกวัน
-    pick.forEach(function (x, i) {
-      const e = x[1], lots = Object.keys(e.lots).sort(), a = who[(Math.floor(i * who.length / pick.length) + turn) % who.length];
+    const a = cycTurn_(served, w, who);
+    pick.forEach(function (x) {
+      const e = x[1], lots = Object.keys(e.lots).sort();
       const o = { date: today, id: 'CY' + seq + '-' + (out.length + 1), due: due, warehouse: w, location: e.loc, part_code: e.part, part_name: e.name, unit: e.unit, lots: lots.slice(0, 15).join(', ') + (lots.length > 15 ? ' … +' + (lots.length - 15) : ''), assignee: a, status: 'open' };
       out.push(CYC_HEADERS.map(function (h) { return String(o[h] == null ? '' : o[h]); }));
     });
@@ -4733,7 +4742,13 @@ function getCycleTasks(name) {
     if (r.status === 'open' || r.status === 'recount') return r.date >= exp;
     return cycDayOf_(r.at2 || r.at1) === today;
   }).map(cycPub_);
-  return { today: today, work: cycIsWork_(cfg, today), login: !!w, role: w ? w.role : '', on: Object.keys(cfg.whs).filter(function (x) { return cfg.whs[x].on; }).length, fix: cfg.fix, tasks: list, found: me ? cycFoundRows_().filter(function (r) { return r.status === 'open' && userKey_(r.by) === me; }).map(cycFoundPub_) : [] };
+  // วันนี้ไม่ใช่คิวของตัวเอง → บอกว่าใครนับคลังที่ดูแลร่วมกัน
+  const duty = [];
+  if (me && !list.length) {
+    const own = cycOwners_(), on = Object.keys(cfg.whs).filter(function (x) { return cfg.whs[x].on && (own[x.toLowerCase()] || []).some(function (n) { return userKey_(n) === me; }); });
+    if (on.length) cycRows_(today).forEach(function (r) { if (r.date === today && r.status !== 'void' && on.indexOf(r.warehouse) >= 0 && !duty.some(function (x) { return x.wh === r.warehouse && x.who === r.assignee; })) duty.push({ wh: r.warehouse, who: r.assignee }); });
+  }
+  return { today: today, duty: duty, work: cycIsWork_(cfg, today), login: !!w, role: w ? w.role : '', on: Object.keys(cfg.whs).filter(function (x) { return cfg.whs[x].on; }).length, fix: cfg.fix, tasks: list, found: me ? cycFoundRows_().filter(function (r) { return r.status === 'open' && userKey_(r.by) === me; }).map(cycFoundPub_) : [] };
 }
 function cycMatch_(cfg, q, sys, unit) {
   const p = /^(kg|kgs|g|gram|m|meter|l|ton|กก)/i.test(String(unit).trim()) ? cfg.tolKg : cfg.tol;
@@ -4865,9 +4880,10 @@ function getCycleKpi(month, pin, withRows) {
 // ---- ตั้งค่า (แอดมิน) ----
 function getCycleSettings(pin) {
   userAdmin_(pin);
-  const cfg = cycCfg_(), own = cycOwners_(), sys = cycSys_(), n = sys.n, names = {};
+  const cfg = cycCfg_(), own = cycOwners_(), sys = cycSys_(), n = sys.n, names = {}, today = saleWorkDate_(new Date()), rows = cycRows_(cycAdd_(today, -CYC_LOOK)), served = cycServed_(rows), now = {};
+  rows.forEach(function (r) { if (r.date !== today || r.status === 'void') return; const a = now[r.warehouse] || (now[r.warehouse] = []); if (a.indexOf(r.assignee) < 0) a.push(r.assignee); });
   Object.keys(n).concat(Object.keys(cfg.whs)).forEach(function (w) { names[w] = 1; });
-  return { cfg: cfg, whs: Object.keys(names).map(function (w) { const c = cfg.whs[w] || {}; return { wh: w, n: n[w] || 0, on: !!c.on, days: c.days || 26, owners: own[w.toLowerCase()] || [] }; }).sort(function (a, b) { return b.n - a.n; }),
+  return { cfg: cfg, whs: Object.keys(names).map(function (w) { const c = cfg.whs[w] || {}, o = own[w.toLowerCase()] || []; return { wh: w, now: now[w] || [], next: o.length ? cycTurn_(served, w, o) : '', n: n[w] || 0, on: !!c.on, days: c.days || 26, owners: own[w.toLowerCase()] || [] }; }).sort(function (a, b) { return b.n - a.n; }),
     users: userRows_().filter(function (u) { return u.active !== '0'; }).map(function (u) { return { name: u.name, role: u.role || 'staff', has_pin: !!u.pin_hash }; }) };
 }
 /** s = { whs: { คลัง: { on, days, owners } } (เฉพาะที่แก้), tol, tolKg, w, fix, wd, hol } → บันทึก + แจกงานวันนี้ให้คลังที่เพิ่งเปิดทันที */
@@ -4903,12 +4919,20 @@ function adminSaveCycle(s, by, pin) {
     });
     PropertiesService.getScriptProperties().setProperty(CYC_PROP, JSON.stringify(cfg));
     // งานที่ยังไม่ได้นับและยังไม่เลยกำหนด: ปิดคลัง → ยกเว้น · เปลี่ยนคน → ย้ายให้คนใหม่
-    const now = new Date(), today = saleWorkDate_(now), own = cycOwners_(users); let i = 0;
-    if (names.length) cycRows_(cycAdd_(today, -CYC_EXPIRE)).forEach(function (r) {
+    const now = new Date(), today = saleWorkDate_(now), own = cycOwners_(users), exp = cycAdd_(today, -CYC_EXPIRE);
+    const rows = names.length ? cycRows_(cycAdd_(today, -CYC_LOOK)) : [], served = cycServed_(rows), day = {}; // day = คนเดียวที่รับงานของคลัง+วันนั้น
+    const isOwn = function (r) { return (own[r.warehouse.toLowerCase()] || []).some(function (x) { return userKey_(x) === userKey_(r.assignee); }); };
+    rows.forEach(function (r) { const k = r.warehouse + '|' + r.date; if (!day[k] && r.status !== 'void' && isOwn(r)) day[k] = r.assignee; });
+    rows.forEach(function (r) {
+      if (r.date < exp) return;
       if (!(r.warehouse in ch) || r.status !== 'open' || r.due < today) return;
       const o = own[r.warehouse.toLowerCase()] || [];
       if (!ch[r.warehouse].on) { r.status = 'void'; r.void_by = cfg.by; r.void_reason = CYC_OFF; }
-      else if (o.length && !o.some(function (x) { return userKey_(x) === userKey_(r.assignee); })) r.assignee = o[i++ % o.length];
+      else if (o.length && !isOwn(r)) {
+        const k = r.warehouse + '|' + r.date;
+        if (!day[k]) { day[k] = cycTurn_(served, r.warehouse, o); served[r.warehouse + '|' + userKey_(day[k])] = today; }
+        r.assignee = day[k];
+      }
       else return;
       moved++; cycWrite_(r);
     });
