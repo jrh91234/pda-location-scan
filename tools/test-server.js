@@ -54,7 +54,7 @@ for (let s = 1; s <= 25; s++) {
   const p1 = X(one, { apply: false }), before = mapOf(one); assert.strictEqual(one.st.locks, 0, 'ดูตัวอย่างต้องไม่ล็อก');
   if (process.argv[2]) {
     const old = load(process.argv[2]); seed(old, s, 40, 400);
-    assert.deepStrictEqual(p1, X(old, { apply: false })); X(old, { apply: true }); var oldMap = mapOf(old);
+    p1.locs.forEach(l => { assert.strictEqual(l.outQty, 0); delete l.outQty; }); const o1 = X(old, { apply: false }); o1.locs.forEach(l => delete l.outQty); assert.deepStrictEqual(p1, o1); X(old, { apply: true }); var oldMap = mapOf(old);
   }
   assert.deepStrictEqual(mapOf(one), before); X(one, { apply: true });
   if (process.argv[2]) assert.deepStrictEqual(mapOf(one), oldMap);
@@ -68,6 +68,27 @@ for (let s = 1; s <= 25; s++) {
 }
 console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.argv[2] ? ' (ตรงกับรุ่นเก่า)' : '') + ' · ต่างกันก่อนนิ่ง ' + diff + ' กล่อง');
 
+{ // โอนเข้าผังต้องหักยอดที่ตัดออกหลังนับ
+  const L = 'AA-01-01A', T = 'AA-01-02A', mk = () => { const e = load(NOW); seed(e, 1, 1, 0); e.sheets.CountMarks.length = 1; e.sheets.CountAdopt.length = 1; const C = e.get('COUNT_SCANS_HEADERS'), H = e.get('HEADERS');
+    const c = (id, qr, qty, o) => e.sheets.CountScans.push(C.map(h => (Object.assign({ scan_id: id, round_start: RS, count_pass: 1, scanned_at: new Date(T0), location: L, qr_raw: qr, part_code: 'P1', lot_no: 'L1', qty, unit: 'EA', scanned_by: 'ก', status: 'active' }, o))[h] ?? ''));
+    c('a', 'QA', 100); c('b', 'QB', 40); c('d', 'QD', 60);
+    e.sheets.Scans.push(H.map(h => ({ scan_id: 'old', scanned_at: new Date(T0 - 864e5), location: T, qr_raw: 'QB', part_code: 'P1', lot_no: 'L1', qty: 40, status: 'active' })[h] ?? ''));
+    e.c = c; e.on = () => e.sheets.Scans.slice(1).map(r => o2(H, r)).filter(r => r.status === 'active').map(r => r.location + ':' + r.qr_raw + ':' + r.qty).sort(); return e; };
+  const o2 = (H, r) => Object.fromEntries(H.map((h, i) => [h, r[i]])), out = (e, id, qty, qr, loc) => e.call('saveCountOuts', [{ id, loc: loc || L, part: 'P1', lot: 'L1', qty, unit: 'EA', qr: qr || '' }], 'ก');
+  for (const batch of [false, true]) {
+    const go = e => X(e, { apply: true, batch }); let e = mk();
+    out(e, 'o1', 40); out(e, 'o2', 30, 'QA'); // หมดกล่อง QB (จำนวนพอดี) + ตัดบางส่วนของ QA
+    const pv = X(e, { apply: false, batch }).locs[0]; assert.deepStrictEqual([pv.cntQty, pv.cntItems, pv.outQty, pv.remove], [130, 2, 70, 1]);
+    go(e); assert.deepStrictEqual(e.on(), [L + ':QA:70', L + ':QD:60'], 'QB ที่ขายแล้วต้องไม่ค้างช่องอื่น'); assert.strictEqual(go(e).changed, 0, 'โอนซ้ำไม่เปลี่ยน');
+    out(e, 'o3', 10, 'QA'); go(e); assert.deepStrictEqual(e.on(), [L + ':QA:60', L + ':QD:60'], 'ตัดเพิ่มหลังโอน'); assert.strictEqual(go(e).changed, 0);
+    e.call('deleteCountOut', 'o1', 'ก'); e.call('deleteCountOut', 'o3', 'ก'); go(e); assert.deepStrictEqual(e.on(), [L + ':QA:70', L + ':QB:40', L + ':QD:60'], 'ยกเลิกตัดออก → กลับมา'); assert.strictEqual(go(e).changed, 0);
+    const H = e.get('HEADERS'), a = e.sheets.Scans.find(r => o2(H, r).qr_raw === 'QA' && o2(H, r).status === 'active'); a[H.indexOf('qty')] = 55; out(e, 'o4', 5, 'QA'); go(e); assert(e.on().includes(L + ':QA:55'), 'แก้ในผังแล้ว → ไม่แตะ');
+    e = mk(); out(e, 'p1', 150); go(e); assert.strictEqual(e.on().reduce((t, x) => t + Number(x.split(':')[2]), 0) , 50 + (e.on().some(x => x.startsWith(T)) ? 40 : 0), 'ตัดข้ามหลายกล่อง');
+    e = mk(); out(e, 'p2', 40); e.c('n', 'QN', 9, { count_pass: 2, scanned_at: new Date(Date.now() + 36e5) }); go(e); assert(e.on().includes(L + ':QN:9'), 'นับซ้ำหลังตัด → ไม่หัก');
+    e = mk(); out(e, 'p3', 40, '', T); go(e); assert.deepStrictEqual(e.on().filter(x => x.startsWith(L)).length, 3, 'ตัดที่ช่องอื่นไม่กระทบ');
+  }
+  console.log('PASS โอนเข้าผังหักยอดที่ตัดออก');
+}
 { // แคชผัง
   const e = load(NOW); seed(e, 3, 300, 6000);
   const a = e.call('getLocationMap', {}); let n = e.st.reads;
