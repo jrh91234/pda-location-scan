@@ -9700,4 +9700,12 @@ window.I18N_DICT = {
 "ใส่รหัสพาร์ทก่อน": ["Enter the part code first", "请先输入物料编码"],
 "ของที่เจอจริงแต่ Kingdee ไม่มีในช่องนั้น": ["Goods found that Kingdee does not have in that bin", "实际发现但 Kingdee 该库位没有的货品"],
 "ไม่มีผลกับคะแนน": ["does not affect scores", "不影响得分"],
+"วันนี้นับโดย": ["is counted today by", "今天由以下人员盘点"],
+"แต่ละคลังนับวันละ 1 คน สลับกันตามคิว": ["One person per warehouse per day, in turn", "每个仓库每天 1 人，轮流盘点"],
+"งานแจกหลัง 08:00 ของวันทำงาน": ["Tasks are assigned after 08:00 on working days", "工作日 08:00 后分配任务"],
+"วันที่ถึงคิว นับ": ["Items on turn day", "轮到当天的数量"],
+"เปิดคลัง เลือกผู้รับผิดชอบ และจำนวนวันทำงานที่ต้องนับให้ครบทั้งคลัง · มีหลายคน ระบบสลับให้คลังละ 1 คนต่อวัน": ["Turn on a warehouse, choose who is responsible and how many working days to count all of it. With several people, one per warehouse per day in turn", "开启仓库，选择负责人及盘完整个仓库所需工作日 · 多人时每仓库每天轮流 1 人"],
+"เลือกคลังให้คนแรกแล้วระบบเปิดนับให้เลย · มีหลายคน ระบบสลับให้คลังละ 1 คนต่อวัน": ["Counting turns on when a warehouse gets its first person. With several people, one per warehouse per day in turn", "仓库有第一位负责人时自动开启盘点 · 多人时每仓库每天轮流 1 人"],
+"วันละ 1 คน": ["1 person per day", "每天 1 人"],
+"คิวถัดไป": ["Next turn", "下一位"],
 };

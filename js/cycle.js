@@ -58,7 +58,7 @@
     var all = L.length + fin.length;
     if (!d.tasks.length) {
       h = '<section class="card cy-empty"><p>' + (!d.on ? 'ยังไม่ได้เปิด Cycle count ให้คลังไหน<br><span class="small muted">แอดมินเลือกได้ว่าใครดูคลังอะไร</span><br><button type="button" class="btn primary" id="cyAdm">มอบหมายคลัง</button>'
-        : !d.work ? 'วันนี้เป็นวันหยุด ไม่มีงานนับ' : 'วันนี้ไม่มีงานนับของคุณ<br><span class="small muted">งานแจกหลัง 08:00 ของวันทำงาน ให้ผู้รับผิดชอบคลังที่เปิดไว้</span>') + '</p></section>';
+        : !d.work ? 'วันนี้เป็นวันหยุด ไม่มีงานนับ' : 'วันนี้ไม่มีงานนับของคุณ<br>' + ((d.duty || []).length ? d.duty.map(function (x) { return '<b>' + esc(kdPubWhShort(x.wh)) + '</b> วันนี้นับโดย <b>' + esc(x.who) + '</b>'; }).join('<br>') + '<br>' : '') + '<span class="small muted">แต่ละคลังนับวันละ 1 คน สลับกันตามคิว · งานแจกหลัง 08:00 ของวันทำงาน</span>') + '</p></section>';
     } else {
       h = '<section class="card cy-sum"><div><b>' + fin.length + '</b> จาก ' + all + ' รายการ' + (late ? ' <span class="cy-late">เลยกำหนด ' + late + '</span>' : '') + (diff.length ? ' <span class="cy-late">รอระบุสาเหตุ ' + diff.length + '</span>' : '') + '</div>' +
         '<div class="mp-pb"><i style="width:' + (all ? Math.round(fin.length / all * 100) : 0) + '%"></i></div>' +
@@ -339,17 +339,17 @@
     var box = $('cyBody'), d = C.set;
     if (!d) { box.innerHTML = '<div class="mp-card mp-empty">' + (C.sErr ? '<span class="err-text">' + esc(C.sErr) + '</span><br><button class="btn small" id="cyRe">ลองใหม่</button>' : 'กำลังโหลด…') + '</div>'; if ($('cyRe')) $('cyRe').onclick = function () { C.sErr = ''; paintSet(); loadSet(); }; return; }
     var g = C.gen, L = d.whs, on = L.filter(function (x) { return row(x).on; }), WD = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'], dirty = Object.keys(C.ed).length || C.genDirty;
-    var P = d.users.map(function (u) { var m = L.filter(function (x) { return row(x).owners.indexOf(u.name) >= 0; }); return { u: u, m: m }; }), perDay = function (p) { var n = p.m.reduce(function (a, x) { var r = row(x); return a + (r.on ? Math.ceil(quota(r) / r.owners.length) : 0); }, 0); return n ? '<b>' + kdFmt(n) + '</b>' : '–'; };
+    var P = d.users.map(function (u) { var m = L.filter(function (x) { return row(x).owners.indexOf(u.name) >= 0; }); return { u: u, m: m }; }), perDay = function (p) { var n = p.m.reduce(function (a, x) { var r = row(x); return a + (r.on ? quota(r) : 0); }, 0); return n ? '<b>' + kdFmt(n) + '</b>' : '–'; };
     box.innerHTML = '<section class="mp-card cy-k"><div class="mp-head"><div><h2>ใครดูคลังอะไร</h2><p>กดที่ช่องคลังเพื่อเลือกคลังให้แต่ละคน แล้วกดบันทึกด้านล่าง</p></div></div>' +
-      (P.length ? '<div class="mp-scroll"><table class="mp-t cy-set cy-ppl"><thead><tr><th>ผู้รับผิดชอบ</th><th>คลังที่ดูแล</th><th class="r">นับต่อวัน</th></tr></thead><tbody>' + P.map(function (p, i) {
+      (P.length ? '<div class="mp-scroll"><table class="mp-t cy-set cy-ppl"><thead><tr><th>ผู้รับผิดชอบ</th><th>คลังที่ดูแล</th><th class="r">วันที่ถึงคิว นับ</th></tr></thead><tbody>' + P.map(function (p, i) {
         return '<tr><td><b>' + esc(p.u.name) + '</b></td><td><button type="button" class="btn small cy-own" data-cyp="' + i + '">' + (p.m.length ? p.m.map(function (x) { return esc(kdPubWhShort(x.wh)) + (row(x).on ? '' : ' <span class="muted">(ยังไม่เปิดนับ)</span>'); }).join('<br>') : 'เลือกคลัง') + '</button></td><td class="r" id="cypn' + i + '">' + perDay(p) + '</td></tr>';
       }).join('') + '</tbody></table></div>' : '<p class="mp-empty">ยังไม่มีผู้ใช้ เพิ่มที่ ☰ → จัดการผู้ใช้</p>') + '</section>' +
-      '<section class="mp-card cy-k"><div class="mp-head"><div><h2>คลังและผู้รับผิดชอบ</h2><p>เปิดคลัง เลือกผู้รับผิดชอบ และจำนวนวันทำงานที่ต้องนับให้ครบทั้งคลัง · มีหลายคน งานแบ่งเท่ากัน</p><p>นับเฉพาะของที่มีช่อง (Location) ใน Kingdee · ไม่รวม Public area และคลังที่ไม่มีช่อง</p></div></div>' +
+      '<section class="mp-card cy-k"><div class="mp-head"><div><h2>คลังและผู้รับผิดชอบ</h2><p>เปิดคลัง เลือกผู้รับผิดชอบ และจำนวนวันทำงานที่ต้องนับให้ครบทั้งคลัง · มีหลายคน ระบบสลับให้คลังละ 1 คนต่อวัน</p><p>นับเฉพาะของที่มีช่อง (Location) ใน Kingdee · ไม่รวม Public area และคลังที่ไม่มีช่อง</p></div></div>' +
       '<div class="mp-scroll"><table class="mp-t cy-set"><thead><tr><th>เปิด</th><th>คลัง</th><th class="r">รายการ</th><th>ผู้รับผิดชอบ</th><th>ครบใน (วันทำงาน)</th><th class="r">ต่อวัน</th></tr></thead><tbody>' + L.map(function (x, i) {
         var r = row(x), q = quota(r), n = r.owners.length;
         return '<tr class="' + (r.on ? '' : 'off') + '"><td><input type="checkbox" class="cy-ck" data-cyon="' + i + '" aria-label="เปิด ' + esc(x.wh) + '"' + (r.on ? ' checked' : '') + '></td><td><b>' + esc(kdPubWhShort(x.wh)) + '</b></td><td class="r">' + kdFmt(x.n) + '</td>' +
-          '<td><button type="button" class="btn small cy-own' + (r.on && !n ? ' bad' : '') + '" data-cyo="' + i + '">' + (n ? esc(r.owners.join(', ')) : 'เลือกคน') + '</button></td>' +
-          '<td><input type="number" min="1" max="300" class="field cy-days" data-cyd="' + i + '" value="' + r.days + '" aria-label="จำนวนวันทำงาน ' + esc(x.wh) + '"></td><td class="r"><b id="cyqt' + i + '">' + kdFmt(q) + '</b><small id="cyqp' + i + '">' + (n > 1 ? 'คนละ ' + kdFmt(Math.ceil(q / n)) : '') + '</small></td></tr>';
+          '<td><button type="button" class="btn small cy-own' + (r.on && !n ? ' bad' : '') + '" data-cyo="' + i + '">' + (n ? esc(r.owners.join(', ')) : 'เลือกคน') + '</button>' + (r.on && n > 1 && !C.ed[x.wh] && x.next ? '<div class="small muted">' + ((x.now || []).length ? 'วันนี้ ' + (x.now.length > 1 ? x.now.length + ' คน' : esc(x.now[0])) + ' · ' : '') + 'คิวถัดไป <b>' + esc(x.next) + '</b></div>' : '') + '</td>' +
+          '<td><input type="number" min="1" max="300" class="field cy-days" data-cyd="' + i + '" value="' + r.days + '" aria-label="จำนวนวันทำงาน ' + esc(x.wh) + '"></td><td class="r"><b id="cyqt' + i + '">' + kdFmt(q) + '</b><small id="cyqp' + i + '">' + (n > 1 ? 'วันละ 1 คน' : '') + '</small></td></tr>';
       }).join('') + '</tbody></table></div></section>' +
       '<section class="mp-card cy-k cy-gen"><div class="mp-head"><div><h2>เกณฑ์คะแนนและวันทำงาน</h2></div></div><div class="cy-form">' +
       '<label>นับตรงเวลา (คะแนน) <input type="number" class="field" data-cyw="0" value="' + g.w[0] + '"></label><label>ยอดตรง (คะแนน) <input type="number" class="field" data-cyw="1" value="' + g.w[1] + '"></label><label>ปิดสาเหตุทัน (คะแนน) <input type="number" class="field" data-cyw="2" value="' + g.w[2] + '"></label>' +
@@ -359,7 +359,7 @@
       '<div class="cy-save"><button type="button" class="btn primary" id="cySave"' + (dirty ? '' : ' disabled') + '>บันทึก</button><span class="small muted">เปิดอยู่ ' + on.length + ' คลัง · รายการใหม่แจกทันทีหลังบันทึก ถ้าเลยเที่ยงแล้วครบกำหนดวันทำงานถัดไป</span></div>';
     var each = function (a, f) { Array.prototype.forEach.call(box.querySelectorAll('[' + a + ']'), function (e) { f(e, e.getAttribute(a)); }); }, mark = function () { C.genDirty = true; $('cySave').disabled = false; };
     each('data-cyon', function (e, i) { e.onchange = function () { edit(L[i].wh).on = e.checked; paintSet(); }; });
-    each('data-cyd', function (e, i) { e.oninput = function () { var r = edit(L[i].wh); r.days = Math.max(1, Math.min(300, Math.round(Number(e.value)) || 1)); $('cyqt' + i).textContent = kdFmt(quota(r)); $('cyqp' + i).textContent = r.owners.length > 1 ? 'คนละ ' + kdFmt(Math.ceil(quota(r) / r.owners.length)) : ''; $('cySave').disabled = false; P.forEach(function (p, k) { $('cypn' + k).innerHTML = perDay(p); }); }; });
+    each('data-cyd', function (e, i) { e.oninput = function () { var r = edit(L[i].wh); r.days = Math.max(1, Math.min(300, Math.round(Number(e.value)) || 1)); $('cyqt' + i).textContent = kdFmt(quota(r)); $('cySave').disabled = false; P.forEach(function (p, k) { $('cypn' + k).innerHTML = perDay(p); }); }; });
     each('data-cyp', function (e, i) { e.onclick = function () { whModal(P[i].u.name); }; });
     each('data-cyo', function (e, i) { e.onclick = function () { ownModal(L[i]); }; });
     each('data-cyw', function (e, i) { e.oninput = function () { g.w[i] = Number(e.value); mark(); }; });
@@ -379,7 +379,7 @@
   function whModal(name) {
     var L = C.set.whs.slice().sort(function (a, b) { return kdPubWhShort(a.wh) < kdPubWhShort(b.wh) ? -1 : 1; }), has = function (x) { return row(x).owners.indexOf(name) >= 0; };
     openModal('<h3>คลังที่ ' + esc(name) + ' ดูแล</h3><div class="cy-ul cy-wl">' + L.map(function (x, i) { var o = row(x).owners.filter(function (n) { return n !== name; }); return '<label class="chk"><input type="checkbox" class="cyW" value="' + i + '"' + (has(x) ? ' checked' : '') + '> ' + esc(kdPubWhShort(x.wh)) + ' <span class="small muted">' + kdFmt(x.n) + ' รายการ' + (o.length ? ' · ' + esc(o.join(', ')) : '') + '</span></label>'; }).join('') + '</div>' +
-      '<p class="small muted">เลือกคลังให้คนแรกแล้วระบบเปิดนับให้เลย · มีหลายคน งานแบ่งเท่ากัน</p><div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="cyWok">ตกลง</button></div>');
+      '<p class="small muted">เลือกคลังให้คนแรกแล้วระบบเปิดนับให้เลย · มีหลายคน ระบบสลับให้คลังละ 1 คนต่อวัน</p><div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="cyWok">ตกลง</button></div>');
     $('mCancel').onclick = closeModal;
     $('cyWok').onclick = function () { Array.prototype.forEach.call(document.querySelectorAll('.cyW'), function (c) { var x = L[c.value]; if (c.checked === has(x)) return; setOwn(x.wh, c.checked ? row(x).owners.concat(name) : row(x).owners.filter(function (n) { return n !== name; })); }); closeModal(); paintSet(); };
   }

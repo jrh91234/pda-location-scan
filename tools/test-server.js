@@ -240,7 +240,8 @@ console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.
   assert.deepStrictEqual([...r.whs.map(x => x.wh + ':' + x.n)], [W2 + ':68', W1 + ':52'], 'เฉพาะคลังที่มีช่อง และนับเฉพาะของในช่อง');
   poll(); poll(); assert.strictEqual(e.sheets.CycleTasks.length, 7, 'วันเดียวกันไม่แจกซ้ำ');
   let t = as('ก้อย', 'getCycleTasks').tasks; assert.strictEqual(t.length, 2); assert(t.every(x => !('sys' in x) && !('q' in x) && x.due === '2026-12-23'));
-  assert.strictEqual(as('ขวัญ', 'getCycleTasks').tasks.length, 2); assert.strictEqual(as('คิม', 'getCycleTasks').tasks.length, 2);
+  assert.strictEqual(as('ขวัญ', 'getCycleTasks').tasks.length, 4, 'คลังละ 1 คนต่อวัน'); assert.strictEqual(as('คิม', 'getCycleTasks').tasks.length, 0);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(as('คิม', 'getCycleTasks').duty)), [{ wh: W2, who: 'ขวัญ' }]); { const x = e.call('getCycleSettings', PIN).whs.find(y => y.wh === W2); assert.deepStrictEqual([x.now.join(), x.next], ['ขวัญ', 'คิม']); }
   assert.throws(() => e.call('saveCycleCounts', [{ id: t[0].id, n: 1, qty: 1 }]), /PIN/);
   const put = (n, id, k, q) => as(n, 'saveCycleCounts', [{ id, n: k, qty: q }], 'd').tasks[0];
   assert(/ก้อย/.test(put('ขวัญ', t[0].id, 1, 100).err)); [-1, '', 'x', null].forEach(q => assert(put('ก้อย', t[0].id, 1, q).err));
@@ -249,18 +250,18 @@ console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.
   c = put('ก้อย', t[1].id, 1, 90); assert.strictEqual(c.st, 'recount', 'ส่งครั้งที่ 1 ซ้ำ ไม่กลายเป็นนับซ้ำ');
   c = put('ก้อย', t[1].id, 2, 90); assert.strictEqual(c.st, 'diff'); assert.strictEqual(c.sys, 100);
   assert.throws(() => as('ขวัญ', 'saveCycleCause', t[1].id, 'ของอยู่ผิดช่อง', ''), /ก้อย/); assert.throws(() => as('ก้อย', 'saveCycleCause', t[1].id, 'อื่น ๆ', ''), /รายละเอียด/);
-  const kv = as('ขวัญ', 'getCycleTasks').tasks; assert.strictEqual(put('ขวัญ', kv[0].id, 1, 99).st, 'recount'); assert.strictEqual(put('ขวัญ', kv[0].id, 2, 100).st, 'ok'); // อีก 1 งานไม่ได้นับ
+  const kv = as('ขวัญ', 'getCycleTasks').tasks; assert.strictEqual(put('ขวัญ', kv[0].id, 1, 99).st, 'recount'); assert.strictEqual(put('ขวัญ', kv[0].id, 2, 100).st, 'ok'); // อีก 3 งานยังไม่ได้นับ
   assert.throws(() => e.call('getCycleKpi', '2026-12'), /PIN/); const K = (n, p) => as(n, 'getCycleKpi', '2026-12', p);
-  assert.deepStrictEqual([...K('ก้อย').people.map(p => p.name)], ['ก้อย'], 'พนักงานเห็นเฉพาะตัวเอง'); assert.strictEqual(K('', PIN).people.length, 3);
-  let g = K('ขวัญ').people[0]; assert.deepStrictEqual([g.due, g.done, g.tn, g.td, g.over], [1, 1, 2, 1, 0], 'งานวันนี้ที่ยังไม่นับ ยังไม่หักคะแนน');
+  assert.deepStrictEqual([...K('ก้อย').people.map(p => p.name)], ['ก้อย'], 'พนักงานเห็นเฉพาะตัวเอง'); assert.strictEqual(K('', PIN).people.length, 2);
+  let g = K('ขวัญ').people[0]; assert.deepStrictEqual([g.due, g.done, g.tn, g.td, g.over], [1, 1, 4, 1, 0], 'งานวันนี้ที่ยังไม่นับ ยังไม่หักคะแนน');
   now = Date.parse('2026-12-24T07:50:00+07:00'); poll(); assert.strictEqual(e.sheets.CycleTasks.length, 7, 'ก่อน 08:00 ยังเป็นวันทำงานเดิม');
-  assert.strictEqual(put('คิม', as('คิม', 'getCycleTasks').tasks[0].id, 1, 100).st, 'ok'); // กะดึก ยังทันกำหนด
+  assert.strictEqual(put('ขวัญ', kv[1].id, 1, 100).st, 'ok'); // กะดึก ยังทันกำหนด
   now = Date.parse('2026-12-24T08:10:00+07:00'); poll(); assert.strictEqual(e.sheets.CycleTasks.length, 13);
   const H = e.get('CYC_HEADERS'), key = x => x[3] + x[4] + x[5]; assert.strictEqual(new Set(e.sheets.CycleTasks.slice(1).map(key)).size, 12, 'วันถัดไปได้รายการใหม่ ไม่ซ้ำ'); assert(H[3] === 'warehouse');
-  g = K('ขวัญ').people[0]; assert.deepStrictEqual([g.due, g.done, g.ontime, g.ok, g.over, g.pT, g.pA, g.pF, g.score], [2, 1, 1, 1, 1, 50, 100, 100, 75]);
-  g = K('คิม').people[0]; assert.deepStrictEqual([g.due, g.ontime], [2, 1]);
+  g = K('ขวัญ').people[0]; assert.deepStrictEqual([g.due, g.done, g.ontime, g.ok, g.over, g.pT, g.pA, g.pF, g.score], [4, 2, 2, 2, 2, 50, 100, 100, 75]);
+  assert.strictEqual(as('คิม', 'getCycleTasks').tasks.length, 4, 'วันถัดไปสลับคน'); assert.strictEqual(e.sheets.CycleTasks.slice(7).filter(x => x[3] === W2 && x[9] !== 'คิม').length, 0);
   as('ก้อย', 'saveCycleCause', t[1].id, 'ของอยู่ผิดช่อง', 'x'); g = K('ก้อย').people[0]; assert.deepStrictEqual([g.pT, g.pA, g.pF, g.score], [100, 50, 100, 85]);
-  assert.strictEqual(e.call('adminVoidCycle', 'ขวัญ', '2026-12-23', '2026-12-23', 'ลา', 'a', PIN).n, 1); assert.strictEqual(K('ขวัญ').people[0].score, 100);
+  assert.strictEqual(e.call('adminVoidCycle', 'ขวัญ', '2026-12-23', '2026-12-23', 'ลา', 'a', PIN).n, 2); assert.strictEqual(K('ขวัญ').people[0].score, 100);
   r = e.call('adminSaveCycle', { whs: { [W1]: { on: true, days: 26, owners: ['คิม'] }, [W2]: { on: false, days: 17, owners: ['ขวัญ'] } } }, 'a', PIN); assert.strictEqual(r.added, 0); assert.strictEqual(r.moved, 2 + 4);
   assert.strictEqual(as('ก้อย', 'getCycleTasks').tasks.filter(x => x.st === 'open').length, 0); assert.strictEqual(as('คิม', 'getCycleTasks').tasks.filter(x => x.wh === W1).length, 2);
   let n = e.sheets.CycleTasks.length; now = Date.parse('2026-12-25T09:00:00+07:00'); poll(); assert.strictEqual(e.sheets.CycleTasks.length, n, 'วันหยุดบริษัทไม่แจก'); now = Date.parse('2026-12-27T09:00:00+07:00'); poll(); assert.strictEqual(e.sheets.CycleTasks.length, n, 'วันอาทิตย์ไม่แจก');
@@ -278,6 +279,15 @@ console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.
     assert.strictEqual(K('คิม').found.length, 0); assert.strictEqual(e.call('getCycleKpi', '2026-12', PIN).found.length, 1); assert.deepStrictEqual(K('ก้อย').people.map(g => g.score), sc, 'ไม่กระทบคะแนน');
     assert.throws(() => as('คิม', 'saveCycleFoundDone', 'f1', 'อื่น ๆ', 'x'), /แจ้งโดย/); assert.throws(() => as('ก้อย', 'saveCycleFoundDone', 'f1', 'อื่น ๆ', ''), /รายละเอียด/);
     assert.strictEqual(e.call('saveCycleFoundDone', 'f1', 'ย้ายไปช่องที่ถูกแล้ว', '', PIN, 'หน').dby, 'หน'); assert.strictEqual(as('ก้อย', 'getCycleTasks').found.length, 0);
+  }
+  { // 3 คนสลับวันละคน ข้ามวันหยุดก็ยังได้คิวเท่ากัน · เปลี่ยนคนกลางวัน = ย้ายทั้งคลังให้คนเดียว
+    const from = e.sheets.CycleTasks.length; e.call('adminSaveCycle', { whs: { [W2]: { on: true, days: 17, owners: ['ก้อย', 'ขวัญ', 'คิม'] } } }, 'a', PIN);
+    for (let d = 0; d < 21; d++) { now += 86400000; poll(); }
+    const by = {}; e.sheets.CycleTasks.slice(from).filter(x => x[3] === W2).forEach(x => { (by[x[0]] = by[x[0]] || new Set()).add(x[9]); });
+    const seq = Object.keys(by).sort().map(k => { assert.strictEqual(by[k].size, 1, 'คลังละ 1 คนต่อวัน'); return [...by[k]][0]; }), cnt = {}; seq.forEach(n => { cnt[n] = (cnt[n] || 0) + 1; });
+    assert(seq.length >= 15 && Object.keys(cnt).length === 3 && Math.max(...Object.values(cnt)) - Math.min(...Object.values(cnt)) <= 1, JSON.stringify(cnt)); seq.forEach((n, i) => assert(!i || n !== seq[i - 1], 'ไม่ซ้ำคนเดิมวันติดกัน'));
+    const last = e.sheets.CycleTasks.filter(x => x[3] === W2).pop(), rest = ['ก้อย', 'ขวัญ', 'คิม'].filter(n => n !== last[9]); e.call('adminSaveCycle', { whs: { [W2]: { on: true, days: 17, owners: rest } } }, 'a', PIN);
+    const mv = new Set(e.sheets.CycleTasks.filter(x => x[3] === W2 && x[0] === last[0]).map(x => x[9])); assert.strictEqual(mv.size, 1); assert(rest.includes([...mv][0]));
   }
   assert(e.sheets.CycleTasks.slice(1).every(x => x.length === H.length && typeof x[11] === 'string'));
   console.log('PASS Cycle count · แจก ' + (e.sheets.CycleTasks.length - 1) + ' งาน');
