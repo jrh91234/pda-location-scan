@@ -116,7 +116,7 @@ function saleHandleScan(raw) {
 }
 function salePickPart(code) { // พิมพ์หาพาร์ทเอง (ไม่มี QR)
   var id = uid();
-  SALE.draft = { scan_id: id, qr_raw: ['MANUAL', code, '', '', '', id.slice(0, 8)].join('|'), part_code: code, lot_no: '', qty: '', unit: '', pkg_ref: '', scanned_at: new Date().toISOString(), photos: [] };
+  SALE.draft = { scan_id: id, qr_raw: ['MANUAL', code, '', '', '', id.slice(0, 8)].join('|'), part_code: code, lot_no: '', qty: '', unit: kdUnitOf(code), pkg_ref: '', scanned_at: new Date().toISOString(), photos: [] };
   renderSaleDraft(); beep(true);
   saleSetMsg('warn', 'เลือก <b>' + esc(code) + '</b> แล้ว — ใส่จำนวน แล้วกด <b>บันทึกขึ้นรถ</b>');
   saleEditQty(null);
@@ -163,7 +163,7 @@ function saleCamEach(text) {
   if (dup) { beep(false); return { cls: 'err', html: '⚠ ' + esc(d.part_code) + ' — ' + saleDupText(dup) }; }
   var it = saleCommit(d);
   beep(true);
-  return { cls: 'ok', html: '✔ <b>' + esc(it.part_code) + '</b>' + (it.qty !== '' ? ' × ' + esc(fmtQty(it.qty, it.unit)) : '') + ' → 🚚 ' + esc(saleTruckName(it.truck)) };
+  return { cls: 'ok', html: '✔ <b>' + esc(it.part_code) + '</b>' + (it.qty !== '' ? ' × ' + esc(fmtQty(it.qty, kdU(it))) : '') + ' → 🚚 ' + esc(saleTruckName(it.truck)) };
 }
 
 // ---------- รายการรอบันทึก ----------
@@ -175,7 +175,7 @@ function renderSaleDraft() {
   el.innerHTML = '<section class="draft-card' + (dup && !d.dupOk ? ' bad' : '') + '">' +
     '<div class="draft-head"><span>สแกนแล้ว · ยังไม่บันทึก</span><button class="link" id="sdCancel">ยกเลิก</button></div>' +
     '<div class="draft-part">' + esc(d.part_code || d.qr_raw) + '</div>' +
-    saleLines(d, '<button class="qty-btn" id="sdQty">' + (d.qty !== '' ? esc(fmtQty(d.qty, d.unit)) : 'ใส่จำนวน') + ' ✏️</button>',
+    saleLines(d, '<button class="qty-btn" id="sdQty">' + (d.qty !== '' ? esc(fmtQty(d.qty, kdU(d))) : 'ใส่จำนวน') + ' ✏️</button>',
       SALE.truck ? '🚚 <b>' + esc(saleTruckName(SALE.truck)) + '</b> <span class="muted small">(จะบันทึกขึ้นรถคันนี้)</span>' : '<span class="muted">ยังไม่เลือกรถ</span>') +
     '<div class="draft-photo"><button type="button" class="btn small" id="sdCam">📷 ถ่ายรูปแนบ</button> ' + photoChip(d.scan_id, d) + '</div>' +
     '<input id="sdNote" class="field" maxlength="150" placeholder="หมายเหตุ (ไม่บังคับ) เช่น เลขบิล / ลูกค้า" value="' + esc(d.note || '') + '">' +
@@ -205,7 +205,7 @@ function saleSave() {
   var it = saleCommit(d);
   SALE.draft = null; renderSaleDraft();
   beep(true);
-  saleSetMsg('ok', '✔ ขึ้นรถ <b>' + esc(it.part_code) + '</b>' + (it.qty !== '' ? ' × ' + esc(fmtQty(it.qty, it.unit)) : '') + ' → 🚚 <b>' + esc(saleTruckName(it.truck)) + '</b>');
+  saleSetMsg('ok', '✔ ขึ้นรถ <b>' + esc(it.part_code) + '</b>' + (it.qty !== '' ? ' × ' + esc(fmtQty(it.qty, kdU(it))) : '') + ' → 🚚 <b>' + esc(saleTruckName(it.truck)) + '</b>');
   focusScan();
 }
 function saleCommit(d) {
@@ -222,8 +222,8 @@ function saleEditQty(id) {
   var r = id ? (saleFindRecent(id) || saleSrvRow(id)) : SALE.draft; if (!r) return;
   var saved = id && r.status !== 'pending';
   openModal('<h3>✏️ จำนวน · ' + esc(r.part_code) + '</h3>' +
-    '<label>จำนวน' + (r.unit ? ' (' + esc(r.unit) + ')' : '') + '</label><input id="sqQty" class="field" inputmode="decimal" autocomplete="off" value="' + esc(r.qty === '' ? '' : r.qty) + '" placeholder="เช่น 24 หรือ 10×24+5">' +
-    '<label>หน่วย</label><input id="sqUnit" class="field" maxlength="10" value="' + esc(r.unit || '') + '" placeholder="EA / kg / กล่อง"' + (saved ? ' disabled' : '') + '>' +
+    '<label>จำนวน' + (kdU(r) ? ' (' + esc(kdU(r)) + ')' : '') + '</label><input id="sqQty" class="field" inputmode="decimal" autocomplete="off" value="' + esc(r.qty === '' ? '' : r.qty) + '" placeholder="เช่น 24 หรือ 10×24+5">' +
+    '<label>หน่วย</label><input id="sqUnit" class="field" maxlength="10" value="' + esc(kdU(r)) + '" placeholder="EA / KG / กล่อง"' + (saved || kdUnitOf(r.part_code) ? ' disabled' : '') + '>' +
     (saved ? '<label>เหตุผลที่แก้</label><input id="sqNote" class="field" maxlength="150" placeholder="เช่น นับจริงไม่ตรงป้าย">' : '') +
     '<div class="actions"><button class="btn primary" id="sqOk">บันทึก</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
   $('mCancel').onclick = closeModal;
@@ -259,12 +259,12 @@ function saleDelete(id) {
   var r = saleFindRecent(id) || saleSrvRow(id); if (!r) return;
   if (r.status === 'pending' || r.status === 'duplicate' || r.status === 'error') {
     if (r.status === 'pending' && SALE.syncing) { toast('กำลังส่งข้อมูล รอสักครู่แล้วลองใหม่'); return; }
-    confirmModal('ลบรายการนี้ออก?', '<b>' + esc(r.part_code) + '</b>' + (r.qty !== '' ? ' × ' + esc(fmtQty(r.qty, r.unit)) : '') + ' (ยังไม่ได้ส่งขึ้นระบบ)', 'ลบออก', function () {
+    confirmModal('ลบรายการนี้ออก?', '<b>' + esc(r.part_code) + '</b>' + (r.qty !== '' ? ' × ' + esc(fmtQty(r.qty, kdU(r))) : '') + ' (ยังไม่ได้ส่งขึ้นระบบ)', 'ลบออก', function () {
       S.saleRecent = S.saleRecent.filter(function (x) { return x.scan_id !== id; }); saleSaveRecent(); renderSaleParts();
     });
     return;
   }
-  openModal('<h3>ลบรายการขึ้นรถ?</h3><p><b>' + esc(r.part_code) + '</b>' + (r.qty !== '' ? ' × ' + esc(fmtQty(r.qty, r.unit)) : '') + ' · 🚚 ' + esc(saleTruckName(r.truck)) + '</p>' +
+  openModal('<h3>ลบรายการขึ้นรถ?</h3><p><b>' + esc(r.part_code) + '</b>' + (r.qty !== '' ? ' × ' + esc(fmtQty(r.qty, kdU(r))) : '') + ' · 🚚 ' + esc(saleTruckName(r.truck)) + '</p>' +
     '<label>เหตุผล</label><input id="sdReason" class="field" maxlength="150" placeholder="เช่น สแกนผิดคัน / ไม่ได้ขึ้นรถจริง">' +
     '<div class="actions"><button class="btn danger" id="sdDelOk">ลบ</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
   $('mCancel').onclick = closeModal;
@@ -362,7 +362,7 @@ function saleSumHtml(rows) {
   rows.forEach(function (r) {
     if (r.status === 'duplicate' || r.status === 'error' || r.status === 'deleted') return;
     n++;
-    var k = r.part_code + '|' + (r.unit || ''), s = sum[k] || (sum[k] = { part: r.part_code, unit: r.unit || '', n: 0, qty: 0 });
+    var k = r.part_code + '|' + kdU(r), s = sum[k] || (sum[k] = { part: r.part_code, unit: kdU(r), n: 0, qty: 0 });
     s.n++; if (typeof r.qty === 'number') s.qty += r.qty;
   });
   var keys = Object.keys(sum).sort();
@@ -386,10 +386,10 @@ function renderSaleList() {
     var extra = r.status === 'duplicate' && r.existing ? '<div class="dup">⚠ ' + saleDupText(r.existing) +
         ' <button class="btn small" data-sdup="' + esc(r.scan_id) + '">➕ คนละกล่อง ส่งใหม่ (1/2)</button></div>'
       : r.status === 'error' && r.error ? '<div class="dup">' + esc(r.error) + '</div>' : '';
-    if (r.qty_original !== '' && r.qty_original != null && r.qty_original !== r.qty) extra += '<div class="small muted">✏️ แก้จาก ' + esc(fmtQty(r.qty_original, r.unit)) + (r.edited_by ? ' โดย ' + esc(r.edited_by) : '') + (r.edit_note ? ' · ' + esc(r.edit_note) : '') + '</div>';
+    if (r.qty_original !== '' && r.qty_original != null && r.qty_original !== r.qty) extra += '<div class="small muted">✏️ แก้จาก ' + esc(fmtQty(r.qty_original, kdU(r))) + (r.edited_by ? ' โดย ' + esc(r.edited_by) : '') + (r.edit_note ? ' · ' + esc(r.edit_note) : '') + '</div>';
     return '<div class="row st-' + r.status + '"><div class="row-main">' +
       '<div class="row-top"><span class="part"><b>' + esc(r.part_code || r.qr_raw) + '</b></span><span class="tag ' + r.status + '">' + (STATUS_TEXT[r.status] || r.status) + '</span></div>' +
-      saleLines(Object.assign({}, r, { location: '' }), editable ? '<button class="qty-btn" data-sqty="' + esc(r.scan_id) + '">' + (r.qty !== '' ? esc(fmtQty(r.qty, r.unit)) : 'ใส่จำนวน') + ' ✏️</button>' : undefined, '🚚 ' + esc(saleTruckName(r.truck))) +
+      saleLines(Object.assign({}, r, { location: '' }), editable ? '<button class="qty-btn" data-sqty="' + esc(r.scan_id) + '">' + (r.qty !== '' ? esc(fmtQty(r.qty, kdU(r))) : 'ใส่จำนวน') + ' ✏️</button>' : undefined, '🚚 ' + esc(saleTruckName(r.truck))) +
       '<div class="row-sub muted small"><span>🕘 ' + hhmm(r.scanned_at) + '</span>' + (r.scanned_by ? '<span>👤 ' + esc(r.scanned_by) + '</span>' : '') + (r.mine ? '' : '<span>📱 เครื่องอื่น</span>') + photoChip(r.scan_id, r) + '</div>' + extra +
       '</div><div class="row-actions">' +
       (editable ? '<button class="btn small" data-cam="' + esc(r.scan_id) + '" aria-label="ถ่ายรูป">📷</button>' : '') +
@@ -449,14 +449,14 @@ function saleExportAsk() {
       var list = rows.map(function (r) {
         var b = bomInfo(r.part_code) || {};
         return { 'วันทำงาน': r.work_date, 'รถคันที่': r.truck, 'วันเวลาสแกน': r.scanned_at, 'รหัสสินค้า': r.part_code, 'Child Item Name': b.name || partNameSpec(r.part_code)[0] || '', 'Specification': b.spec || '',
-          'Lot': r.lot_no || (r.qr_raw ? parseQr(r.qr_raw).lot_no : '') || '', 'Pkg': r.pkg_ref || (r.qr_raw ? parseQr(r.qr_raw).pkg_ref : '') || '', 'จำนวน': r.qty, 'หน่วย': r.unit, 'ผู้สแกน': r.scanned_by, 'เครื่อง': r.device, 'สถานะ': r.status === 'deleted' ? 'ลบแล้ว' : 'ใช้งาน',
+          'Lot': r.lot_no || (r.qr_raw ? parseQr(r.qr_raw).lot_no : '') || '', 'Pkg': r.pkg_ref || (r.qr_raw ? parseQr(r.qr_raw).pkg_ref : '') || '', 'จำนวน': r.qty, 'หน่วย': kdU(r), 'ผู้สแกน': r.scanned_by, 'เครื่อง': r.device, 'สถานะ': r.status === 'deleted' ? 'ลบแล้ว' : 'ใช้งาน',
           'จำนวนรูป': (r.photos || []).length, 'หมายเหตุ': r.note, 'ยอดเดิม': r.qty_original, 'แก้ไขโดย': r.edited_by, 'แก้ไขเมื่อ': r.edited_at, 'เหตุผลแก้ไข': r.edit_note,
           'ลบโดย': r.deleted_by, 'ลบเมื่อ': r.deleted_at, 'เหตุผลลบ': r.delete_reason, 'QR': r.qr_raw, 'scan_id': r.scan_id };
       });
       var sum = {};
       rows.forEach(function (r) {
         if (r.status === 'deleted') return;
-        var k = r.work_date + '|' + r.truck + '|' + r.part_code + '|' + r.unit, s = sum[k] || (sum[k] = { d: r.work_date, t: r.truck, p: r.part_code, u: r.unit, n: 0, q: 0 });
+        var k = r.work_date + '|' + r.truck + '|' + r.part_code + '|' + kdU(r), s = sum[k] || (sum[k] = { d: r.work_date, t: r.truck, p: r.part_code, u: kdU(r), n: 0, q: 0 });
         s.n++; if (typeof r.qty === 'number') s.q += r.qty;
       });
       var srows = Object.keys(sum).sort().map(function (k) {
