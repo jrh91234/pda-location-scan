@@ -223,7 +223,9 @@ console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.
   const e = load(NOW), PIN = '4321', W1 = 'Raw Material Warehouse', W2 = 'Purchased parts warehouse';
   let now = Date.parse('2026-12-23T08:05:00+07:00'); // พุธ
   e.box.Date = class extends Date { constructor(...a) { a.length ? super(...a) : super(now); } static now() { return now; } };
-  const inv = []; for (let i = 0; i < 120; i++) for (let l = 0; l < 2; l++) inv.push({ partCode: 'P' + String(i).padStart(3, '0'), partName: 'n' + i, warehouse: i < 52 ? W1 : W2, storage: i % 3 ? 'AA-01-' + String(i % 30 + 1).padStart(2, '0') + 'A' : 'Public area', unit: i < 10 ? 'KG' : 'EA', onHandQty: 50, lotNumber: 'L' + l });
+  const inv = []; for (let i = 0; i < 120; i++) for (let l = 0; l < 2; l++) inv.push({ partCode: 'P' + String(i).padStart(3, '0'), partName: 'n' + i, warehouse: i < 52 ? W1 : W2, storage: 'AA-01-' + String(i % 30 + 1).padStart(2, '0') + 'A', unit: i < 10 ? 'KG' : 'EA', onHandQty: 50, lotNumber: 'L' + l });
+  // ของที่ไม่มีช่อง: ต้องไม่ถูกแจกให้นับ และคลังที่ไม่มีช่องเลยต้องไม่ขึ้นในหน้ามอบหมาย
+  for (let i = 0; i < 30; i++) ['Public area', '', 'HACHI CO., LTD.'].forEach(st => [W1, 'Scrap Warehouse'].forEach(w => inv.push({ partCode: 'X' + i, partName: 'x', warehouse: w, storage: st, unit: 'EA', onHandQty: 5, lotNumber: 'L' })));
   let snap = 0, fetches = 0;
   e.box.UrlFetchApp = { fetch: () => { fetches++; return { getResponseCode: () => 200, getContentText: () => 'window.X = ' + JSON.stringify({ snapshotAt: new Date(now - 60000 + snap).toISOString(), inventory: inv }) + ';' }; } };
   e.box.Utilities.DigestAlgorithm = {}; e.sheets.KingdeeSnap = [['key']]; const poll = () => { snap++; e.get('cycDaily_')(JSON.parse(e.box.UrlFetchApp.fetch().getContentText().slice(11, -1))); };
@@ -235,6 +237,7 @@ console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.
   assert.throws(() => e.call('adminSaveCycle', { w: [50, 30, 30] }, 'a', PIN), /100/); assert.throws(() => e.call('adminSaveCycle', {}, 'a', '1'), /รหัส/);
   let r = e.call('adminSaveCycle', { whs: { [W1]: { on: true, days: 26, owners: ['ก้อย'] }, [W2]: { on: true, days: 17, owners: ['ขวัญ', 'คิม'] } }, tol: 0, tolKg: 1, hol: ['2026-12-25'] }, 'a', PIN);
   assert.strictEqual(r.added, 2 + 4); assert.deepStrictEqual([...e.call('getUserList').users.map(u => u.whs[0])], [W1, W2, W2]);
+  assert.deepStrictEqual([...r.whs.map(x => x.wh + ':' + x.n)], [W2 + ':68', W1 + ':52'], 'เฉพาะคลังที่มีช่อง และนับเฉพาะของในช่อง');
   poll(); poll(); assert.strictEqual(e.sheets.CycleTasks.length, 7, 'วันเดียวกันไม่แจกซ้ำ');
   let t = as('ก้อย', 'getCycleTasks').tasks; assert.strictEqual(t.length, 2); assert(t.every(x => !('sys' in x) && !('q' in x) && x.due === '2026-12-23'));
   assert.strictEqual(as('ขวัญ', 'getCycleTasks').tasks.length, 2); assert.strictEqual(as('คิม', 'getCycleTasks').tasks.length, 2);
@@ -264,6 +267,7 @@ console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.
   now = Date.parse('2026-12-28T13:00:00+07:00'); poll(); assert.strictEqual(e.sheets.CycleTasks.length, n + 2); assert.strictEqual(e.sheets.CycleTasks[n][2], '2026-12-29', 'แจกหลังเที่ยง = ครบกำหนดวันถัดไป');
   for (let d = 0; d < 40; d++) { now += 86400000; poll(); if (d === 20) tok['คิม'] = e.call('userLogin', 'คิม', '1234', 'd').token; as('คิม', 'getCycleTasks').tasks.filter(x => x.st === 'open').forEach(x => put('คิม', x.id, 1, 100)); }
   const seen = new Set(e.sheets.CycleTasks.slice(1).filter(x => x[3] === W1 && /^(ok|closed)$/.test(x[10])).map(key)); assert.strictEqual(seen.size, 52, 'ครบทุกรายการของคลังภายในรอบ');
+  assert(e.sheets.CycleTasks.slice(1).every(x => /^AA-01-/.test(x[4])), 'ไม่แจกของที่ไม่มีช่อง');
   assert(e.sheets.CycleTasks.slice(1).every(x => x.length === H.length && typeof x[11] === 'string'));
   console.log('PASS Cycle count · แจก ' + (e.sheets.CycleTasks.length - 1) + ' งาน');
 }
