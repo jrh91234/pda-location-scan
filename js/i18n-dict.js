@@ -9561,4 +9561,18 @@ window.I18N_DICT = {
 "⚠ โอนแล้ว": ["⚠ Transferred","⚠ 已转入"],
 "แล้วหยุด:": ["then stopped:","后停止："],
 "กด \"ดูตัวอย่าง\" เพื่อโอนช่องที่เหลือต่อ (ช่องที่โอนแล้วไม่ซ้ำ)": ["Press \"Preview\" to continue with the remaining bins (already transferred bins are not repeated)","按“预览”继续转入其余库位（已转入的不会重复）"],
+// แท็บ Kingdee: Kingdee อย่างเดียว
+"Kingdee + ผังแอป": ["Kingdee + app map", "Kingdee + 应用库位图"],
+"📦 Kingdee อย่างเดียว": ["📦 Kingdee only", "📦 仅 Kingdee"],
+"มีของ / ว่าง": ["Stocked / empty", "有货 / 空"],
+"แสดงเฉพาะข้อมูล Kingdee — ซ่อนข้อมูลจากผังแอปแล้ว": ["Showing Kingdee data only — app map data hidden", "仅显示 Kingdee 数据 — 已隐藏应用库位图数据"],
+"แสดงข้อมูลผังแอปเทียบกับ Kingdee แล้ว": ["Showing app map data compared with Kingdee", "已显示应用库位图与 Kingdee 的对比"],
+"· 📦 ไม่แสดงข้อมูลจากผังแอป": ["· 📦 App map data hidden", "· 📦 不显示应用库位图数据"],
+"ใช้แล้ว = มีของใน Kingdee · ไม่นับ Public area": ["Used = has stock in Kingdee · Public area not counted", "已用 = Kingdee 有货 · 不含 Public area"],
+"เช็คจากยอด Kingdee อย่างเดียว": ["Checked against Kingdee stock only", "仅按 Kingdee 库存检查"],
+"ตัวเลขในช่อง = จำนวนรายการใน Kingdee (ถ้ามากกว่า 1) · แตะช่องเพื่อดูยอด Kingdee": ["Number in a bin = items in Kingdee (if more than 1) · tap a bin to see Kingdee stock", "库位数字 = Kingdee 中的项目数（大于 1 时）· 点击库位查看 Kingdee 库存"],
+"— ยอดจาก Kingdee อย่างเดียว (ซ่อนข้อมูลจากผังแอป)": ["— Kingdee stock only (app map data hidden)", "— 仅 Kingdee 库存（已隐藏应用库位图数据）"],
+"Kingdee ไม่มีของในช่องนี้": ["Kingdee has no stock in this bin", "Kingdee 此库位无货"],
+"📥📤 ประวัติรับเข้า / จ่ายออก (Kingdee)": ["📥📤 In / out history (Kingdee)", "📥📤 入库 / 出库记录 (Kingdee)"],
+"ยังไม่มีประวัติรับเข้า / จ่ายออกของช่องนี้ใน Kingdee": ["No in / out history for this bin in Kingdee yet", "此库位在 Kingdee 暂无入库 / 出库记录"],
 };
