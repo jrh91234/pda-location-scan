@@ -326,7 +326,10 @@ function geoGuard_(geo) {
 // ทะเบียนผู้ใช้: ชื่อ/รหัสพนักงาน + PIN (เก็บแบบ hash) + สิทธิ์ staff/lead/admin + เปิด/ปิดใช้งาน
 // แอดมินเปิด "บังคับล็อกอิน" แล้ว → ต้องเลือกชื่อ + ใส่ PIN ก่อนใช้แอป · เซิร์ฟเวอร์ไม่รับการบันทึกที่ไม่มี token
 const USER_SHEET = 'Users';
-const USER_HEADERS = ['name', 'pin_hash', 'role', 'active', 'created_at', 'created_by', 'last_at', 'last_device', 'note', 'pin_at'];
+const USER_HEADERS = ['name', 'pin_hash', 'role', 'active', 'created_at', 'created_by', 'last_at', 'last_device', 'note', 'pin_at', 'whs'];
+// whs = คลังที่รับผิดชอบ (หลายคลังคั่นด้วย |) · คลังหนึ่งมีผู้รับผิดชอบได้หลายคน
+function userWhs_(v) { return String(v || '').split('|').map(function (x) { return x.trim(); }).filter(function (x) { return x; }); }
+function userWhsText_(a) { const seen = {}; return (Array.isArray(a) ? a : userWhs_(a)).map(function (x) { return clean_(x, 80); }).filter(function (x) { if (!x || seen[x]) return false; seen[x] = 1; return true; }).slice(0, 30).join('|'); }
 const USER_ROLES = { staff: 1, lead: 1, admin: 1 };
 const USER_TOKEN_DAYS = 30;
 function userSheet_() {
@@ -337,6 +340,12 @@ function userSheet_() {
     sh.getRange(1, 1, sh.getMaxRows(), USER_HEADERS.length).setNumberFormat('@');
     sh.getRange(1, 1, 1, USER_HEADERS.length).setValues([USER_HEADERS]);
     sh.setFrozenRows(1);
+  } else if (sh.getMaxColumns() >= USER_HEADERS.length && !sh.getRange(1, USER_HEADERS.length).getValue()) { // ชีตเดิม → เพิ่มหัวคอลัมน์ที่เพิ่มทีหลัง
+    sh.getRange(1, USER_HEADERS.length).setValue(USER_HEADERS[USER_HEADERS.length - 1]);
+    sh.getRange(2, USER_HEADERS.length, sh.getMaxRows() - 1, 1).setNumberFormat('@');
+  } else if (sh.getMaxColumns() < USER_HEADERS.length) {
+    sh.insertColumnsAfter(sh.getMaxColumns(), USER_HEADERS.length - sh.getMaxColumns());
+    sh.getRange(1, USER_HEADERS.length).setValue(USER_HEADERS[USER_HEADERS.length - 1]);
   }
   return sh;
 }
@@ -364,7 +373,7 @@ function userToken_(name, role) {
   return body + '|' + userHash_(userSecret_() + '|tok|' + body).slice(0, 32);
 }
 function usersRequired_() { return PropertiesService.getScriptProperties().getProperty('USERS_REQUIRED') === '1'; }
-function userPub_(u) { return { name: u.name, role: u.role || 'staff', active: u.active !== '0', has_pin: !!u.pin_hash, created_at: u.created_at, created_by: u.created_by, last_at: u.last_at, last_device: u.last_device, note: u.note }; }
+function userPub_(u) { return { name: u.name, role: u.role || 'staff', active: u.active !== '0', has_pin: !!u.pin_hash, created_at: u.created_at, created_by: u.created_by, last_at: u.last_at, last_device: u.last_device, note: u.note, whs: userWhs_(u.whs) }; }
 function userActiveMap_() { // ชื่อ → role (เฉพาะที่เปิดใช้) · แคช 60 วินาที
   const c = CacheService.getScriptCache(), hit = c.get('users_act');
   if (hit) return JSON.parse(hit);
@@ -385,7 +394,7 @@ function userAdmin_(pin) { if (String(pin || '') !== COUNT_ADMIN_PIN) throw new 
 
 /** รายชื่อสำหรับหน้าเข้าสู่ระบบ (ไม่มี PIN) */
 function getUserList() {
-  return { required: usersRequired_(), users: userRows_().filter(function (u) { return u.active !== '0'; }).map(function (u) { return { name: u.name, role: u.role || 'staff', has_pin: !!u.pin_hash }; }) };
+  return { required: usersRequired_(), users: userRows_().filter(function (u) { return u.active !== '0'; }).map(function (u) { return { name: u.name, role: u.role || 'staff', has_pin: !!u.pin_hash, whs: userWhs_(u.whs) }; }) };
 }
 /** เข้าสู่ระบบ: ชื่อ + PIN · ผู้ใช้ที่ยังไม่มี PIN (นำเข้า/รีเซ็ต) → newPin = ตั้ง PIN ครั้งแรก */
 function userLogin(name, pin, device, newPin) {
@@ -403,14 +412,14 @@ function userLogin(name, pin, device, newPin) {
     } else if (userPinHash_(u.name, pin || newPin) !== u.pin_hash) throw new Error('PIN ไม่ถูกต้อง'); // รายชื่อในเครื่องเก่า (คิดว่ายังไม่มี PIN) → ใช้ค่าที่พิมพ์ตรวจเป็น PIN
     sh.getRange(u._row, col('last_at')).setValue(fmt_(new Date()));
     sh.getRange(u._row, col('last_device')).setValue(clean_(device, 60));
-    return { name: u.name, role: u.role || 'staff', token: userToken_(u.name, u.role) };
+    return { name: u.name, role: u.role || 'staff', token: userToken_(u.name, u.role), whs: userWhs_(u.whs) };
   } finally { lock.releaseLock(); }
 }
 function adminListUsers(pin) {
   userAdmin_(pin);
   return { required: usersRequired_(), users: userRows_().map(userPub_) };
 }
-/** เพิ่ม/แก้ผู้ใช้ · u = {name, role, active, note, pin?, reset_pin?, old_name?} */
+/** เพิ่ม/แก้ผู้ใช้ · u = {name, role, active, note, pin?, reset_pin?, old_name?, whs?: [คลัง…]} */
 function adminSaveUser(u, by, pin) {
   userAdmin_(pin);
   u = u || {};
@@ -425,13 +434,14 @@ function adminSaveUser(u, by, pin) {
     const dup = userFind_(rows, name);
     if (dup && dup !== cur) throw new Error('มีชื่อ ' + dup.name + ' อยู่แล้ว');
     if (!cur) {
-      sh.appendRow([name, newPin ? userPinHash_(name, newPin) : '', role, u.active === false ? '0' : '1', fmt_(new Date()), clean_(by, 60), '', '', clean_(u.note, 200), newPin ? fmt_(new Date()) : '']);
+      sh.appendRow([name, newPin ? userPinHash_(name, newPin) : '', role, u.active === false ? '0' : '1', fmt_(new Date()), clean_(by, 60), '', '', clean_(u.note, 200), newPin ? fmt_(new Date()) : '', userWhsText_(u.whs)]);
     } else {
       const renamed = userKey_(cur.name) !== userKey_(name);
       sh.getRange(cur._row, col('name')).setValue(name);
       sh.getRange(cur._row, col('role')).setValue(role);
       sh.getRange(cur._row, col('active')).setValue(u.active === false ? '0' : '1');
       sh.getRange(cur._row, col('note')).setValue(clean_(u.note, 200));
+      if (u.whs !== undefined) sh.getRange(cur._row, col('whs')).setValue(userWhsText_(u.whs));
       if (newPin) { sh.getRange(cur._row, col('pin_hash')).setValue(userPinHash_(name, newPin)); sh.getRange(cur._row, col('pin_at')).setValue(fmt_(new Date())); }
       else if (u.reset_pin || renamed) { sh.getRange(cur._row, col('pin_hash')).setValue(''); sh.getRange(cur._row, col('pin_at')).setValue(''); } // PIN ผูกกับชื่อ → เปลี่ยนชื่อต้องตั้ง PIN ใหม่
     }
@@ -465,7 +475,7 @@ function adminImportUsers(names, by, pin) {
     (Array.isArray(names) ? names : []).slice(0, 1000).forEach(function (n) {
       n = clean_(n, 60); const k = userKey_(n);
       if (n.length < 2 || /^[=+\-@]/.test(n) || seen[k]) return;
-      seen[k] = 1; add.push([n, '', 'staff', '1', fmt_(new Date()), clean_(by, 60), '', '', 'นำเข้า', '']);
+      seen[k] = 1; add.push([n, '', 'staff', '1', fmt_(new Date()), clean_(by, 60), '', '', 'นำเข้า', '', '']);
     });
     if (add.length) { const sh = userSheet_(); sh.getRange(sh.getLastRow() + 1, 1, add.length, USER_HEADERS.length).setValues(add); }
     userCacheClear_();
