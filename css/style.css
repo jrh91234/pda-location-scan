@@ -336,7 +336,7 @@ button.loc-pill { border: 1px solid var(--blue); font-family: inherit; font-size
 @media (min-width: 1000px) {
   main.view-scan, main.view-manual { max-width: 1180px; }
   main.view-history { max-width: 1500px; }
-  main.view-map { max-width: none; padding: 14px 20px; display: grid; grid-template-columns: 380px minmax(0, 1fr); grid-template-rows: auto auto auto 1fr auto; column-gap: 18px; align-items: start; }
+  main.view-map { max-width: none; padding: 14px 20px; display: grid; grid-template-columns: var(--side-w, 380px) minmax(0, 1fr); grid-template-rows: auto auto auto 1fr auto; column-gap: 18px; align-items: start; }
   main.view-map > .map-top { grid-column: 1; grid-row: 1; position: sticky; top: 58px; padding: 0; max-height: calc(100vh - 68px); overflow-y: auto; }
   main.view-map > #mapRecent { grid-column: 1; grid-row: 2; }
   main.view-map > #mapLegend { grid-column: 1; grid-row: 3; align-self: start; }
@@ -918,7 +918,7 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 
 /* ===== เดสก์ท็อป: หน้า Kingdee / นับสต๊อก ให้เป็นระเบียบ อ่านง่าย (มือถือไม่เปลี่ยน) ===== */
 @media (min-width: 1000px) {
-  main.view-kd { grid-template-columns: 340px minmax(0, 1fr); column-gap: 22px; background: transparent; }
+  main.view-kd { grid-template-columns: var(--side-w, 340px) minmax(0, 1fr); column-gap: 22px; background: transparent; }
   /* แถบซ้าย: การ์ดเดียว มีเงา เลื่อนเอง ไม่ล้นจอ */
   main.view-kd > .map-top { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 14px 10px; box-shadow: 0 2px 10px rgba(15, 30, 60, .06); top: 66px; max-height: calc(100vh - 80px); scrollbar-width: thin; }
   main.view-kd > .map-top .kd-opts { border: 0; background: #f4f7fb; border-radius: 10px; }
@@ -950,7 +950,7 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
   main.view-kd .map-legend { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; margin-top: 6px; }
 }
 @media (min-width: 1500px) {
-  main.view-kd { grid-template-columns: 360px minmax(0, 1fr); }
+  main.view-kd { grid-template-columns: var(--side-w, 360px) minmax(0, 1fr); }
   main.view-kd > #mapOut { grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); }
   main.view-kd .cell { height: 38px; font-size: 14px; }
 }
@@ -1680,3 +1680,48 @@ body.sdb-full-on { overflow: hidden; }
 .kd-src { display: flex; margin: 8px 0; }
 .kd-src button { flex: 1; padding: 8px; white-space: nowrap; }
 .cell.kd-has, .lg.kd-has { background: #3b82f6; border-color: #2563eb; color: #fff; }
+
+/* ===== เดสก์ท็อป: ลากปรับความกว้างแถบซ้าย / ผังขวา (หน้า ผัง / Kingdee / นับสต๊อก) ===== */
+.side-split { position: fixed; z-index: 20; width: 14px; cursor: col-resize; touch-action: none; display: none; }
+.side-split::before { content: ''; position: absolute; left: 6px; top: 0; bottom: 0; width: 2px; border-radius: 2px; background: transparent; transition: background .12s; }
+.side-split::after { content: '⋮'; position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 14px; height: 44px; line-height: 44px; text-align: center; font-size: 16px; color: #8592a6; background: #fff; border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 1px 4px rgba(15,30,60,.12); }
+.side-split:hover::before, .side-split.on::before { background: var(--blue); }
+.side-split:hover::after, .side-split.on::after { color: #fff; background: var(--blue); border-color: var(--blue); }
+body.side-dragging { cursor: col-resize; -webkit-user-select: none; user-select: none; }
+body.side-dragging * { cursor: col-resize !important; }
+@media (min-width: 1000px) { body.has-side-split .side-split { display: block; } }
+body.tv-mode .side-split { display: none !important; }
+
+/* ===== 🏭 คลังของฉัน ===== */
+.mw-head .mw-title { font-size: 18px; margin-bottom: 6px; }
+.mw-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.mw-tab { border: 2px solid var(--whc, #1565c0); background: #fff; color: var(--whc, #1565c0); border-radius: 10px; padding: 7px 12px; font-weight: 700; font-family: inherit; font-size: 14px; cursor: pointer; }
+.mw-tab.on { background: var(--whc, #1565c0); color: #fff; }
+.mw-other { display: flex; align-items: center; gap: 6px; }
+.mw-other .field { flex: 1; min-width: 0; margin: 0; }
+.mw-sum-h { margin-bottom: 8px; }
+.mw-badge { display: inline-block; background: #dc3545; color: #fff; border-radius: 10px; padding: 0 8px; font-size: 13px; }
+.mw-task { border-top: 1px solid var(--line); }
+.mw-task:first-of-type { border-top: 0; }
+.mw-task-h { display: flex; justify-content: space-between; align-items: center; width: 100%; background: none; border: 0; padding: 10px 2px; font-family: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.mw-task-h b { background: #fde8e8; color: #c62828; border-radius: 10px; padding: 1px 10px; }
+.mw-task.none .mw-task-h { color: var(--muted); cursor: default; }
+.mw-task.none .mw-task-h b { background: #e8f5e9; color: #2e7d32; }
+.mw-task-list { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 10px; max-height: 50vh; overflow-y: auto; }
+.mw-task-list .find-item { align-items: flex-start; gap: 8px; }
+.mw-head ~ #mwBody .sec-title, #mwBody .sec-title { flex-wrap: wrap; gap: 6px; }
+.mw-rg { margin-left: auto; flex: none; }
+.mw-rg button { padding: 4px 10px; font-size: 13px; }
+.mw-moves { max-height: 60vh; overflow-y: auto; }
+.mw-hit { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 6px 0; background: var(--card); }
+.mw-hit-locs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.mw-loc { border: 1px solid var(--line); background: #f4f7fb; border-radius: 8px; padding: 3px 6px; font-family: inherit; font-size: 13px; cursor: pointer; }
+.mw-free { display: flex; flex-wrap: wrap; gap: 6px; max-height: 50vh; overflow-y: auto; }
+.mw-free .loc-pill { cursor: pointer; border: 0; font-family: inherit; }
+.u-whs { margin: 8px 0; }
+.u-whs-list { display: flex; flex-direction: column; gap: 2px; max-height: 32vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin-top: 4px; }
+@media (min-width: 1000px) { main.view-mywh { max-width: 1180px; } }
+
+.mw-src { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 6px; padding: 1px 6px; vertical-align: middle; }
+.mw-src.kd { background: #e8f0fe; color: #1a56c4; }
+.mw-src.app { background: #e6f6ea; color: #1e7a37; }

@@ -43,6 +43,8 @@
   Sheet.prototype.getName = function () { return this.name; };
   Sheet.prototype.getLastRow = function () { return sheets[this.name].length; };
   Sheet.prototype.getMaxRows = function () { return 1000; };
+  Sheet.prototype.getMaxColumns = function () { return 26; };
+  Sheet.prototype.insertColumnsAfter = function () { return this; };
   Sheet.prototype.getRange = function (r, c, nr, nc) { return new Range(this, r, c, nr || 1, nc || 1); };
   Sheet.prototype.setFrozenRows = function () {};
   Sheet.prototype.appendRow = function (row) { sheets[this.name].push(row.map(function (x) { return typeof x === 'string' && x[0] === "'" ? x.slice(1) : x; })); /* เหมือนชีตจริง: ' นำหน้า = ข้อความ */ persist(); return this; };

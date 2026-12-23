@@ -1,12 +1,12 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261223-0435'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261223-1136'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
 var S = {
-  view: ['scan', 'manual', 'count', 'map', 'kd', 'stock', 'sale', 'scrap', 'history', 'label', 'blankqr', 'prodreport'].indexOf(store('pda_view')) >= 0 ? store('pda_view') : 'scan', // เปิดแอป / รีเฟรช → อยู่หน้าเดิม
+  view: ['scan', 'manual', 'count', 'map', 'kd', 'stock', 'mywh', 'sale', 'scrap', 'history', 'label', 'blankqr', 'prodreport'].indexOf(store('pda_view')) >= 0 ? store('pda_view') : 'scan', // เปิดแอป / รีเฟรช → อยู่หน้าเดิม
   user: validName(store('pda_user')) ? store('pda_user') : '', // ชื่อ "0" ฯลฯ ที่ตั้งไว้กันแอบอ้าง = ถือว่ายังไม่มีชื่อ
   device: store('pda_device') || '',
   location: locLocked(store('pda_loc')) ? '' : (store('pda_loc') || ''),
@@ -143,7 +143,7 @@ function beep(ok) {
 function setMsg(type, text, camFor) { S.msg = { type: type, text: text, at: Date.now(), camFor: camFor || '' }; renderMsg(); }
 
 // ======================= Layout =======================
-var VIEWS = [['scan', '📷', 'สแกน'], ['manual', '⌨️', 'กรอกเอง'], ['map', '🗺', 'ผัง'], ['kd', '📊', 'Kingdee'], ['stock', '📋', 'นับสต๊อก'], ['sale', '🚚', 'นับงานขาย'],
+var VIEWS = [['scan', '📷', 'สแกน'], ['manual', '⌨️', 'กรอกเอง'], ['map', '🗺', 'ผัง'], ['kd', '📊', 'Kingdee'], ['stock', '📋', 'นับสต๊อก'], ['mywh', '🏭', 'คลังของฉัน'], ['sale', '🚚', 'นับงานขาย'],
   ['history', '🕘', 'ประวัติ / ลบ'], ['count', '🔢', 'นับรูป'], ['scrap', '♻️', 'Scrap'], ['label', '🎞', 'นับลาเบล'], ['blankqr', '🏷️', 'QR เปล่า / งานเศษ'], ['prodreport', '🏭', 'Report ผลผลิต'], ['parts', '📐', 'ตั้งค่าพาร์ท']];
 function viewInfo(v) { return VIEWS.filter(function (x) { return x[0] === v; })[0] || VIEWS[0]; }
 function pendingCount() {
@@ -193,10 +193,11 @@ function render() {
       var v = b.getAttribute('data-view');
       if (v === 'scan') setBackTo('');
       if (v === S.view) { if (v === 'scan') render(); return; }
-      if (v !== S.view) { SDB.on = false; SDB.full = false; document.body.classList.remove('sdb-full-on'); } S.view = v; render(); if (S.view !== 'history' && S.view !== 'count' && S.view !== 'scrap' && S.view !== 'label' && S.view !== 'blankqr' && S.view !== 'prodreport' && S.view !== 'sale' && !isMapView()) syncRecent();
+      if (v !== S.view) { SDB.on = false; SDB.full = false; document.body.classList.remove('sdb-full-on'); } S.view = v; render(); if (S.view !== 'history' && S.view !== 'count' && S.view !== 'scrap' && S.view !== 'label' && S.view !== 'blankqr' && S.view !== 'prodreport' && S.view !== 'sale' && S.view !== 'mywh' && !isMapView()) syncRecent();
     };
   });
-  if (S.view === 'scan') renderScan(); else if (S.view === 'manual') renderManual(); else if (S.view === 'count') renderCount(); else if (isMapView()) renderMap(); else if (S.view === 'scrap') renderScrap(); else if (S.view === 'label') renderLabel(); else if (S.view === 'blankqr') renderBlankQr(); else if (S.view === 'prodreport') renderProdReport(); else if (S.view === 'parts') renderPartSet(); else if (S.view === 'sale') renderSale(); else renderHistory();
+  sideSplitApply();
+  if (S.view === 'scan') renderScan(); else if (S.view === 'manual') renderManual(); else if (S.view === 'count') renderCount(); else if (isMapView()) renderMap(); else if (S.view === 'scrap') renderScrap(); else if (S.view === 'label') renderLabel(); else if (S.view === 'blankqr') renderBlankQr(); else if (S.view === 'prodreport') renderProdReport(); else if (S.view === 'parts') renderPartSet(); else if (S.view === 'sale') renderSale(); else if (S.view === 'mywh') renderMyWh(); else renderHistory();
 }
 
 function toggleDrawer(open) {
@@ -6079,7 +6080,7 @@ var KD = {
 // เช็คเฉพาะตอนเปิดแท็บ Kingdee หรือหน้าสแกน (มี Location) และหน้าจอไม่ได้ซ่อน
 var KD_CHECK_MS = 60000;
 function kdCheckWanted() {
-  return document.visibilityState !== 'hidden' && (isKdView() || (S.view === 'scan' && !!S.location));
+  return document.visibilityState !== 'hidden' && (isKdView() || S.view === 'mywh' || (S.view === 'scan' && !!S.location));
 }
 function kdCheck() {
   if (KD.checking || KD.loading) return;
@@ -8219,6 +8220,62 @@ function kdTopHtml() {
 }
 // หน้า "นับสต๊อก" (แยกจากแท็บ Kingdee): รอบนับ + ความคืบหน้า + รายการต้องตรวจ / ต้องนับซ้ำ + ผังสีตามผลนับ
 // คำอธิบายวิธีใช้ในหน้านับสต๊อก ซ่อนได้ (จำค่าไว้) — ตารางสีช่องแสดงเสมอ
+// ===== เดสก์ท็อป: ลากเส้นแบ่งปรับความกว้างแถบซ้าย / ผังขวา (หน้าผัง / Kingdee / นับสต๊อก · จำค่าแยกแต่ละหน้า) =====
+// ดับเบิลคลิกที่เส้นแบ่ง = กลับขนาดเดิม
+var SIDE_MIN = 260;
+function sideSplitKey() { return 'pda_side_w_' + (S.view === 'stock' ? 'stock' : isKdView() ? 'kd' : 'map'); }
+function sideSplitMax() { return Math.max(SIDE_MIN, Math.round(window.innerWidth * 0.65)); }
+function sideSplitApply() {
+  var main = $('main'), on = !!main && isMapView() && window.innerWidth >= 1000;
+  document.body.classList.toggle('has-side-split', on);
+  var h = $('sideSplit');
+  if (!h) {
+    h = document.createElement('div'); h.id = 'sideSplit'; h.className = 'side-split'; h.title = 'ลากเพื่อปรับความกว้าง · ดับเบิลคลิก = ขนาดเดิม';
+    document.body.appendChild(h); sideSplitBind(h);
+  }
+  if (!on) return;
+  var w = Number(store(sideSplitKey())) || 0;
+  if (w) main.style.setProperty('--side-w', Math.min(sideSplitMax(), Math.max(SIDE_MIN, w)) + 'px'); else main.style.removeProperty('--side-w');
+  sideSplitPos();
+}
+// วางเส้นแบ่งไว้กลางช่องว่างระหว่างคอลัมน์ (คำนวณจากคอลัมน์จริงของ grid)
+function sideSplitPos() {
+  var main = $('main'), h = $('sideSplit'); if (!main || !h || !document.body.classList.contains('has-side-split')) return;
+  var cs = getComputedStyle(main), r = main.getBoundingClientRect();
+  var col = parseFloat(String(cs.gridTemplateColumns).split(' ')[0]) || 0, gap = parseFloat(cs.columnGap) || 18;
+  var hd = document.querySelector('header'), top = hd ? Math.max(0, hd.getBoundingClientRect().bottom) : 0;
+  h.style.left = Math.round(r.left + (parseFloat(cs.paddingLeft) || 0) + col + gap / 2 - 7) + 'px';
+  h.style.top = top + 'px'; h.style.height = (window.innerHeight - top) + 'px';
+}
+function sideSplitBind(h) {
+  var drag = null;
+  h.addEventListener('pointerdown', function (e) {
+    var main = $('main'); if (!main) return;
+    var cs = getComputedStyle(main);
+    drag = { x: e.clientX, w: parseFloat(String(cs.gridTemplateColumns).split(' ')[0]) || 340 };
+    h.classList.add('on'); document.body.classList.add('side-dragging');
+    try { h.setPointerCapture(e.pointerId); } catch (er) {}
+    e.preventDefault();
+  });
+  h.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var w = Math.min(sideSplitMax(), Math.max(SIDE_MIN, Math.round(drag.w + e.clientX - drag.x)));
+    $('main').style.setProperty('--side-w', w + 'px'); drag.cur = w; sideSplitPos();
+  });
+  var end = function () {
+    if (!drag) return;
+    if (drag.cur) store(sideSplitKey(), String(drag.cur));
+    drag = null; h.classList.remove('on'); document.body.classList.remove('side-dragging');
+    window.dispatchEvent(new Event('resize')); // ผัง / ลูกศรความเคลื่อนไหว วาดตามขนาดใหม่
+  };
+  h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
+  h.addEventListener('dblclick', function () {
+    try { localStorage.removeItem(sideSplitKey()); } catch (er) {}
+    var m = $('main'); if (m) m.style.removeProperty('--side-w'); sideSplitPos(); window.dispatchEvent(new Event('resize'));
+  });
+  window.addEventListener('resize', function () { if (!drag) sideSplitApply(); });
+  window.addEventListener('scroll', sideSplitPos, { passive: true });
+}
 // ===== โหมด TV (หน้านับสต๊อก): จอใหญ่ดูความคืบหน้า — ตัวเลขรวม + แยกตามจำนวนครั้งที่นับ (นับ 1, 2, 3, 4+) + อันดับคนนับ =====
 function stkTvOn() { return S.view === 'stock' && store('pda_stk_tv') === '1'; }
 function stkTvApply() {
@@ -11369,7 +11426,7 @@ function kdmLatestSet() {
 // รายการนี้ทำผ่านไหน: 'ok' = มีคนสแกนรหัสเดียวกันที่ช่องเดียวกันในแอปวันเดียวกัน → แอป · นอกนั้น (รวมที่ระบบหักผังตาม Kingdee ให้เอง) → Kingdee
 function kdmByApp(m) { return m[9] === 'ok'; }
 function kdmSrcHtml(m) {
-  return !m[9] ? '' : kdmByApp(m) ? ' <span class="kdh-src app" title="มีคนสแกนรหัสนี้ที่ช่องนี้ในแอปวันเดียวกัน">📱 App</span>' : ' <span class="kdh-src kd" title="ทำใน Kingdee โดยตรง ไม่มีการสแกนในแอปวันเดียวกัน">🏢 Kingdee</span>';
+  return !m[9] ? '' : kdmByApp(m) ? ' <span class="mw-src app" title="มีคนสแกนรหัสนี้ที่ช่องนี้ในแอปวันเดียวกัน">📱 แอป</span>' : ' <span class="mw-src kd" title="ทำใน Kingdee โดยตรง ไม่มีการสแกนในแอปวันเดียวกัน">📊 Kingdee</span>';
 }
 function kdmFiltered() {
   var r = KDM.range, now = Date.now(), today = workDay(), bd = kdmBounds();
@@ -11417,7 +11474,7 @@ function renderKdMoves() {
         '<label>ถึง <input type="date" id="kdmTo" class="field" value="' + esc(bd0 ? bd0.to : '') + '" max="' + workDay() + '"></label></div>' : '') +
       (bd0 ? '<div class="small kdm-rangeinfo">📅 ' + esc(fmtWhen(bd0.since)) + ' → ' + esc(fmtWhen(bd0.until)) + ' <span class="muted">(วันทำงานเริ่ม 08:00)</span>' +
         (KDM.rmLoading ? ' · ⏳ กำลังโหลด…' : '') + (KDM.rmErr ? ' <span class="err-text">⚠ ' + esc(KDM.rmErr) + '</span>' : '') + '</div>' : '') + status +
-    (list.length ? '<div class="small kdm-sum">🟢 เข้า ' + n.in + ' · 🔴 ออก ' + n.out + ' · 🟠 ย้าย ' + n.move + '<br>ทำผ่าน <span class="kdh-src kd">🏢 Kingdee</span> <b>' + n.kd + '</b> · <span class="kdh-src app">📱 App</span> <b>' + n.app + '</b></div>' +
+    (list.length ? '<div class="small kdm-sum">🟢 เข้า ' + n.in + ' · 🔴 ออก ' + n.out + ' · 🟠 ย้าย ' + n.move + '<br>ทำผ่าน <span class="mw-src kd">📊 Kingdee</span> <b>' + n.kd + '</b> · <span class="mw-src app">📱 แอป</span> <b>' + n.app + '</b></div>' +
       '<div class="find-list">' + list.slice(0, lim).map(function (m) { return kdmRowHtml(m); }).join('') + '</div>' +
       (list.length > lim ? '<button type="button" class="btn small" id="kdmMore">ดูเพิ่ม (อีก ' + (list.length - lim) + ')</button>' : '') +
       (KDM.more ? ' <button type="button" class="btn small" id="kdmLess">ย่อ</button>' : '')
@@ -11512,7 +11569,7 @@ function exportKdmDaily() {
     XLSX.utils.book_append_sheet(wb, ws3, 'ตามชั่วโมง');
     var ws2 = XLSX.utils.json_to_sheet(list.slice().reverse().map(function (m) {
       return { 'เวลา': m[0], 'วันทำงาน': workShiftDate(m[0]), 'ประเภท': (KDM_TYPE[m[1]] || ['', m[1]])[1], 'รหัส': m[2], 'Lot': m[3], 'จากช่อง': m[4], 'ไปช่อง': m[5], 'จำนวน': m[6], 'หน่วย': m[7], 'ชื่อ': m[8], 'Spec': kdSpecOf(m[2]),
-        'ทำผ่าน': !m[9] ? '' : kdmByApp(m) ? 'App' : 'Kingdee' };
+        'ทำผ่าน': !m[9] ? '' : kdmByApp(m) ? 'แอป' : 'Kingdee' };
     }));
     ws2['!cols'] = [19, 11, 7, 14, 12, 12, 12, 10, 6, 30, 16, 10].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws2, 'รายการ');
