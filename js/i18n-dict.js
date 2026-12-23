@@ -9663,4 +9663,10 @@ window.I18N_DICT = {
 "เลือกคลัง": ["Choose warehouses", "选择仓库"],
 "(ยังไม่เปิดนับ)": ["(counting off)", "（未开启盘点）"],
 "เลือกคลังให้คนแรกแล้วระบบเปิดนับให้เลย · มีหลายคน งานแบ่งเท่ากัน": ["Counting turns on when a warehouse gets its first person · tasks are split equally between several people", "仓库有了第一位负责人后自动开启盘点 · 多人时任务平均分配"],
+"ตามรหัส": ["By code", "按编码"],
+"ตามใบสั่งผลิต": ["By production order", "按生产订单"],
+"1 กลุ่ม = 1 ใบสั่งผลิต ใบล่าสุดก่อน": ["1 group = 1 production order, newest first", "1 组 = 1 张生产订单，最新在前"],
+"ใต้ใบ = วัตถุดิบที่ยังเบิกไม่ครบ เฉพาะรหัสที่มีในคลังนี้": ["below each order = materials not fully issued, only codes in this warehouse", "订单下方 = 未领齐的物料，仅限本仓库有的编码"],
+"พอทุกรหัส": ["Enough for all codes", "所有编码足够"],
+"ค้นหา รหัส · Lot · ชื่อพาร์ท · Spec · ใบสั่งผลิต": ["Search code · Lot · part name · Spec · production order", "搜索 编码 · Lot · 零件名 · 规格 · 生产订单"],
 };
