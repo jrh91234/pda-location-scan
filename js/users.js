@@ -33,8 +33,9 @@
     if (required()) try { sessionStorage.removeItem('pda_admin_until'); } catch (e) {} // คนถัดไปไม่ได้สิทธิ์แอดมินต่อ
     origLogout();
   };
-  window.openUserModal = function () {
-    if (!required()) return origOpen();
+  window.openUserModal = function (force) { // force === true → ล็อกอินด้วย PIN แม้ยังไม่บังคับทั้งระบบ (เช่น Cycle count)
+    var must = required();
+    if (!must && force !== true) return origOpen();
     var loggedIn = !!(S.user && tokOk()), sel = '', q = '';
     if (!openUserModal.loading) { openUserModal.loading = true; loadList().then(function () { openUserModal.loading = false; }); } // อัปเดตรายชื่อ/สถานะ PIN ล่าสุด
     function listHtml() {
@@ -51,8 +52,8 @@
         '<label id="uPwLb">PIN</label><input id="uPw" class="field big" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="••••">' +
         '<div id="uNew" style="display:none"><label>ยืนยัน PIN ใหม่</label><input id="uPw2" class="field big" type="password" inputmode="numeric" autocomplete="off" maxlength="6"></div>' +
         '<div id="uErr" class="small err-text"></div></div>' +
-      '<div class="actions">' + (loggedIn ? '<button class="btn" id="mCancel">ปิด</button>' : '') + '<button class="btn primary" id="uGo" disabled>เข้าสู่ระบบ</button></div>' +
-      (loggedIn ? '<hr class="sep"><button class="btn danger logout-btn" id="uLogout">🚪 จบงาน (ออกจากระบบ)</button>' : '') + '</div>', !loggedIn);
+      '<div class="actions">' + (loggedIn || !must ? '<button class="btn" id="mCancel">ปิด</button>' : '') + '<button class="btn primary" id="uGo" disabled>เข้าสู่ระบบ</button></div>' +
+      (loggedIn ? '<hr class="sep"><button class="btn danger logout-btn" id="uLogout">🚪 จบงาน (ออกจากระบบ)</button>' : '') + '</div>', must && !loggedIn);
     var newMode = false;
     function bind() {
       Array.prototype.forEach.call(document.querySelectorAll('#uList [data-un]'), function (b) {

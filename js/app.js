@@ -1,12 +1,12 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261223-1426'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261223-1439'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
 var S = {
-  view: ['scan', 'manual', 'count', 'map', 'kd', 'stock', 'mywh', 'sale', 'scrap', 'history', 'label', 'blankqr', 'prodreport'].indexOf(store('pda_view')) >= 0 ? store('pda_view') : 'scan', // เปิดแอป / รีเฟรช → อยู่หน้าเดิม
+  view: ['scan', 'manual', 'count', 'map', 'kd', 'stock', 'mywh', 'cycle', 'sale', 'scrap', 'history', 'label', 'blankqr', 'prodreport'].indexOf(store('pda_view')) >= 0 ? store('pda_view') : 'scan', // เปิดแอป / รีเฟรช → อยู่หน้าเดิม
   user: validName(store('pda_user')) ? store('pda_user') : '', // ชื่อ "0" ฯลฯ ที่ตั้งไว้กันแอบอ้าง = ถือว่ายังไม่มีชื่อ
   device: store('pda_device') || '',
   location: locLocked(store('pda_loc')) ? '' : (store('pda_loc') || ''),
@@ -143,7 +143,7 @@ function beep(ok) {
 function setMsg(type, text, camFor) { S.msg = { type: type, text: text, at: Date.now(), camFor: camFor || '' }; renderMsg(); }
 
 // ======================= Layout =======================
-var VIEWS = [['scan', '📷', 'สแกน'], ['manual', '⌨️', 'กรอกเอง'], ['map', '🗺', 'ผัง'], ['kd', '📊', 'Kingdee'], ['stock', '📋', 'นับสต๊อก'], ['mywh', '🏭', 'คลังของฉัน'], ['sale', '🚚', 'นับงานขาย'],
+var VIEWS = [['scan', '📷', 'สแกน'], ['manual', '⌨️', 'กรอกเอง'], ['map', '🗺', 'ผัง'], ['kd', '📊', 'Kingdee'], ['stock', '📋', 'นับสต๊อก'], ['mywh', '🏭', 'คลังของฉัน'], ['cycle', '🔄', 'Cycle count'], ['sale', '🚚', 'นับงานขาย'],
   ['history', '🕘', 'ประวัติ / ลบ'], ['count', '🔢', 'นับรูป'], ['scrap', '♻️', 'Scrap'], ['label', '🎞', 'นับลาเบล'], ['blankqr', '🏷️', 'QR เปล่า / งานเศษ'], ['prodreport', '🏭', 'Report ผลผลิต'], ['parts', '📐', 'ตั้งค่าพาร์ท']];
 function viewInfo(v) { return VIEWS.filter(function (x) { return x[0] === v; })[0] || VIEWS[0]; }
 function pendingCount() {
@@ -173,7 +173,7 @@ function render() {
       (window.I18N ? I18N.pickerHtml() : '') +
       VIEWS.map(function (v) {
         return '<button data-view="' + v[0] + '" class="' + ((isStockScan() ? 'stock' : S.view) === v[0] ? 'active' : '') + '"><span class="dv-ico">' + v[1] + '</span>' + esc(v[2]) +
-          (v[0] === 'scan' && pending ? ' <b class="badge">' + pending + '</b>' : '') + '</button>';
+          (v[0] === 'scan' && pending ? ' <b class="badge">' + pending + '</b>' : '') + (v[0] === 'cycle' && window.cycLeft && cycLeft() ? ' <b class="badge">' + cycLeft() + '</b>' : '') + '</button>';
       }).join('') +
       (adminOn() ? '<button id="drUsers" class="dr-adm"><span class="dv-ico">👥</span>จัดการผู้ใช้ (แอดมิน)</button>' : '') +
     '</nav></div>' +
@@ -193,11 +193,11 @@ function render() {
       var v = b.getAttribute('data-view');
       if (v === 'scan') setBackTo('');
       if (v === S.view) { if (v === 'scan') render(); return; }
-      if (v !== S.view) { SDB.on = false; SDB.full = false; document.body.classList.remove('sdb-full-on'); } S.view = v; render(); if (S.view !== 'history' && S.view !== 'count' && S.view !== 'scrap' && S.view !== 'label' && S.view !== 'blankqr' && S.view !== 'prodreport' && S.view !== 'sale' && S.view !== 'mywh' && !isMapView()) syncRecent();
+      if (v !== S.view) { SDB.on = false; SDB.full = false; document.body.classList.remove('sdb-full-on'); } S.view = v; render(); if (S.view !== 'history' && S.view !== 'count' && S.view !== 'scrap' && S.view !== 'label' && S.view !== 'blankqr' && S.view !== 'prodreport' && S.view !== 'sale' && S.view !== 'mywh' && S.view !== 'cycle' && !isMapView()) syncRecent();
     };
   });
   sideSplitApply();
-  if (S.view === 'scan') renderScan(); else if (S.view === 'manual') renderManual(); else if (S.view === 'count') renderCount(); else if (isMapView()) renderMap(); else if (S.view === 'scrap') renderScrap(); else if (S.view === 'label') renderLabel(); else if (S.view === 'blankqr') renderBlankQr(); else if (S.view === 'prodreport') renderProdReport(); else if (S.view === 'parts') renderPartSet(); else if (S.view === 'sale') renderSale(); else if (S.view === 'mywh') renderMyWh(); else renderHistory();
+  if (S.view === 'scan') renderScan(); else if (S.view === 'manual') renderManual(); else if (S.view === 'count') renderCount(); else if (isMapView()) renderMap(); else if (S.view === 'scrap') renderScrap(); else if (S.view === 'label') renderLabel(); else if (S.view === 'blankqr') renderBlankQr(); else if (S.view === 'prodreport') renderProdReport(); else if (S.view === 'parts') renderPartSet(); else if (S.view === 'sale') renderSale(); else if (S.view === 'mywh') renderMyWh(); else if (S.view === 'cycle') renderCycle(); else renderHistory();
 }
 
 function toggleDrawer(open) {
