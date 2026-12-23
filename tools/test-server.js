@@ -13,7 +13,7 @@ function load(srcFile) {
     };
     return me;
   }
-  const sheet = n => ({ getLastRow: () => sheets[n].length, getMaxRows: () => 1000, getLastColumn: () => Math.max(0, ...sheets[n].slice(0, 2).map(r => r.length)), setFrozenRows() {}, getRange: (r, c, a, b) => range(n, r, c, a || 1, b || 1), appendRow(r) { sheets[n].push(r.map(x => typeof x === 'string' && x[0] === "'" ? x.slice(1) : x)); } });
+  const sheet = n => ({ getLastRow: () => sheets[n].length, getMaxRows: () => 1000, getLastColumn: () => Math.max(0, ...sheets[n].slice(0, 2).map(r => r.length)), setFrozenRows() {}, getRange: (r, c, a, b) => range(n, r, c, a || 1, b || 1), appendRow(r) { sheets[n].push(r.map(x => typeof x === 'string' && /^\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?$/.test(x) ? new Date(x.replace(' ', 'T') + (x.length === 16 ? ':00' : '') + '+07:00') : typeof x === 'string' && x[0] === "'" ? x.slice(1) : x)); } });
   const onLock = { fn: null };
   const book = { getSheetByName: n => sheets[n] ? sheet(n) : null, insertSheet: n => { sheets[n] = []; return sheet(n); }, getSpreadsheetTimeZone: () => 'Asia/Bangkok' };
   const lock = () => ({ tryLock: () => { st.locks++; return true; }, waitLock: () => { st.locks++; if (onLock.fn) { const f = onLock.fn; onLock.fn = null; f(); } st.lockReads = st.reads; st.lockCells = st.cells; }, releaseLock() { st.heldReads = st.reads - st.lockReads; st.heldCells = st.cells - st.lockCells; } });
@@ -183,6 +183,12 @@ console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.
   assert.strictEqual(e.call('saveCountOuts', [o('a', 'AA-01-01A', 3), o('c', 'AA-01-03A', 1)], 'ก').outs.length, 3, 'ส่งซ้ำไม่บันทึกซ้ำ');
   assert.throws(() => e.call('saveCountOuts', [o('d', 'AA-01-04A', 1), o('e', 'AA-01-05A', 0)], 'ก')); assert.strictEqual(e.call('getCountState').outs.length, 3, 'ผิดช่องเดียว = ไม่บันทึกเลย');
   assert.strictEqual(e.call('saveCountOut', o('f', 'AA-01-04A', 1), 'ก').outs.length, 4, 'แอปรุ่นเก่ายังใช้ได้');
+  { // ชีตแปลงเวลาเป็นวันที่ (แถวที่บันทึกก่อนแก้) → ต้องยังอ่านเจอ · Lot ขึ้นต้นด้วย 0 ไม่หาย
+    const n = e.sheets.CountOut.length; e.sheets.CountOut.push(['old', new Date(RS.replace(' ', 'T') + '+07:00'), new Date('2026-12-23T09:27:31+07:00'), 'AA-01-06A', 'P1', '', 4, 'EA', '', 'ก', 'ขาย', '', '']); delete e.cache['cs:latest'];
+    const x = e.call('getCountState').outs.find(z => z[0] === 'old'); assert(x, 'แถวที่ชีตแปลงเป็นวันที่ต้องอ่านเจอ'); assert.strictEqual(x[6], '2026-12-23 09:27:31');
+    assert.strictEqual(e.call('deleteCountOut', 'old', 'ก').outs.some(z => z[0] === 'old'), false, 'ยกเลิกแถวเก่าได้');
+    assert(e.sheets.CountOut.slice(1, n).every(r => typeof r[1] === 'string' && typeof r[2] === 'string'), 'แถวใหม่เก็บเป็นข้อความ');
+  }
   console.log('PASS ตัดออกหลายช่อง');
 }
 { // ซิงก์สถานะเฉพาะที่เปลี่ยน (ใช้โค้ดประกอบจริงจาก js/app.js)
