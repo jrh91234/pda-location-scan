@@ -58,7 +58,7 @@ setInterval(function () {
   if (sig !== MW.sig) renderMyWhBody();
 }, 3000);
 
-function mwSig() { return [mwPick(), KD.snapshotAt, KD.rows.length, MAP.itemsSig, MAP.items.length, KDM.loadedAt, HT.at, S.recent.length, (USERS.list.users || []).length, MW.evAt || 0, MW.kd7Key, MWW.req.at, MWW.req.err, MWW.mo.at, MWW.mo.err].join('|'); }
+function mwSig() { return [mwPick(), KD.snapshotAt, KD.rows.length, (KD.other || []).length, MAP.itemsSig, MAP.items.length, KDM.loadedAt, HT.at, S.recent.length, (USERS.list.users || []).length, MW.evAt || 0, MW.kd7Key, MWW.req.at, MWW.req.err, MWW.mo.at, MWW.mo.err].join('|'); }
 // คำนวณทุกอย่างของคลัง w
 function mwData(w) {
   var cells = (window.LOCATIONS || []).filter(function (c) { return whOf(c) === w; }), set = {};
@@ -216,6 +216,22 @@ function mwwPostWhs(r) {
   return out;
 }
 // งานที่ต้องทำใน Kingdee ของคลัง w: ของยังไม่ระบุช่อง · จ่ายแล้วแต่ยังไม่ตัด · ใบสั่งผลิตรออนุมัติ
+// รับเข้าผิดคลัง: คลังประจำของรหัสตาม BOM (Default Issuing Warehouse) = w แต่ยอด Kingdee อยู่คลังอื่น
+// ไม่นับที่ที่ของไปอยู่ได้ตามปกติ: หน้างาน / ผู้รับจ้าง / คลังปิดผนึก / ของเสีย / รอคัดแยก
+var MWK_OK = /sealed|defective|scrap|workshop|线边|outsourcing$|slow-moving|waiting (picking|screening)/i;
+function mwkBomWh(part) { var b = (window.BOM || {})[part]; return b && b[3] ? whCanon((window.BOM_WH || [])[b[3]]) : ''; }
+function mwkLotDay(lot) { var m = /^(20\d\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/.exec(lot || ''); return m ? m[1] + '-' + m[2] + '-' + m[3] : ''; }
+function mwkWrong(w) {
+  var out = [], memo = {};
+  function add(loc, part, lot, q, unit, name, wh) {
+    if (!wh || whCanon(wh) === w || (MWK_OK.test(wh) && !/waiting outsourcing/i.test(wh))) return;
+    if (memo[part] === undefined) memo[part] = mwkBomWh(part);
+    if (memo[part] === w) out.push({ loc: loc, part: part, lot: lot, q: q, unit: unit, name: name, wh: wh, day: mwkLotDay(lot) });
+  }
+  [KD.rows, KD.pub, KD.pubX].forEach(function (L) { (L || []).forEach(function (r) { add(r[0], r[1], r[2], r[3], r[4], r[5], r[7]); }); });
+  (KD.other || []).forEach(function (r) { add(r[0], r[1], r[2], r[3], r[5], '', r[4]); }); // ช่องที่ไม่มีบนผัง
+  return out.sort(function (a, b) { return a.day !== b.day ? (a.day < b.day ? 1 : -1) : a.part !== b.part ? (a.part < b.part ? -1 : 1) : a.lot < b.lot ? -1 : 1; });
+}
 function mwkData(w, d) {
   var open = {}, mos = {}, draft = [];
   (MWW.mo.rows || []).forEach(function (r) { open[r.mo + '|' + r.part] = 1; });
@@ -228,6 +244,7 @@ function mwkData(w, d) {
     pub: d.cells.length && !/defective|scrap/i.test(w) ? (KD.pub || []).filter(function (r) { return r[7] === w; }).sort(function (a, b) { return a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : a[2] < b[2] ? -1 : 1; }) : [],
     // ใบสั่งผลิตยังเบิกไม่ครบเท่านั้น (ครบ / ปิดแล้ว = มีคนตัดใน Kingdee เองไปแล้ว)
     post: ((MWW.req.rows || {}).post || []).filter(function (r) { return open[r.mo + '|' + r.part] && mwwPostWhs(r)[w]; }).sort(function (a, b) { return a.at < b.at ? 1 : -1; }),
+    wrong: mwkWrong(w),
     draft: draft.sort(function (a, b) { return a.mo < b.mo ? 1 : -1; })
   };
 }
