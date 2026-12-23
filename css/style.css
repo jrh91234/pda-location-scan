@@ -1862,3 +1862,9 @@ button.mp-loc:hover { background: #cfe0fa; }
 .cy-wl { max-height: 52vh; overflow: auto; display: block; }
 .cy-wl .chk { display: block; padding: 8px 2px; border-bottom: 1px solid var(--line); }
 .cy-empty .btn { margin-top: 14px; }
+.mp-act { flex-wrap: wrap; justify-content: flex-end; }
+.mp-gr td, .mp-t tbody tr.mp-gr:hover td { background: #eef3fb; border-top: 1px solid var(--line); }
+.mp-g { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; align-items: baseline; }
+.mp-g1, .mp-g2 { display: flex; flex-wrap: wrap; gap: 2px 16px; align-items: baseline; }
+.mp-g1 { min-width: 0; font-size: 14px; } .mp-g1 .mp-mo { font-weight: 700; }
+.mp-g2 { font-size: 14px; color: #5b6675; } .mp-g2 b { color: var(--ink); }

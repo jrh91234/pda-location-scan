@@ -2,7 +2,7 @@
 // จอกว้าง ≥ 1100px: ตัวเลขสรุป 4 ช่อง · เมนูหัวข้อซ้าย · ตารางขวา · PDA / มือถือใช้หน้าเดิมใน mywh.js
 // ใช้ข้อมูลและการคำนวณชุดเดียวกับ mywh.js (mwData / mwwData / mwMoves / mwFindList)
 var MWP_MQ = window.matchMedia ? window.matchMedia('(min-width: 1100px)') : null, MWP_LIM = 100;
-var MWP = { tab: store('pda_mywh_tab') || 'wmo', more: false, zero: false, cur: null, exp: {} };
+var MWP = { tab: store('pda_mywh_tab') || 'wmo', more: false, zero: false, cur: null, exp: {}, by: store('pda_mywh_moby') === 'mo' ? 'mo' : 'part' };
 function mwPc() { return !!(MWP_MQ && MWP_MQ.matches); }
 if (MWP_MQ) (function (f) { if (MWP_MQ.addEventListener) MWP_MQ.addEventListener('change', f); else MWP_MQ.addListener(f); })(function () { if (S.view === 'mywh') renderMyWh(); });
 
@@ -11,7 +11,7 @@ function renderMyWhPc() {
   $('main').innerHTML = '<div class="mp-bar"><div class="mp-name">' +
       '<select id="mwSel" class="field mp-sel" aria-label="เปลี่ยนคลัง"><option value="">— เลือกคลัง —</option>' +
       all.map(function (x) { return '<option value="' + esc(x) + '"' + (x === w ? ' selected' : '') + '>' + (mine.indexOf(x) >= 0 ? '★ ' : '') + esc(kdPubWhShort(x)) + '</option>'; }).join('') + '</select><div class="mp-sub" id="mpSub"></div><div class="mp-sub mp-snap" id="mpSnap"></div></div>' +
-      (w ? '<input id="mwQ" class="field mp-q" type="search" autocomplete="off" spellcheck="false" placeholder="ค้นหา รหัส · Lot · ชื่อพาร์ท · Spec" aria-label="ค้นหาของในคลังนี้" value="' + esc(MW.q) + '"><button type="button" class="btn" id="mwMap">เปิดผังคลังนี้</button>' : '') + '</div>' +
+      (w ? '<input id="mwQ" class="field mp-q" type="search" autocomplete="off" spellcheck="false" placeholder="ค้นหา รหัส · Lot · ชื่อพาร์ท · Spec · ใบสั่งผลิต" aria-label="ค้นหาของในคลังนี้" value="' + esc(MW.q) + '"><button type="button" class="btn" id="mwMap">เปิดผังคลังนี้</button>' : '') + '</div>' +
     (mine.length > 1 ? '<div class="mw-tabs mp-mine">' + mine.map(function (x) { return '<button type="button" class="mw-tab' + (x === w ? ' on' : '') + '" data-mww="' + esc(x) + '" style="--whc:' + whColor(x) + '">' + esc(kdPubWhShort(x)) + '</button>'; }).join('') + '</div>' : '') +
     '<div id="mwBody" class="mp"></div>';
   Array.prototype.forEach.call(document.querySelectorAll('[data-mww]'), function (b) { b.onclick = function () { mwSetWh(b.getAttribute('data-mww')); }; });
@@ -97,7 +97,7 @@ function mpTopics(w, d, ww, mv) {
       rows: kj.draft.map(function (e) { return [{ t: e.mo, h: '<div class="mp-doc">' + esc(e.mo) + '<small>' + esc(e.dept.replace(/ Production Line$/i, '')) + '</small></div>' }, mpPart(e.prod, e.prodName), mpT(e.st === 'Draft' ? 'ร่าง (Draft)' : 'ส่งแล้ว รออนุมัติ'),
         { t: e.list.map(function (r) { return r.part + ' × ' + r.q; }).join(', '), h: mpFold('kdraft|' + e.mo, e.list, 3, 'รหัส', function (L) { return L.map(function (r) { return '<div>' + esc(r.part) + ' <b>' + kdFmt(r.q) + '</b> <span class="mp-u">' + esc(r.unit) + '</span></div>'; }).join(''); }) }]; }),
       xls: function () { return [].concat.apply([], kj.draft.map(function (e) { return e.list.map(function (r) { return { 'ใบสั่งผลิต': e.mo, 'แผนก': e.dept, 'ผลิต': e.prod, 'ชื่อที่ผลิต': e.prodName, 'สถานะ': e.st, 'รหัส': r.part, 'ชื่อ': r.name, 'ต้องใช้': r.q, 'หน่วย': r.unit }; }); })); } },
-    { k: 'wmo', g: G, title: 'ใบสั่งผลิตเบิกไม่ครบ', desc: '1 แถว = 1 ใบสั่งผลิต · สั่งผลิต / Report / QC / รับเข้า = ยอดของสินค้าที่ใบนั้นผลิต · ในคลังนี้ = ยอดรวมของรหัส ใช้ร่วมกันทุกใบ · – = ยังไม่มีข้อมูล', n: ww.mo.length, u: 'รหัส · ' + kdFmt(ww.nMo) + ' แถว', wait: ww.moWait, cols: [['รหัส / ชื่อ'], ['ใบสั่งผลิต'], ['สั่งผลิต', 1], ['Report', 1], ['QC อนุมัติ', 1], ['รับเข้าคลัง', 1], ['จ่ายแล้ว'], ['รอเบิก', 1], ['ในคลังนี้', 1], ['ช่อง']], seg: 'mo', cls: 'mp-tight',
+    MWP.by === 'mo' ? mpMoTopic(ww) : { k: 'wmo', g: G, title: 'ใบสั่งผลิตเบิกไม่ครบ', desc: '1 แถว = 1 ใบสั่งผลิต · สั่งผลิต / Report / QC / รับเข้า = ยอดของสินค้าที่ใบนั้นผลิต · ในคลังนี้ = ยอดรวมของรหัส ใช้ร่วมกันทุกใบ · – = ยังไม่มีข้อมูล', n: ww.mo.length, u: 'รหัส · ' + kdFmt(ww.nMo) + ' แถว', wait: ww.moWait, cols: [['รหัส / ชื่อ'], ['ใบสั่งผลิต'], ['สั่งผลิต', 1], ['Report', 1], ['QC อนุมัติ', 1], ['รับเข้าคลัง', 1], ['จ่ายแล้ว'], ['รอเบิก', 1], ['ในคลังนี้', 1], ['ช่อง']], seg: 'mo', cls: 'mp-tight',
       rows: mpMoRows(mpShortFirst(ww.mo)),
       xls: function () { return mpXlsDocs(mpShortFirst(ww.mo), function (r) { var x = (MWW.rep.rows || {})[r.mo] || {}; return { 'ใบสั่งผลิต': r.mo, 'แผนก': r.dept, 'ผลิต': r.prod, 'ชื่อที่ผลิต': r.prodName, 'สั่งผลิต': mpOq(r), 'Report แล้ว': x.r, 'QC อนุมัติ': x.qc, 'รับเข้าคลังแล้ว': x.wh, 'ใบนี้ต้องใช้': r.need, 'ใบนี้จ่ายแล้ว': Math.max(0, Math.round((r.need - r.q) * 1000) / 1000), 'จ่ายแล้ว %': r.need ? Math.floor((r.need - r.q) * 100 / r.need) : '', 'ใบนี้รอเบิก': r.q }; }); } },
     { k: 'wresv', g: G, title: 'ถูกจองใน Kingdee', desc: 'ยอดในคลังนี้ที่ Kingdee จองไว้แล้ว (Reserved)', n: ww.resv.length, u: 'รายการ', wait: ww.resvWait, cols: [['รหัส / ชื่อ'], ['Lot'], ['จองไว้', 1], ['ยอดในช่อง', 1], ['ช่อง']],
@@ -125,6 +125,26 @@ function mpMoRows(L) {
       mpProd(r, 'oq'), mpProd(r, 'r'), mpProd(r, 'qc'), mpProd(r, 'wh'), mpIssued({ list: [r], q: r.q, unit: e.unit }), mpN(r.q, e.unit),
       { t: e.have, h: mpN(e.have, e.unit).h + '<div>' + mpMoStatus(e, r) + '</div>', c: 'r' }, mpLocs(e.locs)];
   }); }));
+}
+// ===== มุมมองตามใบสั่งผลิต: 1 กลุ่ม = 1 ใบ ใต้ใบ = วัตถุดิบที่ยังเบิกไม่ครบและมีในคลังนี้ (ใบล่าสุดก่อน) =====
+function mpMoGroups(L, q) {
+  var m = {}; q = String(q || '').trim().toUpperCase();
+  L.forEach(function (e) { e.list.forEach(function (r) { if (q && r.mo.toUpperCase().indexOf(q) < 0) return; (m[r.mo] = m[r.mo] || []).push({ e: e, r: r }); }); });
+  return Object.keys(m).sort().reverse().map(function (k) {
+    var I = m[k], s = I.filter(function (x) { return x.r.q > x.e.have + 0.001; });
+    return { mo: k, r: I[0].r, items: s.concat(I.filter(function (x) { return s.indexOf(x) < 0; })), short: s.length };
+  });
+}
+function mpMoTopic(ww, q) {
+  var G = mpMoGroups(ww.mo, q), n = G.reduce(function (a, g) { return a + g.items.length; }, 0), P = [['สั่งผลิต', 'oq'], ['Report', 'r'], ['QC อนุมัติ', 'qc'], ['รับเข้าคลัง', 'wh']];
+  return { k: 'wmo', g: 'kd', title: 'ใบสั่งผลิตเบิกไม่ครบ', desc: '1 กลุ่ม = 1 ใบสั่งผลิต ใบล่าสุดก่อน · ใต้ใบ = วัตถุดิบที่ยังเบิกไม่ครบ เฉพาะรหัสที่มีในคลังนี้ · ในคลังนี้ = ยอดรวมของรหัส ใช้ร่วมกันทุกใบ', n: ww.mo.length, hn: G.length, u: 'ใบ · ' + kdFmt(n) + ' รายการ', wait: ww.moWait, seg: 'mo', cls: 'mp-tight mp-bymo',
+    cols: [['รหัส / ชื่อ'], ['จ่ายแล้ว'], ['รอเบิก', 1], ['ในคลังนี้', 1], ['ช่อง']],
+    rows: [].concat.apply([], G.map(function (g) {
+      var h = { grp: '<div class="mp-g"><div class="mp-g1">' + mpMoBtn(g.r) + '<span title="' + esc(g.r.dept) + '">ผลิต <b>' + esc(g.r.prod) + '</b> ' + esc(g.r.prodName) + '</span></div><div class="mp-g2">' + P.map(function (p) { return '<span>' + p[0] + ' ' + mpProd(g.r, p[1]).h + '</span>'; }).join('') +
+        (g.short ? '<span class="mp-st bad">ขาด ' + g.short + ' จาก ' + g.items.length + ' รหัส</span>' : '<span class="mp-st ok">พอทุกรหัส</span>') + '</div></div>' };
+      return [h].concat(g.items.map(function (x) { return [mpPart(x.e.part, x.e.name), mpIssued({ list: [x.r], q: x.r.q, unit: x.e.unit }), mpN(x.r.q, x.e.unit), { t: x.e.have, h: mpN(x.e.have, x.e.unit).h + '<div>' + mpMoStatus(x.e, x.r) + '</div>', c: 'r' }, mpLocs(x.e.locs)]; }));
+    })),
+    xls: function () { return [].concat.apply([], G.map(function (g) { return g.items.map(function (x) { var r = x.r, v = (MWW.rep.rows || {})[r.mo] || {}; return { 'ใบสั่งผลิต': r.mo, 'แผนก': r.dept, 'ผลิต': r.prod, 'ชื่อที่ผลิต': r.prodName, 'สั่งผลิต': mpOq(r), 'Report แล้ว': v.r, 'QC อนุมัติ': v.qc, 'รับเข้าคลังแล้ว': v.wh, 'รหัส': x.e.part, 'ชื่อ': x.e.name || '', 'ใบนี้ต้องใช้': r.need, 'ใบนี้จ่ายแล้ว': Math.max(0, Math.round((r.need - r.q) * 1000) / 1000), 'ใบนี้รอเบิก': r.q, 'ในคลังนี้': x.e.have, 'หน่วย': x.e.unit || '', 'ใบนี้ขาด': Math.max(0, Math.round((r.q - x.e.have) * 1000) / 1000), 'ช่อง': mpLocs(x.e.locs).t }; }); })); } };
 }
 function mpMoStatus(e, r) {
   if (r.q > e.have + 0.001) return '<span class="mp-st bad">ขาด ' + kdFmt(r.q - e.have) + '</span>';
@@ -186,6 +206,7 @@ function renderMyWhPcBody() {
     cur = { k: '', title: 'ผลค้นหา “' + q + '”', desc: 'ของในคลังนี้ ทั้งยอด Kingdee และกล่องในแอป', n: fl.length, u: 'รหัส', cols: [['รหัส / ชื่อ'], ['Lot'], ['Kingdee', 1], ['แอป', 1], ['ช่อง']],
       rows: fl.map(function (e) { var lots = {}; Object.keys(e.locs).forEach(function (c) { Object.keys(e.locs[c].lots).forEach(function (l) { lots[l] = 1; }); }); lots = Object.keys(lots);
         return [mpPart(e.part, e.name), { t: lots.join(', '), h: esc(lots.slice(0, 3).join(', ')) + (lots.length > 3 ? ' <span class="mp-u">+' + (lots.length - 3) + '</span>' : '') }, mpN(e.kq, e.unit), mpN(e.aq, e.unit), mpLocs(e.locs)]; }) };
+    if (!fl.length && !ww.moWait && q.length >= 4 && mpMoGroups(ww.mo, q).length) cur = mpMoTopic(ww, q); // ค้นด้วยเลขใบสั่งผลิต
   }
   MWP.cur = cur;
   if (cur.k === 'wmo') mwwLoadRep();
@@ -196,7 +217,9 @@ function renderMyWhPcBody() {
   function kpi(label, big, unit, sub) { return '<div class="mp-card mp-kpi"><span>' + label + '</span><b>' + big + (unit ? ' <i>' + unit + '</i>' : '') + '</b>' + sub + '</div>'; }
   var zero = tasks.filter(function (t) { return !t.n; }), showZero = MWP.zero || zero.some(function (t) { return t.k === cur.k; });
   var seg = function (name, on, a) { return '<span class="mp-seg">' + a.map(function (x) { return '<button type="button" data-mpseg="' + name + '" data-v="' + x[0] + '" class="' + (on === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</span>'; };
-  var rows = cur.wait ? [] : cur.rows, show = MWP.more ? rows : rows.slice(0, MWP_LIM);
+  var rows = cur.wait ? [] : cur.rows, lim = MWP_LIM;
+  while (lim < rows.length && !rows[lim].grp && rows[lim - 1] && rows[0].grp) lim++; // มุมมองตามใบ: ไม่ตัดกลางใบ
+  var show = MWP.more ? rows : rows.slice(0, lim), nLeft = rows.slice(show.length).filter(function (r) { return !r.grp; }).length;
 
   el.innerHTML = '<div class="mp-kpis">' +
       (d.cells.length ? kpi('พื้นที่ใช้แล้ว', pct + '%', kdFmt(d.used) + ' จาก ' + kdFmt(d.cells.length) + ' ช่อง', '<div class="mp-pb"><i style="width:' + pct + '%"></i></div>' + (free ? '<button type="button" class="mp-link" id="mwFree">ว่าง ' + kdFmt(free) + ' ช่อง</button>' : '<p>เต็มทุกช่อง</p>'))
@@ -208,12 +231,12 @@ function renderMyWhPcBody() {
       '<h2 class="kd">Kingdee</h2>' + tp.filter(function (t) { return t.g === 'kd'; }).map(nav).join('') +
       '<h2 class="app">App</h2>' + tasks.filter(function (t) { return t.n; }).map(nav).join('') + tp.filter(function (t) { return t.g === 'app' && !t.task; }).map(nav).join('') +
       (zero.length ? '<button type="button" class="mp-nav zero" id="mpZero" aria-expanded="' + showZero + '"><span>ไม่มีปัญหา ' + zero.length + ' หัวข้อ</span><b>' + (showZero ? '▴' : '▾') + '</b></button>' + (showZero ? zero.map(nav).join('') : '') : '') +
-    '</nav><section class="mp-card mp-panel"><div class="mp-head"><div><h2>' + esc(cur.title) + ' <span>' + (cur.wait ? '' : kdFmt(cur.n) + ' ' + cur.u) + '</span></h2><p>' + esc(cur.desc) + '</p></div>' +
-      '<div class="mp-act">' + (cur.seg === 'mo' ? seg('mo', MWW.all ? 'all' : '', [['', MWW_DAYS + ' วัน'], ['all', 'ทั้งหมด']]) : cur.seg === 'range' ? seg('range', MW.range, [['today', 'วันนี้'], ['7d', '7 วัน']]) : '') +
+    '</nav><section class="mp-card mp-panel"><div class="mp-head"><div><h2>' + esc(cur.title) + ' <span>' + (cur.wait ? '' : kdFmt(cur.hn == null ? cur.n : cur.hn) + ' ' + cur.u) + '</span></h2><p>' + esc(cur.desc) + '</p></div>' +
+      '<div class="mp-act">' + (cur.seg === 'mo' ? seg('by', q.length >= 2 ? 'mo' : MWP.by, [['part', 'ตามรหัส'], ['mo', 'ตามใบสั่งผลิต']]) + seg('mo', MWW.all ? 'all' : '', [['', MWW_DAYS + ' วัน'], ['all', 'ทั้งหมด']]) : cur.seg === 'range' ? seg('range', MW.range, [['today', 'วันนี้'], ['7d', '7 วัน']]) : '') +
       '<button type="button" class="btn small" id="mpXls"' + (rows.length ? '' : ' disabled') + '>Excel</button></div></div>' +
       (rows.length ? '<div class="mp-scroll"><table class="mp-t' + (cur.cls ? ' ' + cur.cls : '') + '"><thead><tr>' + cur.cols.map(function (c) { return '<th' + (c[1] ? ' class="r"' : '') + '>' + c[0] + '</th>'; }).join('') + '</tr></thead><tbody>' +
-          show.map(function (r) { return '<tr>' + r.map(function (c) { return '<td' + (c.c ? ' class="' + c.c + '"' : '') + '>' + c.h + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' +
-          (rows.length > show.length ? '<div class="mp-foot"><button type="button" class="btn small" id="mpMore">แสดงทั้งหมด (อีก ' + kdFmt(rows.length - show.length) + ' แถว)</button></div>' : '')
+          show.map(function (r) { if (r.grp) return '<tr class="mp-gr"><td colspan="' + cur.cols.length + '">' + r.grp + '</td></tr>'; return '<tr>' + r.map(function (c) { return '<td' + (c.c ? ' class="' + c.c + '"' : '') + '>' + c.h + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' +
+          (nLeft ? '<div class="mp-foot"><button type="button" class="btn small" id="mpMore">แสดงทั้งหมด (อีก ' + kdFmt(nLeft) + ' แถว)</button></div>' : '')
         : '<div class="mp-empty">' + (cur.wait ? mpWait(cur.wait) : q.length >= 2 ? 'ไม่พบในคลังนี้' : 'ไม่มีรายการ') + '</div>') +
     '</section></div>';
 
@@ -224,7 +247,8 @@ function renderMyWhPcBody() {
   }; });
   Array.prototype.forEach.call(el.querySelectorAll('[data-mpseg]'), function (b) { b.onclick = function () {
     var v = b.getAttribute('data-v'); MWP.more = false;
-    if (b.getAttribute('data-mpseg') === 'mo') MWW.all = v === 'all'; else { MW.range = v; store('pda_mywh_range', v); }
+    if (b.getAttribute('data-mpseg') === 'by') { MWP.by = v; store('pda_mywh_moby', v); if (MW.q) { MW.q = ''; if ($('mwQ')) $('mwQ').value = ''; } }
+    else if (b.getAttribute('data-mpseg') === 'mo') MWW.all = v === 'all'; else { MW.range = v; store('pda_mywh_range', v); }
     renderMyWhPcBody();
   }; });
   Array.prototype.forEach.call(el.querySelectorAll('[data-mwloc]'), function (b) { b.onclick = function () { mwGoCell(b.getAttribute('data-mwloc')); }; });
