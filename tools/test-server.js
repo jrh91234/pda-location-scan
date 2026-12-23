@@ -13,7 +13,7 @@ function load(srcFile) {
     };
     return me;
   }
-  const sheet = n => ({ getLastRow: () => sheets[n].length, getMaxRows: () => 1000, getLastColumn: () => Math.max(0, ...sheets[n].slice(0, 2).map(r => r.length)), setFrozenRows() {}, getRange: (r, c, a, b) => range(n, r, c, a || 1, b || 1), appendRow(r) { sheets[n].push(r.map(x => typeof x === 'string' && /^\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?$/.test(x) ? new Date(x.replace(' ', 'T') + (x.length === 16 ? ':00' : '') + '+07:00') : typeof x === 'string' && x[0] === "'" ? x.slice(1) : x)); } });
+  const sheet = n => ({ getLastRow: () => sheets[n].length, getMaxRows: () => 1000, getMaxColumns: () => 40, getLastColumn: () => Math.max(0, ...sheets[n].slice(0, 2).map(r => r.length)), setFrozenRows() {}, getRange: (r, c, a, b) => range(n, r, c, a || 1, b || 1), appendRow(r) { sheets[n].push(r.map(x => typeof x === 'string' && /^\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?$/.test(x) ? new Date(x.replace(' ', 'T') + (x.length === 16 ? ':00' : '') + '+07:00') : typeof x === 'string' && x[0] === "'" ? x.slice(1) : x)); } });
   const onLock = { fn: null };
   const book = { getSheetByName: n => sheets[n] ? sheet(n) : null, insertSheet: n => { sheets[n] = []; return sheet(n); }, getSpreadsheetTimeZone: () => 'Asia/Bangkok' };
   const lock = () => ({ tryLock: () => { st.locks++; return true; }, waitLock: () => { st.locks++; if (onLock.fn) { const f = onLock.fn; onLock.fn = null; f(); } st.lockReads = st.reads; st.lockCells = st.cells; }, releaseLock() { st.heldReads = st.reads - st.lockReads; st.heldCells = st.cells - st.lockCells; } });
@@ -23,12 +23,12 @@ function load(srcFile) {
     CacheService: { getScriptCache: () => ({ get: k => k in cache ? cache[k] : null, put: (k, v) => { assert(Buffer.byteLength(v) <= 100000, 'cache > 100KB'); cache[k] = v; }, remove: k => { delete cache[k]; },
       getAll: ks => { const o = {}; ks.forEach(k => { if (k in cache) o[k] = cache[k]; }); return o; }, putAll: o => Object.keys(o).forEach(k => { assert(Buffer.byteLength(o[k]) <= 100000, 'cache > 100KB'); cache[k] = o[k]; }) }) },
     LockService: { getScriptLock: lock, getUserLock: lock, getDocumentLock: lock },
-    Utilities: { formatDate: (d, tz, p) => { if (p === 'Z') return '+0700'; const t = new Date(d.getTime() + 7 * 3600000).toISOString(); return p === 'yyyy-MM-dd HH:mm:ss' ? t.slice(0, 19).replace('T', ' ') : t.replace(/\W/g, '').slice(0, 14); }, getUuid: () => 'u' + (++st.uid), base64Decode: s => Buffer.from(s, 'base64'), base64Encode: b => Buffer.from(b).toString('base64'), newBlob: b => blob(b), gzip: b => blob(zlib.gzipSync(b.getBytes())), ungzip: b => blob(zlib.gunzipSync(b.getBytes())) },
+    Utilities: { formatDate: (d, tz, p) => { if (p === 'Z') return '+0700'; const t = new Date(d.getTime() + 7 * 3600000).toISOString(); return p === 'yyyy-MM-dd HH:mm:ss' ? t.slice(0, 19).replace('T', ' ') : p === 'yyyy-MM-dd' ? t.slice(0, 10) : p === 'HH' ? t.slice(11, 13) : t.replace(/\W/g, '').slice(0, 14); }, getUuid: () => 'u' + (++st.uid), DigestAlgorithm: {}, Charset: {}, computeDigest: (a, s) => [...require('crypto').createHash('sha256').update(s).digest()], base64Decode: s => Buffer.from(s, 'base64'), base64Encode: b => Buffer.from(b).toString('base64'), newBlob: b => blob(b), gzip: b => blob(zlib.gzipSync(b.getBytes())), ungzip: b => blob(zlib.gunzipSync(b.getBytes())) },
     DriveApp: { createFolder: () => ({ getId: () => 'd', createFile: () => { st.files++; return file; } }), getFolderById: () => ({ createFile: () => { st.files++; return file; } }) },
     ContentService: { MimeType: {}, createTextOutput: s => ({ setMimeType: () => s }) } };
   vm.createContext(box); vm.runInContext(fs.readFileSync(srcFile, 'utf8'), box);
   return { onLock, box, sheets, cache, props, st, get: x => vm.runInContext(x, box),
-    call(action, ...args) { const r = JSON.parse(box.doPost({ postData: { contents: JSON.stringify({ action, args }) } })); if (!r.ok) throw new Error(r.error); return r.data; } };
+    call(action, ...args) { const r = JSON.parse(box.doPost({ postData: { contents: JSON.stringify({ action, args, auth: this.auth || '' }) } })); if (!r.ok) throw new Error(r.error); return r.data; } };
 }
 function rnd(s) { return () => (s = s * 16807 % 2147483647) / 2147483647; }
 const RS = '2026-12-20 08:00:00', T0 = Date.parse('2026-12-20T01:00:00Z');
@@ -218,6 +218,54 @@ console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.
   }
   assert.strictEqual(merge({ delta: true, base: 'zzz' }), null);
   console.log('PASS ซิงก์สถานะ · เต็ม ' + full + ' ไบต์ → เฉพาะที่เปลี่ยน ' + small + ' ไบต์');
+}
+{ // Cycle count: แจกงาน → นับ (ไม่เห็นยอด) → นับซ้ำ → สาเหตุ → KPI
+  const e = load(NOW), PIN = '4321', W1 = 'Raw Material Warehouse', W2 = 'Purchased parts warehouse';
+  let now = Date.parse('2026-12-23T08:05:00+07:00'); // พุธ
+  e.box.Date = class extends Date { constructor(...a) { a.length ? super(...a) : super(now); } static now() { return now; } };
+  const inv = []; for (let i = 0; i < 120; i++) for (let l = 0; l < 2; l++) inv.push({ partCode: 'P' + String(i).padStart(3, '0'), partName: 'n' + i, warehouse: i < 52 ? W1 : W2, storage: i % 3 ? 'AA-01-' + String(i % 30 + 1).padStart(2, '0') + 'A' : 'Public area', unit: i < 10 ? 'KG' : 'EA', onHandQty: 50, lotNumber: 'L' + l });
+  let snap = 0, fetches = 0;
+  e.box.UrlFetchApp = { fetch: () => { fetches++; return { getResponseCode: () => 200, getContentText: () => 'window.X = ' + JSON.stringify({ snapshotAt: new Date(now - 60000 + snap).toISOString(), inventory: inv }) + ';' }; } };
+  e.box.Utilities.DigestAlgorithm = {}; e.sheets.KingdeeSnap = [['key']]; const poll = () => { snap++; e.get('cycDaily_')(JSON.parse(e.box.UrlFetchApp.fetch().getContentText().slice(11, -1))); };
+  e.call('adminImportUsers', ['ก้อย', 'ขวัญ', 'คิม'], 't', PIN);
+  const tok = {}; ['ก้อย', 'ขวัญ', 'คิม'].forEach(n => { tok[n] = e.call('userLogin', n, '', 'd', '1234').token; });
+  const as = (n, a, ...x) => { e.auth = n ? tok[n] : ''; try { return e.call(a, ...x); } finally { e.auth = ''; } };
+  poll(); assert(!e.sheets.CycleTasks, 'ยังไม่เปิดคลัง = ไม่แจก');
+  assert.throws(() => e.call('adminSaveCycle', { whs: { [W1]: { on: true, days: 26, owners: [] } } }, 'a', PIN), /ผู้รับผิดชอบ/);
+  assert.throws(() => e.call('adminSaveCycle', { w: [50, 30, 30] }, 'a', PIN), /100/); assert.throws(() => e.call('adminSaveCycle', {}, 'a', '1'), /รหัส/);
+  let r = e.call('adminSaveCycle', { whs: { [W1]: { on: true, days: 26, owners: ['ก้อย'] }, [W2]: { on: true, days: 17, owners: ['ขวัญ', 'คิม'] } }, tol: 0, tolKg: 1, hol: ['2026-12-25'] }, 'a', PIN);
+  assert.strictEqual(r.added, 2 + 4); assert.deepStrictEqual([...e.call('getUserList').users.map(u => u.whs[0])], [W1, W2, W2]);
+  poll(); poll(); assert.strictEqual(e.sheets.CycleTasks.length, 7, 'วันเดียวกันไม่แจกซ้ำ');
+  let t = as('ก้อย', 'getCycleTasks').tasks; assert.strictEqual(t.length, 2); assert(t.every(x => !('sys' in x) && !('q' in x) && x.due === '2026-12-23'));
+  assert.strictEqual(as('ขวัญ', 'getCycleTasks').tasks.length, 2); assert.strictEqual(as('คิม', 'getCycleTasks').tasks.length, 2);
+  assert.throws(() => e.call('saveCycleCounts', [{ id: t[0].id, n: 1, qty: 1 }]), /PIN/);
+  const put = (n, id, k, q) => as(n, 'saveCycleCounts', [{ id, n: k, qty: q }], 'd').tasks[0];
+  assert(/ก้อย/.test(put('ขวัญ', t[0].id, 1, 100).err)); [-1, '', 'x', null].forEach(q => assert(put('ก้อย', t[0].id, 1, q).err));
+  let c = put('ก้อย', t[0].id, 1, 100.9); assert.strictEqual(c.st, 'ok', 'KG ต่าง ≤1% = ตรง'); assert.strictEqual(c.sys, 100);
+  c = put('ก้อย', t[1].id, 1, 90); assert.strictEqual(c.st, 'recount'); assert(!('sys' in c), 'รอนับซ้ำต้องไม่เห็นยอด');
+  c = put('ก้อย', t[1].id, 1, 90); assert.strictEqual(c.st, 'recount', 'ส่งครั้งที่ 1 ซ้ำ ไม่กลายเป็นนับซ้ำ');
+  c = put('ก้อย', t[1].id, 2, 90); assert.strictEqual(c.st, 'diff'); assert.strictEqual(c.sys, 100);
+  assert.throws(() => as('ขวัญ', 'saveCycleCause', t[1].id, 'ของอยู่ผิดช่อง', ''), /ก้อย/); assert.throws(() => as('ก้อย', 'saveCycleCause', t[1].id, 'อื่น ๆ', ''), /รายละเอียด/);
+  const kv = as('ขวัญ', 'getCycleTasks').tasks; assert.strictEqual(put('ขวัญ', kv[0].id, 1, 99).st, 'recount'); assert.strictEqual(put('ขวัญ', kv[0].id, 2, 100).st, 'ok'); // อีก 1 งานไม่ได้นับ
+  assert.throws(() => e.call('getCycleKpi', '2026-12'), /PIN/); const K = (n, p) => as(n, 'getCycleKpi', '2026-12', p);
+  assert.deepStrictEqual([...K('ก้อย').people.map(p => p.name)], ['ก้อย'], 'พนักงานเห็นเฉพาะตัวเอง'); assert.strictEqual(K('', PIN).people.length, 3);
+  let g = K('ขวัญ').people[0]; assert.deepStrictEqual([g.due, g.done, g.tn, g.td, g.over], [1, 1, 2, 1, 0], 'งานวันนี้ที่ยังไม่นับ ยังไม่หักคะแนน');
+  now = Date.parse('2026-12-24T07:50:00+07:00'); poll(); assert.strictEqual(e.sheets.CycleTasks.length, 7, 'ก่อน 08:00 ยังเป็นวันทำงานเดิม');
+  assert.strictEqual(put('คิม', as('คิม', 'getCycleTasks').tasks[0].id, 1, 100).st, 'ok'); // กะดึก ยังทันกำหนด
+  now = Date.parse('2026-12-24T08:10:00+07:00'); poll(); assert.strictEqual(e.sheets.CycleTasks.length, 13);
+  const H = e.get('CYC_HEADERS'), key = x => x[3] + x[4] + x[5]; assert.strictEqual(new Set(e.sheets.CycleTasks.slice(1).map(key)).size, 12, 'วันถัดไปได้รายการใหม่ ไม่ซ้ำ'); assert(H[3] === 'warehouse');
+  g = K('ขวัญ').people[0]; assert.deepStrictEqual([g.due, g.done, g.ontime, g.ok, g.over, g.pT, g.pA, g.pF, g.score], [2, 1, 1, 1, 1, 50, 100, 100, 75]);
+  g = K('คิม').people[0]; assert.deepStrictEqual([g.due, g.ontime], [2, 1]);
+  as('ก้อย', 'saveCycleCause', t[1].id, 'ของอยู่ผิดช่อง', 'x'); g = K('ก้อย').people[0]; assert.deepStrictEqual([g.pT, g.pA, g.pF, g.score], [100, 50, 100, 85]);
+  assert.strictEqual(e.call('adminVoidCycle', 'ขวัญ', '2026-12-23', '2026-12-23', 'ลา', 'a', PIN).n, 1); assert.strictEqual(K('ขวัญ').people[0].score, 100);
+  r = e.call('adminSaveCycle', { whs: { [W1]: { on: true, days: 26, owners: ['คิม'] }, [W2]: { on: false, days: 17, owners: ['ขวัญ'] } } }, 'a', PIN); assert.strictEqual(r.added, 0); assert.strictEqual(r.moved, 2 + 4);
+  assert.strictEqual(as('ก้อย', 'getCycleTasks').tasks.filter(x => x.st === 'open').length, 0); assert.strictEqual(as('คิม', 'getCycleTasks').tasks.filter(x => x.wh === W1).length, 2);
+  let n = e.sheets.CycleTasks.length; now = Date.parse('2026-12-25T09:00:00+07:00'); poll(); assert.strictEqual(e.sheets.CycleTasks.length, n, 'วันหยุดบริษัทไม่แจก'); now = Date.parse('2026-12-27T09:00:00+07:00'); poll(); assert.strictEqual(e.sheets.CycleTasks.length, n, 'วันอาทิตย์ไม่แจก');
+  now = Date.parse('2026-12-28T13:00:00+07:00'); poll(); assert.strictEqual(e.sheets.CycleTasks.length, n + 2); assert.strictEqual(e.sheets.CycleTasks[n][2], '2026-12-29', 'แจกหลังเที่ยง = ครบกำหนดวันถัดไป');
+  for (let d = 0; d < 40; d++) { now += 86400000; poll(); if (d === 20) tok['คิม'] = e.call('userLogin', 'คิม', '1234', 'd').token; as('คิม', 'getCycleTasks').tasks.filter(x => x.st === 'open').forEach(x => put('คิม', x.id, 1, 100)); }
+  const seen = new Set(e.sheets.CycleTasks.slice(1).filter(x => x[3] === W1 && /^(ok|closed)$/.test(x[10])).map(key)); assert.strictEqual(seen.size, 52, 'ครบทุกรายการของคลังภายในรอบ');
+  assert(e.sheets.CycleTasks.slice(1).every(x => x.length === H.length && typeof x[11] === 'string'));
+  console.log('PASS Cycle count · แจก ' + (e.sheets.CycleTasks.length - 1) + ' งาน');
 }
 { // ความเร็ว (เฉพาะส่วนคำนวณ ไม่รวมเวลาอ่าน/เขียนชีตจริง) + จำนวนครั้งที่เรียก Utilities.formatDate
   [NOW, process.argv[2]].filter(Boolean).forEach(f => { const e = load(f); seed(e, 9, 800, 5000); let n = 0; const o = e.box.Utilities.formatDate; e.box.Utilities.formatDate = (...a) => { n++; return o(...a); };

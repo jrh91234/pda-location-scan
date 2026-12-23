@@ -110,11 +110,18 @@ function mpTopics(w, d, ww, mv) {
   ];
 }
 // ยอดผลิตของแต่ละใบ เรียงบรรทัดตรงกับช่อง "ใบสั่งผลิต" · k: oq สั่งผลิต / r Report / qc QC อนุมัติ / wh รับเข้าคลัง
+// เลขใบสั่งผลิต → กดดู QR ของใบ (ข้อมูลใน QR = เลขใบสั่งผลิต) ให้เครื่องสแกนยิงจากหน้าจอได้
+function mpMoBtn(r) { return '<button type="button" class="mp-link mp-mo" data-mpmo="' + esc(r.mo) + '" data-mpprod="' + esc(((r.prod || '') + ' ' + (r.prodName || '')).trim()) + '" title="ดู QR ใบสั่งผลิต">' + esc(r.mo) + '</button>'; }
+function mpMoQr(mo, prod) {
+  openModal('<div class="mp-qr"><h3>' + esc(mo) + '</h3>' + (prod ? '<p class="small muted">ผลิต ' + esc(prod) + '</p>' : '') + '<div class="mp-qr-img" id="mpQr" role="img" aria-label="QR ' + esc(mo) + '">กำลังสร้าง QR…</div><div class="actions"><button class="btn" id="mCancel">ปิด</button></div></div>');
+  $('mCancel').onclick = closeModal;
+  loadScriptOnce(QRGEN_URL).then(function () { if ($('mpQr')) scrapQrInto($('mpQr'), mo, 6); }, function () { if ($('mpQr')) $('mpQr').innerHTML = '<span class="err-text">สร้าง QR ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่</span>'; });
+}
 function mpOq(r) { return r.oq || ((MWW.rep.rows || {})[r.mo] || {}).oq || ''; } // ไฟล์รายการวัตถุดิบบางใบไม่มียอดสั่ง → ใช้จากไฟล์ Report
 // 1 ใบสั่งผลิต = 1 แถว (รหัสเดียวกันอยู่ติดกัน) · จ่ายแล้ว / รอเบิก = ของใบนั้น · ในคลังนี้ = ยอดรวมของรหัส
 function mpMoRows(L) {
   return [].concat.apply([], L.map(function (e) { return e.list.map(function (r) {
-    return [mpPart(e.part, e.name), { t: r.mo, h: '<div class="mp-doc" title="' + esc(r.dept) + '">' + esc(r.mo) + '<small title="' + esc(r.prod + ' ' + r.prodName) + '">ผลิต ' + esc(r.prod) + '</small></div>' },
+    return [mpPart(e.part, e.name), { t: r.mo, h: '<div class="mp-doc" title="' + esc(r.dept) + '">' + mpMoBtn(r) + '<small title="' + esc(r.prod + ' ' + r.prodName) + '">ผลิต ' + esc(r.prod) + '</small></div>' },
       mpProd(r, 'oq'), mpProd(r, 'r'), mpProd(r, 'qc'), mpProd(r, 'wh'), mpIssued({ list: [r], q: r.q, unit: e.unit }), mpN(r.q, e.unit),
       { t: e.have, h: mpN(e.have, e.unit).h + '<div>' + mpMoStatus(e, r) + '</div>', c: 'r' }, mpLocs(e.locs)];
   }); }));
@@ -221,6 +228,7 @@ function renderMyWhPcBody() {
     renderMyWhPcBody();
   }; });
   Array.prototype.forEach.call(el.querySelectorAll('[data-mwloc]'), function (b) { b.onclick = function () { mwGoCell(b.getAttribute('data-mwloc')); }; });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-mpmo]'), function (b) { b.onclick = function () { mpMoQr(b.getAttribute('data-mpmo'), b.getAttribute('data-mpprod')); }; });
   Array.prototype.forEach.call(el.querySelectorAll('[data-mpexp]'), function (b) { b.onclick = function () {
     var k = b.getAttribute('data-mpexp'), top = b.closest('tr').getBoundingClientRect().top;
     if (MWP.exp[k]) delete MWP.exp[k]; else MWP.exp[k] = 1;

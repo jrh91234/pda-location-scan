@@ -1797,3 +1797,63 @@ button.mp-loc:hover { background: #cfe0fa; }
 .mp-foot { padding: 12px 18px; border-top: 1px solid #edf0f5; }
 .mp-empty { padding: 36px 18px; text-align: center; color: #5b6675; }
 .mp button:focus-visible, .mp-bar :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+/* ===== 🔄 Cycle count ===== */
+.cy-tabs { margin-bottom: 12px; }
+.cy-sum, .cy-card, .cy-done, section.cy-empty { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 0 0 10px; }
+.cy-empty, section.cy-empty { text-align: center; padding: 28px 16px; }
+.cy-sum { font-size: 15px; }
+.cy-sum > div > b { font-size: 24px; font-variant-numeric: tabular-nums; }
+.cy-sum .field { margin: 8px 0 0; }
+.cy-late { display: inline-block; color: var(--red); background: var(--red-soft); border-radius: 6px; padding: 1px 8px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.cy-h { font-size: 16px; margin: 18px 2px 8px; }
+.cy-h span { font-size: 13px; font-weight: 400; color: var(--muted); }
+.cy-card.two { border-color: #e2b25a; }
+.cy-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.cy-loc { font-size: 21px; }
+.cy-part { font-size: 15px; overflow-wrap: anywhere; }
+.cy-lots { overflow-wrap: anywhere; }
+.cy-warn { background: var(--amber-soft); color: #7a4a00; border-radius: 8px; padding: 6px 10px; margin-top: 8px; font-size: 14px; }
+.cy-in { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.cy-in .field { flex: 1; min-width: 0; margin: 0; font-size: 18px; }
+.cy-in .field::placeholder { font-size: 14px; }
+.cy-in .btn { flex: none; }
+.cy-u { color: var(--muted); font-size: 14px; }
+.cy-sub { display: flex; justify-content: space-between; align-items: center; min-height: 34px; }
+.cy-sub .mp-link { padding: 6px 0; }
+.cy-calc { font-weight: 700; font-variant-numeric: tabular-nums; }
+.cy-cmp { display: flex; gap: 20px; margin: 6px 0 2px; }
+.cy-cmp b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.cy-card.diff label { display: block; margin: 8px 0; }
+.cy-card.diff .btn { margin-top: 10px; }
+.cy-card.diff .btn { width: 100%; }
+.cy-done > div { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.cy-done > div:first-child { border-top: 0; }
+.cy-done span { margin-left: auto; font-variant-numeric: tabular-nums; }
+.cy-done i { font-style: normal; font-weight: 600; } .cy-done i.ok { color: #1d7440; } .cy-done i.bad { color: var(--red); }
+.cy-kbar { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 12px; }
+.cy-kbar .field { width: auto; margin: 0; }
+.cy-k { margin-bottom: 16px; }
+.cy-score { font-size: 18px; font-weight: 700; }
+.cy-note { line-height: 1.6; }
+.cy-set td { vertical-align: middle; }
+.cy-set tr.off td { color: var(--muted); }
+.cy-ck { width: 22px; height: 22px; }
+.cy-days { width: 84px; margin: 0; }
+.cy-own { max-width: 320px; text-align: left; white-space: normal; }
+.cy-own.bad { border-color: var(--red); color: var(--red); }
+.cy-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 16px; padding: 14px 18px; align-items: end; }
+.cy-form .field { margin: 4px 0 0; }
+.cy-wd { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; grid-column: 1 / -1; }
+.cy-wd .chk { margin: 0; }
+.cy-hol { grid-column: 1 / -1; max-width: 420px; }
+.cy-save { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; position: sticky; bottom: 0; background: var(--bg); padding: 10px 0; }
+.cy-ul { max-height: 50vh; overflow-y: auto; }
+@media (min-width: 1000px) { main.view-cycle { max-width: 1280px; } #cyHead, #cyList { max-width: 760px; margin: 0 auto; } }
+
+/* QR ใบสั่งผลิต */
+.mp-mo { font-size: 15px; white-space: nowrap; }
+.mp-qr { text-align: center; }
+.mp-qr h3 { font-size: 20px; }
+.mp-qr-img { background: #fff; width: min(300px, 70vw); min-height: 120px; margin: 10px auto; padding: 14px; }
+.mp-qr-img svg { display: block; width: 100%; height: auto; }

@@ -24,6 +24,7 @@ const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outSca
   getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, deactivateTags: deactivateTags, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminSetCountNotes: adminSetCountNotes, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, setRoundPhoto: setRoundPhoto, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges, getLotFirstIn: getLotFirstIn, saveCountOut: saveCountOut, saveCountOuts: saveCountOuts, deleteCountOut: deleteCountOut, setRoundSpot: setRoundSpot,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   getGeofence: getGeofence, setGeofence: setGeofence,
+  getCycleTasks: getCycleTasks, saveCycleCounts: saveCycleCounts, saveCycleCause: saveCycleCause, getCycleKpi: getCycleKpi, getCycleSettings: getCycleSettings, adminSaveCycle: adminSaveCycle, adminVoidCycle: adminVoidCycle,
   getUserList: getUserList, userLogin: userLogin, adminListUsers: adminListUsers, adminSaveUser: adminSaveUser, adminDeleteUser: adminDeleteUser, adminSetUsersRequired: adminSetUsersRequired, adminImportUsers: adminImportUsers, adminUserStats: adminUserStats,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels, setTagDepts: setTagDepts, getHeights: getHeights, setHeights: setHeights,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
@@ -35,7 +36,7 @@ const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outSca
 const READ_ACTION_RE = /^(get|list|find|ping)/;
 // คำสั่งเขียนที่ไม่กระทบข้อมูลนับ (CountScans / CountMarks / CountAdopt / รอบนับ) → ไม่ต้องเปลี่ยนเวอร์ชัน
 // (เดิมส่งรูป 1 รูป = ทุกเครื่องต้องดึงข้อมูลนับใหม่หมด → ตอนคนนับเยอะเซิร์ฟเวอร์ทำงานเกินโควตาพร้อมกัน จนบันทึกช้า/ค้าง)
-const NO_BUMP_RE = /^(uploadPhoto|deletePhoto|activateTag|deactivateTag|setTagActPhoto|setTagDepts|issueTagLabels|userLogin|adminSaveUser|adminDeleteUser|adminImportUsers|addPartKeywords|deletePartKeyword|setGeofence|saveScans|updateQty|updateLocation|outScan|undoOut|deleteScan|saveSaleScans|deleteSaleScan|updateSaleQty|setSaleTrucks|scrap|adminTransferCountToMap|adminRestoreXferRemoved)/;
+const NO_BUMP_RE = /^(saveCycle|adminSaveCycle|adminVoidCycle|uploadPhoto|deletePhoto|activateTag|deactivateTag|setTagActPhoto|setTagDepts|issueTagLabels|userLogin|adminSaveUser|adminDeleteUser|adminImportUsers|addPartKeywords|deletePartKeyword|setGeofence|saveScans|updateQty|updateLocation|outScan|undoOut|deleteScan|saveSaleScans|deleteSaleScan|updateSaleQty|setSaleTrucks|scrap|adminTransferCountToMap|adminRestoreXferRemoved)/;
 function curCountVer_() {
   const c = CacheService.getScriptCache().get('cver');
   return c || PropertiesService.getScriptProperties().getProperty('CNT_VER') || '0';
@@ -276,6 +277,7 @@ function doPost(e) {
     if (!isRead && req.action !== 'setGeofence') geoGuard_(req.geo); // นอกพื้นที่ปฏิบัติงาน → ไม่รับการบันทึก
     if (!isRead && !/^(userLogin|admin)/.test(String(req.action)) && req.action !== 'setGeofence') userGuard_(req.auth); // บังคับล็อกอิน → ต้องมี token ที่ยังใช้ได้
     const args = Array.isArray(req.args) ? req.args : [];
+    reqAuth_ = String(req.auth || '');
     const mapWrite = MAP_WRITE_RE.test(String(req.action)) && !(/^admin/.test(String(req.action)) && !(args[0] && args[0].apply)); // ดูตัวอย่างการโอน = ไม่ได้เขียน
     try { out = { ok: true, data: fn.apply(null, args) }; } finally {
       if (mapWrite) bumpMapVer_();
@@ -3343,6 +3345,7 @@ function kingdeePoll() {
     const text = res.getContentText();
     const d = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
     const snapAt = d.snapshotAt ? fmt_(new Date(d.snapshotAt)) : fmt_(new Date());
+    try { cycDaily_(d); } catch (e5) { console.error('cycDaily_ failed: ' + e5); } // แจกงาน Cycle count ของวันนี้ (ครั้งแรกหลัง 08:00)
     if (snapAt === props.getProperty('KD_SNAP_AT')) { props.deleteProperty('KD_POLL_ERR'); return { skipped: 'same snapshot', snapAt: snapAt }; }
     // ตัวเลขเปลี่ยนจริงหรือไม่ (ไฟล์ต้นทางอาจถูกส่งซ้ำแค่เปลี่ยนเวลา) → จำเวลาที่ข้อมูลเปลี่ยนล่าสุด
     const invText = text.slice(Math.max(0, text.indexOf('"inventory"')));
@@ -4582,4 +4585,306 @@ function updateSaleQty(scanId, qty, by, note) {
     row.qty = q; row.qty_original = orig; row.edited_by = by; row.edited_at = now; row.edit_note = clean_(note, 200);
     return toSaleClient_(row);
   } finally { lock.releaseLock(); }
+}
+
+// ======================= Cycle count (นับหมุนเวียนรายวัน + KPI ผู้รับผิดชอบคลัง) =======================
+// ทุกวันทำงานหลัง 08:00 ตัวตั้งเวลา Kingdee แจกงานเอง: 1 งาน = 1 รหัสใน 1 ช่องของคลัง (รวมทุก Lot) · จำนวน/วัน = รายการทั้งคลัง ÷ จำนวนวันทำงานที่ต้องนับให้ครบ
+// ลำดับ: ยังไม่เคยนับ → นับไว้นานที่สุดก่อน · เจ้าของงาน = ผู้ใช้ที่ตั้ง "คลังที่รับผิดชอบ" ไว้ · ผู้นับไม่เห็นยอด Kingdee จนกว่าจะนับเสร็จ
+// นับไม่ตรง → นับซ้ำ 1 ครั้ง → ยังไม่ตรง = ต้องระบุสาเหตุ · ผู้นับยืนยันด้วย PIN (token) เสมอ เพราะผลเป็น KPI รายคน
+const CYC_SHEET = 'CycleTasks';
+const CYC_HEADERS = ['date', 'id', 'due', 'warehouse', 'location', 'part_code', 'part_name', 'unit', 'lots', 'assignee', 'status',
+                     'qty1', 'at1', 'by1', 'sys1', 'qty2', 'at2', 'by2', 'sys2', 'match', 'snap_at', 'cause', 'cause_note', 'cause_by', 'cause_at', 'void_by', 'void_reason', 'device'];
+// status: open = รอนับ · recount = ไม่ตรง รอนับซ้ำ · ok = ตรง · diff = ไม่ตรง รอระบุสาเหตุ · closed = ไม่ตรง ระบุสาเหตุแล้ว · void = ยกเว้น (ไม่คิด KPI)
+const CYC_PROP = 'CYCLE_CFG', CYC_EXPIRE = 14, CYC_LOOK = 200; // งานค้างเกิน 14 วัน = หมดอายุ (ยังนับว่าไม่ได้ทำ) · ดูประวัติย้อนหลัง 200 วัน
+let reqAuth_ = ''; // token ของคำขอนี้ (doPost ใส่ให้)
+
+function cycCfg_() {
+  let c = {}; try { c = JSON.parse(PropertiesService.getScriptProperties().getProperty(CYC_PROP) || '{}') || {}; } catch (e) { c = {}; }
+  return { whs: c.whs || {}, tol: c.tol == null ? 0 : c.tol, tolKg: c.tolKg == null ? 1 : c.tolKg, w: c.w || [50, 30, 20], fix: c.fix || 3, wd: c.wd || [1, 2, 3, 4, 5, 6], hol: c.hol || [], by: c.by || '', at: c.at || '' };
+}
+function cycAdd_(day, n) { return Utilities.formatDate(new Date(Date.parse(day + 'T12:00:00+07:00') + n * 86400000), TZ, 'yyyy-MM-dd'); }
+function cycIsWork_(cfg, day) { return cfg.wd.indexOf(new Date(day + 'T12:00:00+07:00').getUTCDay()) >= 0 && cfg.hol.indexOf(day) < 0; }
+function cycNext_(cfg, day) { for (let i = 1; i < 60; i++) { const d = cycAdd_(day, i); if (cycIsWork_(cfg, d)) return d; } return cycAdd_(day, 1); }
+/** วันทำงานของเวลาที่บันทึก (วันเริ่ม 08:00) */
+function cycDayOf_(at) { const t = Date.parse(String(at).replace(' ', 'T') + '+07:00'); return isNaN(t) ? '' : saleWorkDate_(new Date(t)); }
+function cycSheet_() { return cntSheet_(CYC_SHEET, CYC_HEADERS, CYC_HEADERS); }
+/** แถวตั้งแต่วันที่ from (ชีตเรียงตามวันแจกงาน → อ่านเฉพาะช่วงท้าย) */
+function cycRows_(from) {
+  const sh = cycSheet_(), n = sh.getLastRow() - 1; if (n < 1) return [];
+  const iso = function (v) { return v instanceof Date ? fmt_(v).slice(0, 10) : String(v); };
+  const days = sh.getRange(2, 1, n, 1).getValues(); let i = 0;
+  while (i < n && iso(days[i][0]) < from) i++;
+  if (i >= n) return [];
+  return sh.getRange(i + 2, 1, n - i, CYC_HEADERS.length).getValues().map(function (r, k) {
+    const o = { _row: i + 2 + k };
+    CYC_HEADERS.forEach(function (h, j) { const v = r[j]; o[h] = v instanceof Date ? (h === 'date' || h === 'due' ? fmt_(v).slice(0, 10) : fmt_(v)) : String(v == null ? '' : v); });
+    return o;
+  }).filter(function (o) { return o.id; });
+}
+function cycWrite_(o) { cycSheet_().getRange(o._row, 1, 1, CYC_HEADERS.length).setNumberFormat('@').setValues([CYC_HEADERS.map(function (h) { return String(o[h] == null ? '' : o[h]); })]); }
+
+// ---- ยอด Kingdee ----
+function cycParse_(text) { return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); }
+function cycFetch_() {
+  const res = UrlFetchApp.fetch(KD_SOURCE_URL + '?t=' + Date.now(), { muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) throw new Error('ดึงยอด Kingdee ไม่ได้ (HTTP ' + res.getResponseCode() + ') ลองใหม่อีกครั้ง');
+  return cycParse_(res.getContentText());
+}
+function cycKey_(wh, loc, part) { return wh + '|' + loc + '|' + part; }
+/** รวมยอดเป็น คลัง|ช่อง|รหัส → { wh, loc, part, q, unit, name, lots } */
+function cycItems_(d) {
+  const m = {};
+  (d.inventory || []).forEach(function (r) {
+    const q = Number(r.onHandQty != null ? r.onHandQty : r.onHand) || 0, part = String(r.partCode || r.materialCode || '').trim(), wh = String(r.warehouse || '').trim(); if (!q || !part || !wh) return;
+    let loc = String(r.storage || '').trim(); const up = loc.toUpperCase().replace(/^([A-Z])0*(\d)$/, function (x, a, b) { return a + '0' + b; });
+    loc = /^public area$/i.test(loc) ? 'Public area' : KD_BIN_RE.test(up) ? up : loc;
+    const k = cycKey_(wh, loc, part), e = m[k] || (m[k] = { wh: wh, loc: loc, part: part, q: 0, unit: String(r.unit || ''), name: String(r.partName || r.materialName || ''), lots: {} });
+    e.q += q; const lot = String(r.lotNumber || '').trim(); if (lot) e.lots[lot] = 1;
+  });
+  return m;
+}
+/** เก็บยอดย่อไว้ในแคช (ใช้เทียบตอนส่งผลนับ) */
+function cycKeep_(d, items) {
+  const m = {}, n = {};
+  Object.keys(items).forEach(function (k) { const e = items[k]; m[k] = Math.round(e.q * 1e6) / 1e6; n[e.wh] = (n[e.wh] || 0) + 1; });
+  const s = { at: d.snapshotAt ? fmt_(new Date(d.snapshotAt)) : fmt_(new Date()), got: Date.now(), m: m, n: n };
+  cachePutBig_('cyc:sys', s, 21600);
+  return s;
+}
+function cycSys_() {
+  const s = cacheGetBig_('cyc:sys');
+  if (s && Date.now() - s.got < 25 * 60000) return s; // ตัวตั้งเวลาต่ออายุให้ทุก 10 นาที · เก่ากว่านี้ = ดึงใหม่
+  const d = cycFetch_(), items = cycItems_(d);
+  if (Object.keys(items).length < 100) throw new Error('ข้อมูล Kingdee ไม่สมบูรณ์ ลองใหม่อีกครั้ง');
+  return cycKeep_(d, items);
+}
+
+// ---- แจกงาน ----
+/** เจ้าของของแต่ละคลัง (จากทะเบียนผู้ใช้ เฉพาะที่เปิดใช้งาน) */
+function cycOwners_(users) {
+  const o = {}; (users || userRows_()).forEach(function (u) { if (u.active === '0') return; userWhs_(u.whs).forEach(function (w) { const k = w.toLowerCase(); (o[k] || (o[k] = [])).push(u.name); }); });
+  return o;
+}
+/** สร้างงานของวันนี้ให้คลังที่เปิดไว้และยังไม่ได้แจก (ต้องถือล็อกเอกสาร) */
+function cycGenerate_(items, cfg, now) {
+  const today = saleWorkDate_(now); if (!cycIsWork_(cfg, today)) return 0;
+  const on = Object.keys(cfg.whs).filter(function (w) { return cfg.whs[w].on; }); if (!on.length) return 0;
+  // แจกหลังเที่ยง (เพิ่งเปิดคลัง / ระบบหยุดช่วงเช้า) → ครบกำหนดวันทำงานถัดไป
+  const due = Number(Utilities.formatDate(new Date(now.getTime() - 8 * 3600000), TZ, 'HH')) >= 4 ? cycNext_(cfg, today) : today;
+  const last = {}, busy = {}, done = {}, exp = cycAdd_(today, -CYC_EXPIRE);
+  cycRows_(cycAdd_(today, -CYC_LOOK)).forEach(function (r) {
+    const k = cycKey_(r.warehouse, r.location, r.part_code);
+    if (r.date === today && r.void_reason !== CYC_OFF) done[r.warehouse] = 1; // ยกเว้นเพราะลา = แจกไปแล้ว
+    if (r.status === 'open' || r.status === 'recount') { if (r.date >= exp) busy[k] = 1; }
+    else if (r.status !== 'void') { const t = r.at2 || r.at1; if (t > (last[k] || '')) last[k] = t; }
+  });
+  const by = {}, own = cycOwners_(), out = [], seq = now.getTime().toString(36);
+  Object.keys(items).forEach(function (k) { const e = items[k]; (by[e.wh] || (by[e.wh] = [])).push([k, e]); });
+  on.forEach(function (w) {
+    const who = own[w.toLowerCase()] || [], all = by[w] || []; if (done[w] || !who.length || !all.length) return;
+    const quota = Math.ceil(all.length / Math.max(1, cfg.whs[w].days || 26));
+    const loc = function (a, b) { return a[1].loc < b[1].loc ? -1 : a[1].loc > b[1].loc ? 1 : a[1].part < b[1].part ? -1 : 1; };
+    const pick = all.filter(function (x) { return !busy[x[0]]; }).sort(function (a, b) { const p = (last[a[0]] || '').slice(0, 10), q = (last[b[0]] || '').slice(0, 10); return p < q ? -1 : p > q ? 1 : loc(a, b); }).slice(0, quota).sort(loc);
+    const turn = Math.floor(Date.parse(today) / 86400000); // คลังที่มีหลายคน → แบ่งเป็นช่วงช่องติดกัน และสลับช่วงทุกวัน
+    pick.forEach(function (x, i) {
+      const e = x[1], lots = Object.keys(e.lots).sort(), a = who[(Math.floor(i * who.length / pick.length) + turn) % who.length];
+      const o = { date: today, id: 'CY' + seq + '-' + (out.length + 1), due: due, warehouse: w, location: e.loc, part_code: e.part, part_name: e.name, unit: e.unit, lots: lots.slice(0, 15).join(', ') + (lots.length > 15 ? ' … +' + (lots.length - 15) : ''), assignee: a, status: 'open' };
+      out.push(CYC_HEADERS.map(function (h) { return String(o[h] == null ? '' : o[h]); }));
+    });
+  });
+  if (out.length) { const sh = cycSheet_(); sh.getRange(sh.getLastRow() + 1, 1, out.length, CYC_HEADERS.length).setNumberFormat('@').setValues(out); }
+  return out.length;
+}
+/** ตัวตั้งเวลา Kingdee เรียกทุก 10 นาที (ถือล็อกเอกสารอยู่แล้ว) */
+function cycDaily_(d) {
+  const cfg = cycCfg_(); if (!Object.keys(cfg.whs).some(function (w) { return cfg.whs[w].on; })) return 0;
+  const items = cycItems_(d); if (Object.keys(items).length < 100) return 0;
+  cycKeep_(d, items);
+  const props = PropertiesService.getScriptProperties(), now = new Date(), today = saleWorkDate_(now);
+  if (props.getProperty('CYC_DAY') === today) return 0;
+  const n = cycGenerate_(items, cfg, now);
+  props.setProperty('CYC_DAY', today);
+  return n;
+}
+
+// ---- ผู้ใช้ ----
+function cycWho_() {
+  const p = String(reqAuth_ || '').split('|');
+  if (p.length !== 3 || userHash_(userSecret_() + '|tok|' + p[0] + '|' + p[1]).slice(0, 32) !== p[2] || Number(p[1]) < Date.now()) return null;
+  const role = userActiveMap_()[p[0]]; return role ? { key: p[0], role: role } : null;
+}
+function cycNeed_() { const w = cycWho_(); if (!w) throw new Error('Cycle count ต้องเข้าสู่ระบบด้วย PIN ก่อน (ผลนับเป็น KPI รายคน)'); return w; }
+const CYC_OFF = 'ปิด Cycle count ของคลังนี้';
+function cycUnlock_(l) { try { SpreadsheetApp.flush(); } finally { l.releaseLock(); } } // เขียนให้เสร็จก่อนปล่อยคิว
+function cycLock_() { const l = LockService.getDocumentLock() || LockService.getScriptLock(); l.waitLock(25000); return l; }
+/** ส่งให้เครื่อง: งานที่ยังไม่จบไม่ส่งยอด Kingdee ไปด้วย */
+function cycPub_(r) {
+  const o = { id: r.id, date: r.date, due: r.due, wh: r.warehouse, loc: r.location, part: r.part_code, name: r.part_name, unit: r.unit, lots: r.lots, who: r.assignee, st: r.status };
+  if (r.status === 'recount') { o.q1 = Number(r.qty1); o.at = r.at1; }
+  if (r.status === 'ok' || r.status === 'diff' || r.status === 'closed') { const two = r.qty2 !== ''; o.q1 = Number(r.qty1); o.q = Number(two ? r.qty2 : r.qty1); o.sys = Number(two ? r.sys2 : r.sys1); o.at = two ? r.at2 : r.at1; o.by = two ? r.by2 : r.by1; o.snap = r.snap_at; o.cause = r.cause; o.note = r.cause_note; }
+  return o;
+}
+/** งานของคนที่ล็อกอิน (ยังไม่ล็อกอิน → ใช้ชื่อที่ส่งมา ดูได้อย่างเดียว) */
+function getCycleTasks(name) {
+  const w = cycWho_(), me = w ? w.key : userKey_(name), today = saleWorkDate_(new Date()), exp = cycAdd_(today, -CYC_EXPIRE), cfg = cycCfg_();
+  const list = !me ? [] : cycRows_(cycAdd_(today, -45)).filter(function (r) {
+    if (userKey_(r.assignee) !== me || r.status === 'void') return false;
+    if (r.status === 'diff') return true;
+    if (r.status === 'open' || r.status === 'recount') return r.date >= exp;
+    return cycDayOf_(r.at2 || r.at1) === today;
+  }).map(cycPub_);
+  return { today: today, work: cycIsWork_(cfg, today), login: !!w, role: w ? w.role : '', on: Object.keys(cfg.whs).filter(function (x) { return cfg.whs[x].on; }).length, fix: cfg.fix, tasks: list };
+}
+function cycMatch_(cfg, q, sys, unit) {
+  const p = /^(kg|kgs|g|gram|m|meter|l|ton|กก)/i.test(String(unit).trim()) ? cfg.tolKg : cfg.tol;
+  return Math.abs(q - sys) <= Math.max(Math.abs(sys) * p / 100, 0.0005);
+}
+/** ส่งผลนับ · items = [{ id, n: ครั้งที่ 1|2, qty }] · ส่งซ้ำ (เน็ตหลุด) ไม่นับเป็นครั้งใหม่ */
+function saveCycleCounts(items, device) {
+  const me = cycNeed_(), cfg = cycCfg_(), sys = cycSys_();
+  items = (Array.isArray(items) ? items : []).slice(0, MAX_BATCH);
+  const lock = cycLock_();
+  try {
+    const now = new Date(), at = fmt_(now), today = saleWorkDate_(now), by = {}; cycRows_(cycAdd_(today, -45)).forEach(function (r) { by[r.id] = r; });
+    return { today: today, tasks: items.map(function (x) {
+      const r = by[String(x.id)], q = Number(x.qty), n = Number(x.n) || 1;
+      if (!r) return { id: x.id, err: 'ไม่พบงานนี้แล้ว' };
+      if (r.status === 'void') return { id: x.id, err: 'งานนี้ถูกยกเว้นแล้ว' };
+      if (userKey_(r.assignee) !== me.key) return { id: x.id, err: 'งานนี้มอบหมายให้ ' + r.assignee };
+      if (x.qty === '' || x.qty == null || !isFinite(q) || q < 0 || q > 1e9) return { id: x.id, err: 'จำนวนไม่ถูกต้อง' };
+      if (r.status !== (n === 2 ? 'recount' : 'open')) return cycPub_(r); // บันทึกไปแล้ว
+      const s = sys.m[cycKey_(r.warehouse, r.location, r.part_code)] || 0, ok = cycMatch_(cfg, q, s, r.unit), k = n === 2 ? '2' : '1';
+      r['qty' + k] = q; r['at' + k] = at; r['by' + k] = r.assignee; r['sys' + k] = s; r.snap_at = sys.at; r.device = clean_(device, 60);
+      r.match = ok ? '1' : '0'; r.status = ok ? 'ok' : n === 2 ? 'diff' : 'recount';
+      cycWrite_(r); return cycPub_(r);
+    }) };
+  } finally { cycUnlock_(lock); }
+}
+function saveCycleCause(id, cause, note) {
+  const me = cycNeed_(); cause = clean_(cause, 80); note = clean_(note, 300);
+  if (!cause) throw new Error('เลือกสาเหตุก่อน');
+  if (cause === 'อื่น ๆ' && !note) throw new Error('สาเหตุ "อื่น ๆ" ต้องเขียนรายละเอียด');
+  const lock = cycLock_();
+  try {
+    const r = cycRows_(cycAdd_(saleWorkDate_(new Date()), -CYC_LOOK)).filter(function (x) { return x.id === String(id); })[0];
+    if (!r || (r.status !== 'diff' && r.status !== 'closed')) throw new Error('งานนี้ไม่ได้รอระบุสาเหตุ');
+    if (userKey_(r.assignee) !== me.key && me.role === 'staff') throw new Error('งานนี้มอบหมายให้ ' + r.assignee);
+    if (!r.cause_at) { r.cause_at = fmt_(new Date()); r.cause_by = me.key; } // แก้สาเหตุภายหลัง → เวลาปิดเดิม
+    r.cause = cause; r.cause_note = note; r.status = 'closed';
+    cycWrite_(r); return cycPub_(r);
+  } finally { cycUnlock_(lock); }
+}
+
+// ---- KPI ----
+// ตรงเวลา = นับภายในวันครบกำหนด ÷ งานที่ครบกำหนด · ยอดตรง = ตรงกับ Kingdee (รวมนับซ้ำ) ÷ งานที่นับแล้ว · ปิดสาเหตุ = ระบุสาเหตุภายใน fix วัน ÷ รายการไม่ตรง
+function cycKpi_(rows, cfg, today) {
+  const P = {}, W = {};
+  const G = function (m, k) { return m[k] || (m[k] = { name: k, n: 0, due: 0, done: 0, ontime: 0, ok: 0, first: 0, diff: 0, fixDue: 0, fixOk: 0, wait: 0, over: 0, tn: 0, td: 0 }); };
+  rows.forEach(function (r) {
+    if (r.status === 'void') return;
+    const fin = r.status === 'ok' || r.status === 'diff' || r.status === 'closed', end = r.at2 || r.at1;
+    [G(P, r.assignee), G(W, r.warehouse)].forEach(function (g) {
+      g.n++;
+      if (r.due === today || (r.due > today && r.date === today)) { g.tn++; if (fin) g.td++; }
+      if (fin || r.due < today) g.due++;
+      if (!fin) { if (r.due < today) g.over++; return; }
+      g.done++; if (cycDayOf_(end) <= r.due) g.ontime++;
+      if (r.match === '1') { g.ok++; if (r.qty2 === '') g.first++; return; }
+      g.diff++; if (r.status === 'diff') g.wait++;
+      const lim = cycAdd_(cycDayOf_(end), cfg.fix);
+      if (r.cause_at) { g.fixDue++; if (cycDayOf_(r.cause_at) <= lim) g.fixOk++; } else if (today > lim) g.fixDue++;
+    });
+  });
+  const fin = function (m) {
+    return Object.keys(m).map(function (k) {
+      const g = m[k], pc = function (a, b, z) { return b ? Math.round(a / b * 1000) / 10 : z; };
+      g.pT = pc(g.ontime, g.due, null); g.pA = pc(g.ok, g.done, g.due ? 0 : null); g.pF = pc(g.fixOk, g.fixDue, g.done ? 100 : g.due ? 0 : null);
+      const s = cfg.w[0] + cfg.w[1] + cfg.w[2]; g.score = g.due ? Math.round((g.pT * cfg.w[0] + g.pA * cfg.w[1] + g.pF * cfg.w[2]) / s * 10) / 10 : null;
+      return g;
+    }).sort(function (a, b) { return (b.score == null ? -1 : b.score) - (a.score == null ? -1 : a.score) || (a.name < b.name ? -1 : 1); });
+  };
+  return { people: fin(P), whs: fin(W) };
+}
+function cycMonth_(month) {
+  month = /^\d{4}-\d\d$/.test(String(month || '')) ? String(month) : saleWorkDate_(new Date()).slice(0, 7);
+  return { month: month, rows: cycRows_(cycAdd_(month + '-01', -20)).filter(function (r) { return r.due.slice(0, 7) === month; }) };
+}
+/** พนักงานเห็นของตัวเอง · หัวหน้า/แอดมินเห็นทุกคน · rows = ขอรายละเอียดทุกงาน (Excel) */
+function getCycleKpi(month, pin, withRows) {
+  const w = cycWho_(), all = String(pin || '') === COUNT_ADMIN_PIN || !!(w && w.role !== 'staff');
+  if (!all && !w) throw new Error('เข้าสู่ระบบด้วย PIN เพื่อดู KPI ของตัวเอง');
+  const cfg = cycCfg_(), x = cycMonth_(month), today = saleWorkDate_(new Date());
+  const rows = all ? x.rows : x.rows.filter(function (r) { return userKey_(r.assignee) === w.key; }), k = cycKpi_(rows, cfg, today);
+  const out = { month: x.month, today: today, all: all, w: cfg.w, fix: cfg.fix, tol: cfg.tol, tolKg: cfg.tolKg, people: k.people, whs: k.whs };
+  if (withRows) out.rows = rows.map(function (r) { const o = cycPub_(r); o.sys1 = o.st === 'recount' ? '' : r.sys1; o.at1 = r.at1; o.causeAt = r.cause_at; o.vr = r.void_reason; return o; });
+  return out;
+}
+
+// ---- ตั้งค่า (แอดมิน) ----
+function getCycleSettings(pin) {
+  userAdmin_(pin);
+  const cfg = cycCfg_(), own = cycOwners_(), sys = cycSys_(), n = sys.n, names = {};
+  Object.keys(n).concat(Object.keys(cfg.whs)).forEach(function (w) { names[w] = 1; });
+  return { cfg: cfg, whs: Object.keys(names).map(function (w) { const c = cfg.whs[w] || {}; return { wh: w, n: n[w] || 0, on: !!c.on, days: c.days || 26, owners: own[w.toLowerCase()] || [] }; }).sort(function (a, b) { return b.n - a.n; }),
+    users: userRows_().filter(function (u) { return u.active !== '0'; }).map(function (u) { return { name: u.name, role: u.role || 'staff', has_pin: !!u.pin_hash }; }) };
+}
+/** s = { whs: { คลัง: { on, days, owners } } (เฉพาะที่แก้), tol, tolKg, w, fix, wd, hol } → บันทึก + แจกงานวันนี้ให้คลังที่เพิ่งเปิดทันที */
+function adminSaveCycle(s, by, pin) {
+  userAdmin_(pin); s = s || {};
+  const num = function (v, lo, hi, d) { v = Number(v); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+  const d = cycFetch_(), items = cycItems_(d), sys = cycKeep_(d, items), lock = cycLock_();
+  let added = 0, moved = 0;
+  try {
+    const cfg = cycCfg_(), ch = s.whs || {}, users = userRows_(), names = Object.keys(ch);
+    const w = (Array.isArray(s.w) ? s.w : cfg.w).slice(0, 3).map(function (x) { return num(x, 0, 100, 0); });
+    if (w.length !== 3 || w[0] + w[1] + w[2] !== 100) throw new Error('น้ำหนักคะแนน 3 ข้อต้องรวมกันได้ 100');
+    names.forEach(function (k) {
+      if (!(k in sys.n) && !cfg.whs[k]) throw new Error('ไม่พบคลัง ' + k);
+      const own = (ch[k].owners || []).map(function (x) { return userFind_(users, x); });
+      if (own.some(function (u) { return !u || u.active === '0'; })) throw new Error('มีชื่อที่ไม่อยู่ในทะเบียนผู้ใช้ของคลัง ' + k);
+      if (ch[k].on && !own.length) throw new Error('คลัง ' + k + ' เปิดใช้ต้องมีผู้รับผิดชอบอย่างน้อย 1 คน');
+    });
+    cfg.w = w; if (s.tol != null) cfg.tol = num(s.tol, 0, 20, 0); if (s.tolKg != null) cfg.tolKg = num(s.tolKg, 0, 20, 1); if (s.fix != null) cfg.fix = Math.round(num(s.fix, 1, 30, 3));
+    if (Array.isArray(s.wd) && s.wd.length) cfg.wd = s.wd.map(Number).filter(function (x) { return x >= 0 && x <= 6; });
+    if (Array.isArray(s.hol)) cfg.hol = s.hol.map(String).filter(function (x) { return /^\d{4}-\d\d-\d\d$/.test(x); }).sort().slice(-80);
+    cfg.by = clean_(by, 60); cfg.at = fmt_(new Date());
+    names.forEach(function (k) { cfg.whs[k] = { on: !!ch[k].on, days: Math.round(num(ch[k].days, 1, 300, 26)) }; });
+    // ผู้รับผิดชอบเก็บในทะเบียนผู้ใช้ (ชุดเดียวกับหน้า "คลังของฉัน")
+    const ush = userSheet_(), col = USER_HEADERS.indexOf('whs') + 1;
+    users.forEach(function (u) {
+      let a = userWhs_(u.whs); const old = userWhsText_(a);
+      names.forEach(function (k) {
+        const want = ch[k].owners.some(function (x) { return userKey_(x) === userKey_(u.name); }), has = a.some(function (x) { return x.toLowerCase() === k.toLowerCase(); });
+        if (want && !has) a.push(k); else if (!want && has) a = a.filter(function (x) { return x.toLowerCase() !== k.toLowerCase(); });
+      });
+      const t = userWhsText_(a); if (t !== old) { ush.getRange(u._row, col).setValue(t); u.whs = t; }
+    });
+    PropertiesService.getScriptProperties().setProperty(CYC_PROP, JSON.stringify(cfg));
+    // งานที่ยังไม่ได้นับและยังไม่เลยกำหนด: ปิดคลัง → ยกเว้น · เปลี่ยนคน → ย้ายให้คนใหม่
+    const now = new Date(), today = saleWorkDate_(now), own = cycOwners_(users); let i = 0;
+    if (names.length) cycRows_(cycAdd_(today, -CYC_EXPIRE)).forEach(function (r) {
+      if (!(r.warehouse in ch) || r.status !== 'open' || r.due < today) return;
+      const o = own[r.warehouse.toLowerCase()] || [];
+      if (!ch[r.warehouse].on) { r.status = 'void'; r.void_by = cfg.by; r.void_reason = CYC_OFF; }
+      else if (o.length && !o.some(function (x) { return userKey_(x) === userKey_(r.assignee); })) r.assignee = o[i++ % o.length];
+      else return;
+      moved++; cycWrite_(r);
+    });
+    added = cycGenerate_(items, cfg, now);
+    if (added) PropertiesService.getScriptProperties().setProperty('CYC_DAY', today);
+  } finally { cycUnlock_(lock); }
+  const out = getCycleSettings(pin); out.added = added; out.moved = moved; return out;
+}
+/** ยกเว้นงานที่ยังไม่ได้นับของคนที่ลา/ป่วย (ครบกำหนดในช่วง from–to) → ไม่คิด KPI · รายการจะถูกแจกใหม่รอบหน้า */
+function adminVoidCycle(name, from, to, reason, by, pin) {
+  userAdmin_(pin); reason = clean_(reason, 200); if (!reason) throw new Error('ใส่เหตุผลก่อน');
+  if (!/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to) || from > to) throw new Error('ช่วงวันที่ไม่ถูกต้อง');
+  const lock = cycLock_(); let n = 0;
+  try {
+    cycRows_(cycAdd_(from, -20)).forEach(function (r) {
+      if (userKey_(r.assignee) !== userKey_(name) || r.due < from || r.due > to || (r.status !== 'open' && r.status !== 'recount')) return;
+      r.status = 'void'; r.void_by = clean_(by, 60); r.void_reason = reason; cycWrite_(r); n++;
+    });
+  } finally { cycUnlock_(lock); }
+  return { n: n };
 }
