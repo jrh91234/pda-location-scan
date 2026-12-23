@@ -3482,7 +3482,9 @@ function kdAutoOut_(cur) {
 // ===== ช่องที่ยอดแอป = Kingdee อยู่แล้ว แล้ว Kingdee ลดลง → แอปลดตาม (ระดับ ช่อง + รหัส ไม่สน Lot) =====
 // ยอด Kingdee "ก่อนลด" = ยอดตอนนี้ + ที่ออก/ย้ายออกจากช่อง − ที่เข้า/ย้ายเข้า หลังจากยอดในแอปของช่อง+รหัสนั้นเปลี่ยนครั้งล่าสุด
 // ถ้ายอดแอป = ยอด Kingdee ก่อนลด (เคยตรงกัน) และตอนนี้แอปมากกว่า Kingdee → หักส่วนต่างออก
-//  กล่อง Lot ที่ยอดแอปเกิน Kingdee มากสุดออกก่อน → กล่องเก่าออกก่อน · ทั้งกล่อง = เอาออก · บางส่วน = ลดยอด
+//  ช่องที่มีหลาย Lot → ตัดเฉพาะ Lot ที่ Kingdee ลด (Lot ที่ไม่มีกล่องในแอป → ตัดจากกล่องที่ไม่มี Lot · ไม่ไปตัด Lot อื่น)
+//  มี Lot เดียว / ไม่มี Lot → ตัดตามส่วนต่างเลย (Lot ที่ยอดแอปเกิน Kingdee มากสุดออกก่อน)
+//  กล่องเก่าออกก่อน · ทั้งกล่อง = เอาออก · บางส่วน = ลดยอด
 // ทำครั้งเดียวต่อเหตุการณ์ ([KDDEC:…] ใน Log) · ถ้ามีคนแก้/ยกเลิกในแอปหลังจากนั้น จะไม่ทำซ้ำ (เวลาเปลี่ยนล่าสุดเลื่อนไป)
 const KD_DEC_DAYS = 14;
 const KD_DEC_REF = 'KD-DEC';
@@ -3492,15 +3494,15 @@ function kdAutoDec_(cur) {
   const since = fmt_(new Date(Date.now() - KD_DEC_DAYS * 86400000));
   const n = mvSh.getLastRow() - 1, take = Math.min(n, 8000);
   const vals = mvSh.getRange(n - take + 2, 1, take, KD_MOVE_HEADERS.length).getValues();
-  const mv = {}; // ช่อง|รหัส → [{ at, d }]  d < 0 = ลด
-  const add = function (loc, part, at, d) { loc = String(loc || '').trim(); if (!loc) return; const k = loc + '|' + part; (mv[k] || (mv[k] = [])).push({ at: at, d: d }); };
+  const mv = {}; // ช่อง|รหัส → [{ at, d, lot }]  d < 0 = ลด
+  const add = function (loc, part, at, d, lot) { loc = String(loc || '').trim(); if (!loc) return; const k = loc + '|' + part; (mv[k] || (mv[k] = [])).push({ at: at, d: d, lot: lot }); };
   for (let i = vals.length - 1; i >= 0; i--) {
     const r = vals[i], at = fmt_(r[0]);
     if (at < since) break;
-    const q = Number(r[6]) || 0, t = String(r[1]), part = String(r[2]).trim();
+    const q = Number(r[6]) || 0, t = String(r[1]), part = String(r[2]).trim(), lot = String(r[3] || '').trim().toUpperCase();
     if (!(q > 0)) continue;
-    if (t === 'out' || t === 'move') add(r[4], part, at, -q);
-    if (t === 'in' || t === 'move') add(r[5], part, at, q);
+    if (t === 'out' || t === 'move') add(r[4], part, at, -q, lot);
+    if (t === 'in' || t === 'move') add(r[5], part, at, q, lot);
   }
   const keys = Object.keys(mv).filter(function (k) { return mv[k].some(function (m) { return m.d < 0; }); });
   if (!keys.length) return 0;
@@ -3542,33 +3544,59 @@ function kdAutoDec_(cur) {
       if (done[key]) return;
       done[key] = 1;
       const loc = k.split('|')[0], part = k.split('|')[1];
-      // Lot ที่ยอดแอปเกิน Kingdee มากสุด (รวม Lot ที่ไม่มีใน Kingdee แล้ว) ออกก่อน
-      const lotApp = {};
-      list.forEach(function (r) { const l = String(r.lot_no).trim(); lotApp[l] = (lotApp[l] || 0) + qOf(r); });
-      const over = function (r) { const l = String(r.lot_no).trim(), e = cur[loc + '|' + part + '|' + l]; return lotApp[l] - (e ? e.q : 0); };
-      list.sort(function (a, b) { return over(b) - over(a) || (fmt_(a.scanned_at) < fmt_(b.scanned_at) ? -1 : 1); });
-      let need = Math.round((appTot - now0) * 1000) / 1000;
       const reason = 'Kingdee ลดยอด ' + before + ' → ' + now0 + ' (' + lastAt + ')';
-      list.forEach(function (r) {
-        if (need <= 1e-9) return;
-        const q = qOf(r); if (!(q > 0)) return;
-        const tag = ' · ยอดแอปเคยตรงกับ Kingdee → ลดตามอัตโนมัติ [KDDEC:' + key + ']';
-        if (q <= need + 1e-9) {
-          const set = { status: 'out', out_by: KD_AUTO_BY, out_at: now, out_reason: reason, out_qty: q, out_job: '' };
-          Object.keys(set).forEach(function (h) { sh.getRange(r._row, HEADERS.indexOf(h) + 1).setValue(set[h]); r[h] = set[h]; });
-          events.push({ scan_id: r.scan_id, event: 'out', part_code: r.part_code, qr_raw: r.qr_raw, location_from: r.location,
-                        qty_from: q, qty_to: 0, unit: r.unit, by: KD_AUTO_BY, at: now, note: reason + tag, ref: KD_DEC_REF });
-          need = Math.round((need - q) * 1000) / 1000;
-        } else {
-          const left = Math.round((q - need) * 1000) / 1000;
-          const set = { qty: left, edited_by: KD_AUTO_BY, edited_at: now, edit_note: 'เอาออก ' + need + ': ' + reason };
-          if (r.qty_original === '' || r.qty_original == null) set.qty_original = q;
-          Object.keys(set).forEach(function (h) { sh.getRange(r._row, HEADERS.indexOf(h) + 1).setValue(set[h]); r[h] = set[h]; });
-          events.push({ scan_id: r.scan_id, event: 'out_part', part_code: r.part_code, qr_raw: r.qr_raw, location_from: r.location,
-                        qty_from: q, qty_to: left, unit: r.unit, by: KD_AUTO_BY, at: now, note: reason + ' · เอาออก ' + need + ' ' + r.unit + tag, ref: KD_DEC_REF });
-          need = 0;
-        }
+      const tag = ' · ยอดแอปเคยตรงกับ Kingdee → ลดตามอัตโนมัติ [KDDEC:' + key + ']';
+      const lotOf = function (r) { return String(r.lot_no || '').trim().toUpperCase(); };
+      const older = function (a, b) { return fmt_(a.scanned_at) < fmt_(b.scanned_at) ? -1 : 1; };
+      let total = Math.round((appTot - now0) * 1000) / 1000; // ตัดรวมไม่เกินส่วนต่าง (แอป − Kingdee ตอนนี้)
+      // ตัดจากกล่องตามลำดับ list ได้ไม่เกิน amt → คืนยอดที่ตัดจริง
+      const cut = function (boxes, amt, why) {
+        let need = Math.min(Math.round(amt * 1000) / 1000, total), got = 0;
+        boxes.forEach(function (r) {
+          if (need <= 1e-9 || gone_(r.status)) return;
+          const q = qOf(r); if (!(q > 0)) return;
+          if (q <= need + 1e-9) {
+            const set = { status: 'out', out_by: KD_AUTO_BY, out_at: now, out_reason: why, out_qty: q, out_job: '' };
+            Object.keys(set).forEach(function (h) { sh.getRange(r._row, HEADERS.indexOf(h) + 1).setValue(set[h]); r[h] = set[h]; });
+            events.push({ scan_id: r.scan_id, event: 'out', part_code: r.part_code, qr_raw: r.qr_raw, location_from: r.location,
+                          qty_from: q, qty_to: 0, unit: r.unit, by: KD_AUTO_BY, at: now, note: why + tag, ref: KD_DEC_REF });
+            need = Math.round((need - q) * 1000) / 1000; got += q;
+          } else {
+            const left = Math.round((q - need) * 1000) / 1000;
+            const set = { qty: left, edited_by: KD_AUTO_BY, edited_at: now, edit_note: 'เอาออก ' + need + ': ' + why };
+            if (r.qty_original === '' || r.qty_original == null) set.qty_original = q;
+            Object.keys(set).forEach(function (h) { sh.getRange(r._row, HEADERS.indexOf(h) + 1).setValue(set[h]); r[h] = set[h]; });
+            events.push({ scan_id: r.scan_id, event: 'out_part', part_code: r.part_code, qr_raw: r.qr_raw, location_from: r.location,
+                          qty_from: q, qty_to: left, unit: r.unit, by: KD_AUTO_BY, at: now, note: why + ' · เอาออก ' + need + ' ' + r.unit + tag, ref: KD_DEC_REF });
+            got += need; need = 0;
+          }
+        });
+        got = Math.round(got * 1000) / 1000; total = Math.round((total - got) * 1000) / 1000;
+        return got;
+      };
+      const lotApp = {};
+      list.forEach(function (r) { const l = lotOf(r); lotApp[l] = (lotApp[l] || 0) + qOf(r); });
+      const lotsInApp = Object.keys(lotApp).filter(function (l) { return l; });
+      if (lotsInApp.length <= 1) {
+        // มี Lot เดียว / ไม่มี Lot → ตัดตามเลย · Lot ที่ยอดแอปเกิน Kingdee มากสุด (รวม Lot ที่ไม่มีใน Kingdee แล้ว) ออกก่อน
+        const over = function (r) { const l = String(r.lot_no).trim(), e = cur[loc + '|' + part + '|' + l]; return lotApp[lotOf(r)] - (e ? e.q : 0); };
+        cut(list.slice().sort(function (a, b) { return over(b) - over(a) || older(a, b); }), total, reason);
+        return;
+      }
+      // หลาย Lot → ตัดตาม Lot ที่ Kingdee ลด
+      const kdLotNow = {}, net = {};
+      Object.keys(cur).forEach(function (ck) { const e = cur[ck]; if (e.loc === loc && e.part === part) { const l = String(e.lot || '').trim().toUpperCase(); kdLotNow[l] = (kdLotNow[l] || 0) + e.q; } });
+      after.forEach(function (m) { net[m.lot] = (net[m.lot] || 0) + m.d; });
+      let noLotNeed = 0;
+      Object.keys(net).forEach(function (l) {
+        if (!(net[l] < -1e-9)) return;
+        const dec = -net[l];
+        if (l && lotApp[l] != null) {
+          const amt = Math.min(dec, lotApp[l] - (kdLotNow[l] || 0)); // ไม่ตัดจน Lot นี้ต่ำกว่ายอด Kingdee ตอนนี้
+          if (amt > 1e-9) cut(list.filter(function (r) { return lotOf(r) === l; }).sort(older), amt, reason + ' · Lot ' + l);
+        } else noLotNeed += dec; // Lot ที่ไม่มีกล่องในแอป / Kingdee ไม่มี Lot → ตัดจากกล่องที่ไม่มี Lot เท่านั้น
       });
+      if (noLotNeed > 1e-9 && lotApp[''] != null) cut(list.filter(function (r) { return !lotOf(r); }).sort(older), noLotNeed, reason);
     });
     logEvents_(events);
     return events.length;
