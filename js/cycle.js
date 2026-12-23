@@ -92,6 +92,7 @@
     if (D.length) h += '<h2 class="cy-h">ยอดไม่ตรง ระบุสาเหตุ <span>ภายใน ' + d.fix + ' วัน</span></h2>' + D.map(diffCard).join('');
     L.forEach(function (t) { var k = t.st === 'recount' ? 'นับซ้ำ' : kdPubWhShort(t.wh); if (k !== wh) { wh = k; h += '<h2 class="cy-h">' + esc(k) + '</h2>'; } h += card(t, d); });
     if (!L.length && todo(d).length) h += '<div class="cy-empty muted">ไม่พบรายการที่ค้นหา</div>';
+    var O = d.found || []; if (O.length) h += '<h2 class="cy-h">พบพาร์ทอื่น รอจัดการ <span>' + O.length + ' รายการ</span></h2>' + O.map(foundCard).join('');
     if (F.length) h += '<h2 class="cy-h">นับแล้ววันนี้</h2><section class="card cy-done">' + F.map(function (t) {
       return '<div><b>' + esc(locTxt(t.loc)) + '</b> ' + esc(t.part) + ' <span>' + kdFmt(t.q) + ' ' + esc(t.unit) + '</span>' + (t.st === 'ok' ? '<i class="ok">ตรง</i>' : '<i class="bad">ต่าง ' + sign(t.q - t.sys) + '</i>') + '</div>';
     }).join('') + '</section>';
@@ -113,6 +114,8 @@
     Array.prototype.forEach.call(box.querySelectorAll('[data-cyok]'), function (b) { b.onclick = function () { var id = b.getAttribute('data-cyok'); submit(id, box.querySelector('[data-cyq="' + id + '"]').value); }; });
     Array.prototype.forEach.call(box.querySelectorAll('[data-cy0]'), function (b) { b.onclick = function () { var id = b.getAttribute('data-cy0'); confirmModal('ไม่พบของในช่องนี้?', 'บันทึกว่านับได้ 0', 'บันทึก 0', function () { submit(id, '0'); }); }; });
     Array.prototype.forEach.call(box.querySelectorAll('[data-cycam]'), function (b) { b.onclick = function () { cam(b.getAttribute('data-cycam')); }; });
+    Array.prototype.forEach.call(box.querySelectorAll('[data-cyf]'), function (b) { b.onclick = function () { foundModal(b.getAttribute('data-cyf')); }; });
+    bindDone(box);
     Array.prototype.forEach.call(box.querySelectorAll('[data-cyc]'), function (b) { b.onclick = function () { saveCause(b.getAttribute('data-cyc'), b); }; });
   }
   // ---- สแกน: ป้ายช่อง → แสดงเฉพาะช่องนั้น · ป้ายกล่อง → บวกจำนวนบนป้ายเข้ารายการที่ตรงกัน (ยังไม่ส่ง แก้ตัวเลขได้ก่อนกดบันทึก) ----
@@ -129,8 +132,10 @@
       C.bin = loc; C.q = loc; beep(true); paintMine(); return { cls: 'loc', html: 'ช่อง <b>' + esc(loc) + '</b> · ' + n + ' รายการ' };
     }
     var p = parseQr(text), code = String(p.part_code || '').toUpperCase(), L = one ? [one] : T.filter(function (t) { return t.part.toUpperCase() === code && (!C.bin || t.loc === C.bin); });
-    if (!code || (one && one.part.toUpperCase() !== code)) return bad(one && code ? '<b>' + esc(code) + '</b> ไม่ใช่รหัสของรายการนี้ (' + esc(one.part) + ')' : 'อ่านรหัสจากป้ายนี้ไม่ได้');
-    if (!L.length) return bad('<b>' + esc(code) + '</b> ไม่มีในงานนับ' + (C.bin ? 'ของช่อง ' + esc(C.bin) : 'ที่เหลือของคุณ'));
+    var alien = function (r, l) { if (l) r.found = { loc: l, part: code, lot: p.lot_no, qty: p.qty }; return r; }; // รู้ช่องแล้ว → เปิดหน้าแจ้งพบพาร์ทอื่น
+    if (code && one && one.part.toUpperCase() !== code) return alien(bad('<b>' + esc(code) + '</b> ไม่ใช่รหัสของรายการนี้ (' + esc(one.part) + ')'), one.loc);
+    if (!code) return bad('อ่านรหัสจากป้ายนี้ไม่ได้');
+    if (!L.length) return alien(bad('<b>' + esc(code) + '</b> ไม่มีในงานนับ' + (C.bin ? 'ของช่อง ' + esc(C.bin) : 'ที่เหลือของคุณ')), C.bin);
     if (L.length > 1) { var r = bad('<b>' + esc(code) + '</b> มีหลายช่อง (' + L.map(function (t) { return esc(t.loc); }).join(', ') + ') สแกนป้ายช่องก่อน'); return r; }
     var t = L[0], k = dkey(t), q = Number(p.qty), cur = String(C.draft[k] || '').trim(), S0 = C.seen[k] || [];
     C.q = C.bin;
@@ -146,10 +151,75 @@
     return { cls: odd ? 'warn' : 'ok', html: '<b>' + esc(t.part) + '</b> +' + kdFmt(q) + ' = <b>' + kdFmt(calc(C.draft[k])) + '</b> ' + esc(t.unit) + (odd ? ' · Lot ' + esc(p.lot_no) + ' ไม่อยู่ในรายการของช่องนี้' : '') };
   }
   function show(t) { var i = $('cyi' + t.id), c = i && i.closest('.cy-card'); if (!c) return; c.scrollIntoView({ block: 'center' }); c.classList.add('hit'); setTimeout(function () { c.classList.remove('hit'); }, 1500); }
-  function say(r) { if (r) { var x = document.createElement('div'); x.innerHTML = r.html; toast(x.textContent, r.cls === 'ok' ? 1800 : 3500); } }
+  function say(r) { if (r && r.found) { foundModal(r.found.loc, r.found); return; } if (r) { var x = document.createElement('div'); x.innerHTML = r.html; toast(x.textContent, r.cls === 'ok' ? 1800 : 3500); } }
   function cam(only) {
     openCameraScanner(function (raw) { say(scan(raw, only)); }, { onEach: function (raw) { return scan(raw, only); }, locLabel: 'ช่อง', locText: function () { var t = only && C.d.tasks.filter(function (x) { return dkey(x) === only; })[0]; return t ? t.loc : C.bin; },
       contHint: 'สแกนกล่องต่อกันได้เลย ระบบบวกจำนวนให้ · ปิดกล้องแล้วกดบันทึก', doneText: function (n) { return 'บวกแล้ว ' + n + ' กล่อง ตรวจยอดแล้วกดบันทึก'; } });
+  }
+  // ---- พบพาร์ทอื่นในช่อง ----
+  var HOW = ['ย้ายไปช่องที่ถูกแล้ว', 'แก้ช่องใน Kingdee แล้ว', 'อื่น ๆ'];
+  /** ที่อยู่ของรหัสนี้ใน Kingdee → [{ loc, wh, q, unit, name }] */
+  function kdWhere(part) {
+    var m = {}, add = function (loc, wh, q, unit, name) { var k = loc + '|' + wh, e = m[k] || (m[k] = { loc: loc || 'ไม่ระบุช่อง', wh: wh, q: 0, unit: unit, name: name || '' }); e.q += q; };
+    (KD.rows || []).concat(KD.pub || [], KD.pubX || []).forEach(function (r) { if (String(r[1]).toUpperCase() === part) add(r[0], r[7], r[3], r[4], r[5]); });
+    (KD.other || []).forEach(function (r) { if (String(r[1]).toUpperCase() === part) add(r[0], r[4], r[3], r[5]); });
+    return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.q - a.q; });
+  }
+  function kdText(W) { return W.slice(0, 4).map(function (e) { return e.loc + ' (' + kdPubWhShort(e.wh) + ')'; }).join(', ') + (W.length > 4 ? ' และอีก ' + (W.length - 4) + ' ที่' : ''); }
+  function foundModal(loc, x) {
+    x = x || {}; var id = 'CF' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), W = [], here = false;
+    openModal('<h3>พบพาร์ทอื่นในช่อง ' + esc(loc) + '</h3><p class="small muted">ใช้เมื่อเจอของที่ไม่อยู่ในรายการของช่องนี้ · อย่านับรวมกับพาร์ทเดิม</p>' +
+      '<div class="cy-find"><input id="cfP" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="รหัสพาร์ท" aria-label="รหัสพาร์ท" value="' + esc(x.part || '') + '"><button type="button" class="btn" id="cfCam">📷 สแกน</button></div><div id="cfI" class="cy-fi"></div>' +
+      '<div class="form-grid"><label>Lot <input id="cfL" class="field" autocomplete="off" spellcheck="false" value="' + esc(x.lot || '') + '"></label><label>จำนวน <input id="cfQ" class="field" type="text" inputmode="tel" autocomplete="off" placeholder="เช่น 500*3+120" value="' + esc(x.qty || '') + '"></label></div>' +
+      '<label>หมายเหตุ <input id="cfN" class="field" maxlength="300" autocomplete="off" value="' + esc(x.note || '') + '"></label><div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="cfOk">บันทึก</button></div>');
+    var part = function () { return $('cfP').value.trim().toUpperCase(); };
+    function info() {
+      var p = part(), el = $('cfI'); W = p ? kdWhere(p) : []; here = W.some(function (e) { return e.loc === loc; });
+      el.className = 'cy-fi' + (p ? here ? ' ok' : ' warn' : '');
+      el.textContent = !p ? '' : here ? 'Kingdee มีรหัสนี้ในช่องนี้อยู่แล้ว ไม่ต้องแจ้ง จะแจกให้นับตามรอบ' : !(KD.rows || []).length ? '' : W.length ? 'ใน Kingdee อยู่ที่ ' + kdText(W) : 'ไม่พบรหัสนี้ใน Kingdee';
+      $('cfOk').disabled = here;
+    }
+    function label(raw) { var q = parseQr(checkScan(raw).text); if (!q.part_code) { beep(false); toast('อ่านรหัสจากป้ายนี้ไม่ได้', 2500); return null; } return { part: q.part_code.toUpperCase(), lot: q.lot_no, qty: q.qty }; }
+    info(); $('cfP').oninput = info; $('mCancel').onclick = closeModal;
+    $('cfP').onkeydown = function (e) { if (e.key !== 'Enter') return; e.preventDefault(); if (looksLikeScan(this.value)) { var v = label(this.value); this.value = v ? v.part : ''; if (v) { $('cfL').value = v.lot; $('cfQ').value = v.qty; } info(); } $('cfQ').focus(); };
+    $('cfCam').onclick = function () { var old = { part: part(), lot: $('cfL').value, qty: $('cfQ').value, note: $('cfN').value }; openCameraScanner(function (raw) { var v = label(raw); foundModal(loc, v ? { part: v.part, lot: v.lot, qty: v.qty, note: old.note } : old); }, { onClose: function () { foundModal(loc, old); } }); };
+    $('cfOk').onclick = function () {
+      var b = this, p = part(), q = calc($('cfQ').value), t = mine().tasks.filter(function (y) { return y.loc === loc; })[0];
+      if (!p) { beep(false); toast('ใส่รหัสพาร์ทก่อน', 2000); return; } if (!(q > 0)) { beep(false); toast('ใส่จำนวนที่พบก่อน', 2000); return; }
+      b.disabled = true; b.textContent = 'กำลังบันทึก…';
+      api('saveCycleFound', { id: id, wh: t ? t.wh : '', loc: loc, part: p, name: (W[0] && W[0].name) || (bomInfo(p) || {}).name || '', lot: $('cfL').value.trim(), qty: q, unit: (W[0] && W[0].unit) || bomUnit(p) || '', kd: W.length ? kdText(W) : (KD.rows || []).length ? 'ไม่มีใน Kingdee' : '', note: $('cfN').value.trim() }, S.device || '').then(function (r) {
+        var d = mine(); if (d) { d.found = (d.found || []).filter(function (y) { return y.id !== r.id; }).concat(r); storeJson('pda_cyc_d', d); }
+        beep(true); if ($('cfOk') === b) closeModal(); toast('บันทึกแล้ว', 1800); paintMine();
+      }, function (e) { b.disabled = false; b.textContent = 'บันทึก'; beep(false); toast(e.message, 5000); });
+    };
+    if (!x.part) setTimeout(function () { if ($('cfP')) $('cfP').focus(); }, 50);
+  }
+  function foundCard(f) {
+    return '<section class="card cy-card"><div class="cy-top"><b class="cy-loc">' + esc(f.loc) + '</b><span class="small muted">' + esc(fmtWhen(f.at)) + '</span></div><div class="cy-part"><b>' + esc(f.part) + '</b> ' + esc(f.name) + '</div>' +
+      '<div class="small muted cy-lots">' + (f.lot ? 'Lot ' + esc(f.lot) + ' · ' : '') + 'พบ ' + kdFmt(f.q) + ' ' + esc(f.unit) + (f.note ? ' · ' + esc(f.note) : '') + '</div>' + (f.kd ? '<div class="small">' + (/^ไม่มี/.test(f.kd) ? esc(f.kd) : 'ใน Kingdee อยู่ที่ <b>' + esc(f.kd) + '</b>') + '</div>' : '') +
+      '<div class="cy-sub"><button type="button" class="btn small" data-cyfd="' + esc(f.id) + '">จัดการแล้ว</button></div></section>';
+  }
+  function bindDone(box) { Array.prototype.forEach.call(box.querySelectorAll('[data-cyfd]'), function (b) { b.onclick = function () { doneModal(b.getAttribute('data-cyfd')); }; }); }
+  function doneModal(id) {
+    var kpi = C.tab === 'kpi', f = ((kpi ? C.kpi && C.kpi.found : (mine() || {}).found) || []).filter(function (x) { return x.id === id; })[0]; if (!f) return;
+    openModal('<h3>จัดการ ' + esc(f.part) + ' ในช่อง ' + esc(f.loc) + '</h3><label>จัดการอย่างไร <select id="cdH" class="field"><option value="">— เลือก —</option>' + HOW.map(function (h) { return '<option>' + h + '</option>'; }).join('') + '</select></label>' +
+      '<label>รายละเอียด (ถ้ามี) <input id="cdN" class="field" maxlength="300" autocomplete="off"></label><div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="cdOk">บันทึก</button></div>');
+    $('mCancel').onclick = closeModal;
+    $('cdOk').onclick = function () {
+      var b = this; if (!$('cdH').value) { beep(false); toast('เลือกวิธีจัดการก่อน', 2000); return; }
+      b.disabled = true;
+      api('saveCycleFoundDone', id, $('cdH').value, $('cdN').value.trim(), pin(), S.user || '').then(function (r) {
+        var d = mine(); if (d && d.found) { d.found = d.found.filter(function (y) { return y.id !== id; }); storeJson('pda_cyc_d', d); }
+        if (C.kpi && C.kpi.found) C.kpi.found = C.kpi.found.map(function (y) { return y.id === id ? r : y; });
+        closeModal(); toast('บันทึกแล้ว', 1800); if (C.tab === 'kpi') paintKpi(); else paintMine();
+      }, function (e) { b.disabled = false; toast(e.message, 4000); });
+    };
+  }
+  function foundTable(F) {
+    var L = F.slice().sort(function (a, b) { return (a.st === 'open' ? 0 : 1) - (b.st === 'open' ? 0 : 1) || (a.at < b.at ? 1 : -1); }), n = F.filter(function (f) { return f.st === 'open'; }).length;
+    return '<section class="mp-card cy-k" id="cyF"><div class="mp-head"><div><h2>พบพาร์ทอื่นในช่อง <span>รอจัดการ ' + n + ' จาก ' + F.length + '</span></h2><p>ของที่เจอจริงแต่ Kingdee ไม่มีในช่องนั้น · ไม่มีผลกับคะแนน</p></div></div><div class="mp-scroll"><table class="mp-t"><thead><tr><th>ช่อง</th><th>รหัส / ชื่อ</th><th class="r">พบ</th><th>ใน Kingdee</th><th>ผู้แจ้ง</th><th>สถานะ</th></tr></thead><tbody>' +
+      L.map(function (f) { return '<tr><td><b>' + esc(f.loc) + '</b></td><td><b>' + esc(f.part) + '</b><small>' + esc([f.name, f.lot && 'Lot ' + f.lot].filter(Boolean).join(' · ')) + '</small></td><td class="r"><b>' + kdFmt(f.q) + '</b> <span class="mp-u">' + esc(f.unit) + '</span></td><td>' + esc(f.kd || '–') + '</td><td>' + esc(f.by) + '<small>' + esc(fmtWhen(f.at)) + '</small></td><td>' +
+        (f.st === 'open' ? '<button type="button" class="btn small" data-cyfd="' + esc(f.id) + '">จัดการแล้ว</button>' : esc(f.how) + '<small>' + esc(f.dby) + ' · ' + esc(fmtWhen(f.dat)) + (f.dnote ? ' · ' + esc(f.dnote) : '') + '</small>') + '</td></tr>'; }).join('') + '</tbody></table></div></section>';
   }
   function sign(n) { return (n > 0 ? '+' : '') + kdFmt(n); }
   function dkey(t) { return t.id + '#' + (t.st === 'recount' ? 2 : 1); }
@@ -160,7 +230,7 @@
       (two ? '<div class="cy-warn">ครั้งแรกนับได้ ' + kdFmt(t.q1) + ' ยังไม่ตรงกับระบบ นับใหม่อีกครั้งให้ครบทุก Lot</div>' : '') +
       '<div class="cy-in"><input id="' + id + '" data-cyq="' + k + '" class="field" type="text" inputmode="' + (/^(ea|pcs|pc|set)/i.test(t.unit) ? 'tel' : 'text') + '" autocomplete="off" placeholder="ยอดที่นับได้ เช่น 500*3+120" aria-label="ยอดที่นับได้ ' + esc(t.part) + '" value="' + esc(v) + '"' + (busy ? ' disabled' : '') + '><span class="cy-u">' + esc(t.unit) + '</span>' +
       '<button type="button" class="btn primary" data-cyok="' + k + '"' + (busy ? ' disabled' : '') + '>' + (busy ? 'กำลังส่ง…' : 'บันทึก') + '</button></div>' +
-      '<div class="cy-sub"><span class="cy-calc" id="cyc-' + id + '">' + (/[+*x×]/i.test(v) && c != null ? '= ' + kdFmt(c) : '') + '</span><button type="button" class="mp-link" data-cycam="' + k + '"' + (busy ? ' disabled' : '') + '>📷 สแกนกล่อง</button><button type="button" class="mp-link" data-cy0="' + k + '"' + (busy ? ' disabled' : '') + '>ไม่พบของในช่อง</button></div>' +
+      '<div class="cy-sub"><span class="cy-calc" id="cyc-' + id + '">' + (/[+*x×]/i.test(v) && c != null ? '= ' + kdFmt(c) : '') + '</span><button type="button" class="mp-link" data-cycam="' + k + '"' + (busy ? ' disabled' : '') + '>📷 สแกนกล่อง</button><button type="button" class="mp-link" data-cyf="' + esc(t.loc) + '">พบพาร์ทอื่น</button><button type="button" class="mp-link" data-cy0="' + k + '"' + (busy ? ' disabled' : '') + '>ไม่พบของในช่อง</button></div>' +
       (m ? '<div class="small err-text">' + esc(m) + '</div>' : '') + '</section>';
   }
   function diffCard(t) {
@@ -226,10 +296,11 @@
       (!d ? (C.kErr ? '' : '<div class="mp-card mp-empty">กำลังคำนวณ…</div>') : !d.people.length ? '<div class="mp-card mp-empty">เดือนนี้ยังไม่มีงานนับ</div>' :
         '<section class="mp-card cy-k"><div class="mp-head"><div><h2>' + (d.all ? 'รายคน' : 'KPI ของฉัน') + '</h2></div></div>' + ktable(d.people, 'ผู้รับผิดชอบ') + '</section>' +
         '<section class="mp-card cy-k"><div class="mp-head"><div><h2>รายคลัง</h2></div></div>' + ktable(d.whs, 'คลัง', 1) + '</section>') +
+      (d && (d.found || []).length ? foundTable(d.found) : '') +
       (d ? '<div class="small muted cy-note">คะแนนเต็ม 100 = นับตรงเวลา ' + d.w[0] + ' + ยอดตรง ' + d.w[1] + ' + ปิดสาเหตุทัน ' + d.w[2] + ' · A ≥ 95 · B ≥ 85 · C ≥ 70 · D ต่ำกว่า 70<br>' +
         'นับตรงเวลา = นับเสร็จภายในวันครบกำหนด (วันเริ่ม 08:00) · ยอดตรง = ตรงกับ Kingdee ในครั้งแรกหรือนับซ้ำ · ปิดสาเหตุทัน = ระบุสาเหตุภายใน ' + d.fix + ' วัน ถ้าไม่มีรายการต่างได้คะแนนเต็มข้อนี้ · งานที่ยังไม่ถึงกำหนดและงานที่ยกเว้นไม่คิดคะแนน</div>' : '');
     $('cyM').onchange = function () { if (!/^\d{4}-\d\d$/.test(this.value)) return; C.month = this.value; C.kpi = null; paintKpi(); loadKpi(); };
-    if ($('cyX')) $('cyX').onclick = excel;
+    if ($('cyX')) $('cyX').onclick = excel; bindDone(box);
     Array.prototype.forEach.call(box.querySelectorAll('[data-cyv]'), function (b) { b.onclick = function () { voidModal(b.getAttribute('data-cyv')); }; });
   }
   function excel() {
@@ -241,6 +312,7 @@
       var add = function (rows, n) { XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), n); };
       add(kp(d.people, 'ผู้รับผิดชอบ'), 'รายคน'); add(kp(d.whs, 'คลัง'), 'รายคลัง');
       add(d.rows.map(function (t) { return { 'วันที่แจก': t.date, 'ครบกำหนด': t.due, 'ผู้รับผิดชอบ': t.who, 'คลัง': t.wh, 'ช่อง': t.loc, 'รหัส': t.part, 'ชื่อ': t.name, 'Lot': t.lots, 'หน่วย': t.unit, 'สถานะ': ST[t.st], 'นับครั้งที่ 1': t.q1, 'ยอดนับสุดท้าย': t.q, 'ยอด Kingdee': t.sys, 'ต่าง': t.q == null ? null : Math.round((t.q - t.sys) * 1e6) / 1e6, 'เวลานับ': t.at, 'Kingdee ณ': t.snap, 'สาเหตุ': t.cause, 'รายละเอียด': t.note, 'เวลาระบุสาเหตุ': t.causeAt, 'เหตุผลที่ยกเว้น': t.vr }; }), 'รายการนับ');
+      if ((d.found || []).length) add(d.found.map(function (f) { return { 'เวลา': f.at, 'ผู้แจ้ง': f.by, 'คลัง': f.wh, 'ช่อง': f.loc, 'รหัส': f.part, 'ชื่อ': f.name, 'Lot': f.lot, 'พบ': f.q, 'หน่วย': f.unit, 'ใน Kingdee': f.kd, 'หมายเหตุ': f.note, 'สถานะ': f.st === 'open' ? 'รอจัดการ' : 'จัดการแล้ว', 'วิธีจัดการ': f.how, 'รายละเอียด': f.dnote, 'ผู้จัดการ': f.dby, 'เวลาจัดการ': f.dat }; }), 'พบพาร์ทอื่น');
       XLSX.writeFile(wb, 'CycleCount_KPI_' + m + '.xlsx'); back();
     }).catch(function (e) { back(); toast('สร้างไฟล์ไม่ได้: ' + e.message, 4000); });
   }

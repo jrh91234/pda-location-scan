@@ -268,6 +268,17 @@ console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.
   for (let d = 0; d < 40; d++) { now += 86400000; poll(); if (d === 20) tok['คิม'] = e.call('userLogin', 'คิม', '1234', 'd').token; as('คิม', 'getCycleTasks').tasks.filter(x => x.st === 'open').forEach(x => put('คิม', x.id, 1, 100)); }
   const seen = new Set(e.sheets.CycleTasks.slice(1).filter(x => x[3] === W1 && /^(ok|closed)$/.test(x[10])).map(key)); assert.strictEqual(seen.size, 52, 'ครบทุกรายการของคลังภายในรอบ');
   assert(e.sheets.CycleTasks.slice(1).every(x => /^AA-01-/.test(x[4])), 'ไม่แจกของที่ไม่มีช่อง');
+  { // พบพาร์ทอื่นในช่อง
+    ['ก้อย', 'ขวัญ', 'คิม'].forEach(n => { tok[n] = e.call('userLogin', n, '1234', 'd').token; });
+    const F = { id: 'f1', wh: W1, loc: 'AA-01-01A', part: 'zz9', name: 'z', lot: 'L', qty: 5, unit: 'EA', kd: 'A05', note: '' }, sc = K('ก้อย').people.map(g => g.score);
+    assert.throws(() => e.call('saveCycleFound', F), /PIN/); assert.throws(() => as('ก้อย', 'saveCycleFound', { ...F, part: 'P000' }), /อยู่แล้ว/);
+    assert.throws(() => as('ก้อย', 'saveCycleFound', { ...F, qty: 0 }), /จำนวน/); assert.throws(() => as('ก้อย', 'saveCycleFound', { ...F, loc: 'Public area' }), /ช่อง/);
+    as('ก้อย', 'saveCycleFound', F); assert.strictEqual(as('ก้อย', 'saveCycleFound', F).part, 'ZZ9'); assert.strictEqual(e.sheets.CycleFound.length, 2, 'ส่งซ้ำไม่เพิ่มแถว');
+    assert.strictEqual(as('ก้อย', 'getCycleTasks').found.length, 1); assert.strictEqual(as('คิม', 'getCycleTasks').found.length, 0);
+    assert.strictEqual(K('คิม').found.length, 0); assert.strictEqual(e.call('getCycleKpi', '2026-12', PIN).found.length, 1); assert.deepStrictEqual(K('ก้อย').people.map(g => g.score), sc, 'ไม่กระทบคะแนน');
+    assert.throws(() => as('คิม', 'saveCycleFoundDone', 'f1', 'อื่น ๆ', 'x'), /แจ้งโดย/); assert.throws(() => as('ก้อย', 'saveCycleFoundDone', 'f1', 'อื่น ๆ', ''), /รายละเอียด/);
+    assert.strictEqual(e.call('saveCycleFoundDone', 'f1', 'ย้ายไปช่องที่ถูกแล้ว', '', PIN, 'หน').dby, 'หน'); assert.strictEqual(as('ก้อย', 'getCycleTasks').found.length, 0);
+  }
   assert(e.sheets.CycleTasks.slice(1).every(x => x.length === H.length && typeof x[11] === 'string'));
   console.log('PASS Cycle count · แจก ' + (e.sheets.CycleTasks.length - 1) + ' งาน');
 }

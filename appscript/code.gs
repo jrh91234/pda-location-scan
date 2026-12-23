@@ -24,7 +24,7 @@ const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outSca
   getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, deactivateTags: deactivateTags, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminSetCountNotes: adminSetCountNotes, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, setRoundPhoto: setRoundPhoto, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges, getLotFirstIn: getLotFirstIn, saveCountOut: saveCountOut, saveCountOuts: saveCountOuts, deleteCountOut: deleteCountOut, setRoundSpot: setRoundSpot,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   getGeofence: getGeofence, setGeofence: setGeofence,
-  getCycleTasks: getCycleTasks, saveCycleCounts: saveCycleCounts, saveCycleCause: saveCycleCause, getCycleKpi: getCycleKpi, getCycleSettings: getCycleSettings, adminSaveCycle: adminSaveCycle, adminVoidCycle: adminVoidCycle,
+  getCycleTasks: getCycleTasks, saveCycleCounts: saveCycleCounts, saveCycleCause: saveCycleCause, saveCycleFound: saveCycleFound, saveCycleFoundDone: saveCycleFoundDone, getCycleKpi: getCycleKpi, getCycleSettings: getCycleSettings, adminSaveCycle: adminSaveCycle, adminVoidCycle: adminVoidCycle,
   getUserList: getUserList, userLogin: userLogin, adminListUsers: adminListUsers, adminSaveUser: adminSaveUser, adminDeleteUser: adminDeleteUser, adminSetUsersRequired: adminSetUsersRequired, adminImportUsers: adminImportUsers, adminUserStats: adminUserStats,
   issueTagLabels: issueTagLabels, getTagLabels: getTagLabels, setTagDepts: setTagDepts, getHeights: getHeights, setHeights: setHeights,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
@@ -4733,7 +4733,7 @@ function getCycleTasks(name) {
     if (r.status === 'open' || r.status === 'recount') return r.date >= exp;
     return cycDayOf_(r.at2 || r.at1) === today;
   }).map(cycPub_);
-  return { today: today, work: cycIsWork_(cfg, today), login: !!w, role: w ? w.role : '', on: Object.keys(cfg.whs).filter(function (x) { return cfg.whs[x].on; }).length, fix: cfg.fix, tasks: list };
+  return { today: today, work: cycIsWork_(cfg, today), login: !!w, role: w ? w.role : '', on: Object.keys(cfg.whs).filter(function (x) { return cfg.whs[x].on; }).length, fix: cfg.fix, tasks: list, found: me ? cycFoundRows_().filter(function (r) { return r.status === 'open' && userKey_(r.by) === me; }).map(cycFoundPub_) : [] };
 }
 function cycMatch_(cfg, q, sys, unit) {
   const p = /^(kg|kgs|g|gram|m|meter|l|ton|กก)/i.test(String(unit).trim()) ? cfg.tolKg : cfg.tol;
@@ -4772,6 +4772,47 @@ function saveCycleCause(id, cause, note) {
     if (!r.cause_at) { r.cause_at = fmt_(new Date()); r.cause_by = me.key; } // แก้สาเหตุภายหลัง → เวลาปิดเดิม
     r.cause = cause; r.cause_note = note; r.status = 'closed';
     cycWrite_(r); return cycPub_(r);
+  } finally { cycUnlock_(lock); }
+}
+
+// ---- พบพาร์ทอื่นในช่อง (ของที่ Kingdee ไม่มีในช่องนั้น) · ไม่มีผลกับคะแนน KPI ----
+const CYF_SHEET = 'CycleFound', CYF_HEADERS = ['at', 'id', 'warehouse', 'location', 'part_code', 'part_name', 'lot', 'qty', 'unit', 'kingdee', 'note', 'by', 'status', 'done_by', 'done_at', 'done_how', 'done_note', 'device'];
+function cycFoundRows_() {
+  const sh = book_().getSheetByName(CYF_SHEET), n = sh ? sh.getLastRow() - 1 : 0; if (n < 1) return [];
+  return sh.getRange(2, 1, n, CYF_HEADERS.length).getValues().map(function (r, i) { const o = { _row: i + 2 }; CYF_HEADERS.forEach(function (h, j) { const v = r[j]; o[h] = v instanceof Date ? fmt_(v) : String(v == null ? '' : v); }); return o; }).filter(function (o) { return o.id; });
+}
+function cycFoundPub_(r) { return { id: r.id, at: r.at, wh: r.warehouse, loc: r.location, part: r.part_code, name: r.part_name, lot: r.lot, q: Number(r.qty), unit: r.unit, kd: r.kingdee, note: r.note, by: r.by, st: r.status, dby: r.done_by, dat: r.done_at, how: r.done_how, dnote: r.done_note }; }
+/** x = { id, wh, loc, part, name, lot, qty, unit, kd: ที่อยู่ใน Kingdee ตามที่เครื่องเห็น, note } · ส่งซ้ำ id เดิม = ไม่เพิ่มแถว */
+function saveCycleFound(x, device) {
+  const me = cycNeed_(); x = x || {};
+  const id = clean_(x.id, 40), loc = clean_(x.loc, 20).toUpperCase(), part = clean_(x.part, 60).toUpperCase(), q = Number(x.qty);
+  if (!id || !KD_BIN_RE.test(loc)) throw new Error('ช่องไม่ถูกต้อง');
+  if (!part) throw new Error('ใส่รหัสพาร์ทก่อน');
+  if (x.qty === '' || x.qty == null || !isFinite(q) || q <= 0 || q > 1e9) throw new Error('จำนวนไม่ถูกต้อง');
+  const m = cycSys_().m, end = ('|' + loc + '|' + part);
+  if (Object.keys(m).some(function (k) { return k.slice(-end.length).toUpperCase() === end; })) throw new Error('Kingdee มีรหัสนี้ในช่อง ' + loc + ' อยู่แล้ว ไม่ต้องแจ้ง');
+  const lock = cycLock_();
+  try {
+    const old = cycFoundRows_().filter(function (r) { return r.id === id; })[0]; if (old) return cycFoundPub_(old);
+    const o = { at: fmt_(new Date()), id: id, warehouse: clean_(x.wh, 120), location: loc, part_code: part, part_name: clean_(x.name, 200), lot: clean_(x.lot, 60), qty: q, unit: clean_(x.unit, 20), kingdee: clean_(x.kd, 300), note: clean_(x.note, 300), by: me.key, status: 'open', device: clean_(device, 60) };
+    const sh = cntSheet_(CYF_SHEET, CYF_HEADERS, CYF_HEADERS);
+    sh.getRange(sh.getLastRow() + 1, 1, 1, CYF_HEADERS.length).setNumberFormat('@').setValues([CYF_HEADERS.map(function (h) { return String(o[h] == null ? '' : o[h]); })]);
+    return cycFoundPub_(o);
+  } finally { cycUnlock_(lock); }
+}
+/** ปิดเรื่อง: คนที่แจ้ง หรือหัวหน้า / แอดมิน */
+function saveCycleFoundDone(id, how, note, pin, by) {
+  const adm = String(pin || '') === COUNT_ADMIN_PIN, me = adm ? (cycWho_() || { key: clean_(by, 60) || 'admin', role: 'admin' }) : cycNeed_(); how = clean_(how, 80); note = clean_(note, 300);
+  if (!how) throw new Error('เลือกวิธีจัดการก่อน');
+  if (how === 'อื่น ๆ' && !note) throw new Error('"อื่น ๆ" ต้องเขียนรายละเอียด');
+  const lock = cycLock_();
+  try {
+    const r = cycFoundRows_().filter(function (x) { return x.id === String(id); })[0]; if (!r) throw new Error('ไม่พบรายการนี้แล้ว');
+    if (!adm && me.role === 'staff' && userKey_(r.by) !== me.key) throw new Error('รายการนี้แจ้งโดย ' + r.by);
+    if (r.status !== 'open') return cycFoundPub_(r);
+    r.status = 'done'; r.done_by = me.key; r.done_at = fmt_(new Date()); r.done_how = how; r.done_note = note;
+    book_().getSheetByName(CYF_SHEET).getRange(r._row, 1, 1, CYF_HEADERS.length).setNumberFormat('@').setValues([CYF_HEADERS.map(function (h) { return r[h]; })]);
+    return cycFoundPub_(r);
   } finally { cycUnlock_(lock); }
 }
 
@@ -4816,6 +4857,7 @@ function getCycleKpi(month, pin, withRows) {
   const cfg = cycCfg_(), x = cycMonth_(month), today = saleWorkDate_(new Date());
   const rows = all ? x.rows : x.rows.filter(function (r) { return userKey_(r.assignee) === w.key; }), k = cycKpi_(rows, cfg, today);
   const out = { month: x.month, today: today, all: all, w: cfg.w, fix: cfg.fix, tol: cfg.tol, tolKg: cfg.tolKg, people: k.people, whs: k.whs };
+  out.found = cycFoundRows_().filter(function (r) { return (all || userKey_(r.by) === w.key) && (r.status === 'open' || cycDayOf_(r.at).slice(0, 7) === x.month); }).map(cycFoundPub_);
   if (withRows) out.rows = rows.map(function (r) { const o = cycPub_(r); o.sys1 = o.st === 'recount' ? '' : r.sys1; o.at1 = r.at1; o.causeAt = r.cause_at; o.vr = r.void_reason; return o; });
   return out;
 }
