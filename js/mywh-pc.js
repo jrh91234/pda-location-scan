@@ -10,7 +10,7 @@ function renderMyWhPc() {
   var mine = myWhs(), w = mwPick(), all = whNames();
   $('main').innerHTML = '<div class="mp-bar"><div class="mp-name">' +
       '<select id="mwSel" class="field mp-sel" aria-label="เปลี่ยนคลัง"><option value="">— เลือกคลัง —</option>' +
-      all.map(function (x) { return '<option value="' + esc(x) + '"' + (x === w ? ' selected' : '') + '>' + (mine.indexOf(x) >= 0 ? '★ ' : '') + esc(kdPubWhShort(x)) + '</option>'; }).join('') + '</select><div class="mp-sub" id="mpSub"></div></div>' +
+      all.map(function (x) { return '<option value="' + esc(x) + '"' + (x === w ? ' selected' : '') + '>' + (mine.indexOf(x) >= 0 ? '★ ' : '') + esc(kdPubWhShort(x)) + '</option>'; }).join('') + '</select><div class="mp-sub" id="mpSub"></div><div class="mp-sub mp-snap" id="mpSnap"></div></div>' +
       (w ? '<input id="mwQ" class="field mp-q" type="search" autocomplete="off" spellcheck="false" placeholder="ค้นหา รหัส · Lot · ชื่อพาร์ท · Spec" aria-label="ค้นหาของในคลังนี้" value="' + esc(MW.q) + '"><button type="button" class="btn" id="mwMap">เปิดผังคลังนี้</button>' : '') + '</div>' +
     (mine.length > 1 ? '<div class="mw-tabs mp-mine">' + mine.map(function (x) { return '<button type="button" class="mw-tab' + (x === w ? ' on' : '') + '" data-mww="' + esc(x) + '" style="--whc:' + whColor(x) + '">' + esc(kdPubWhShort(x)) + '</button>'; }).join('') + '</div>' : '') +
     '<div id="mwBody" class="mp"></div>';
@@ -147,7 +147,17 @@ function mpMove(m) {
     { t: ls.join(' → '), h: ls.map(mpLoc).join(' → ') }, mpT(kd ? m.lot : m.by)];
 }
 
+// เวลาที่ยอด Kingdee อัปเดตล่าสุด (เวลาในไฟล์ยอดของ Planner) · เก่าเกิน 2 ชม. = ตัวแดง · เรียกซ้ำจากตัวจับเวลาใน mywh.js
+function mpSnapPaint() {
+  var el = $('mpSnap'); if (!el) return;
+  var t = kdSnapText(), ms = bkkMs(t), ago = agoText(t), old = ms && Date.now() - ms > 2 * 3600000, h;
+  if (!ms) h = KD.err ? '<span class="err-text">' + esc(KD.err) + '</span>' : 'กำลังโหลดยอด Kingdee…';
+  else h = '<span' + (old ? ' class="err-text"' : '') + '>Kingdee อัปเดตล่าสุด <b>' + esc(fmtWhen(t)) + '</b>' + (ago !== fmtWhen(t) ? ' (' + esc(ago) + ')' : '') + '</span>' +
+    (KD.err ? '<span class="err-text"> · ' + esc(KD.err) + '</span>' : kdStaleHtml(true));
+  if (el._h !== h) { el._h = h; el.innerHTML = h; }
+}
 function renderMyWhPcBody() {
+  mpSnapPaint();
   var el = $('mwBody'); if (!el) return;
   var w = mwPick();
   MW.sig = mwSig();
