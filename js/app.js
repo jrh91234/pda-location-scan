@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261223-1330'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261223-1334'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -12183,7 +12183,7 @@ function bindCntDone() {
 }
 window.addEventListener('resize', function () { if (S.view === 'count' && CNT.src && !CNT.done) cntDraw(); });
 
-(function init() {
+function init() {
   resumeLoad(); // อัปเดต/รีเฟรช → กลับหน้าเดิม (Dashboard / โซนผัง / ตำแหน่งเลื่อน)
   render();
   loadWhImg(); loadPartKw(); loadPlanner();
@@ -12222,7 +12222,10 @@ window.addEventListener('resize', function () { if (S.view === 'count' && CNT.sr
   document.addEventListener('visibilitychange', function () { if (!document.hidden) syncRecent(); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) checkUpdate(); });
   setTimeout(checkUpdate, 3000);
-})();
+}
+// เริ่มแอปหลังโหลดไฟล์ js ครบทุกไฟล์ (mywh.js / mywh-pc.js / users.js อยู่หลังไฟล์นี้)
+// ถ้าเริ่มทันที: รีเฟรชตอนอยู่หน้า "คลังของฉัน" = หน้าว่าง และส่งข้อมูล / เช็คอัปเดตอัตโนมัติไม่ทำงาน
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
 // ---------- อัปเดตอัตโนมัติ ----------
 // GitHub Pages ให้เบราว์เซอร์ cache ไฟล์ได้ 10 นาที → เครื่องที่เปิดค้างไว้อาจใช้โค้ดเก่า
