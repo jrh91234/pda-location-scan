@@ -9652,4 +9652,6 @@ window.I18N_DICT = {
 "รายการใหม่แจกทันทีหลังบันทึก ถ้าเลยเที่ยงแล้วครบกำหนดวันทำงานถัดไป": ["New tasks are assigned right after saving; after noon they are due the next working day", "保存后立即分配新任务，中午以后分配的于下一工作日到期"],
 "ดู QR ใบสั่งผลิต": ["Show production order QR", "查看生产订单二维码"],
 "สร้าง QR ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่": ["Could not create the QR. Check the internet and try again", "无法生成二维码，请检查网络后重试"],
+"แอดมิน: เปิดคลังและเลือกผู้รับผิดชอบ": ["Admin: turn on warehouses and choose who is responsible", "管理员：开启仓库并选择负责人"],
+"ยังไม่อยู่ในทะเบียนผู้ใช้ ให้แอดมินเพิ่มที่ ☰ → จัดการผู้ใช้": ["is not in the user list yet. Ask an admin to add it in ☰ → Manage users", "尚未在用户名单中，请管理员在 ☰ → 用户管理 中添加"],
 };

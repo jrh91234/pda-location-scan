@@ -36,7 +36,7 @@
   window.openUserModal = function (force) { // force === true → ล็อกอินด้วย PIN แม้ยังไม่บังคับทั้งระบบ (เช่น Cycle count)
     var must = required();
     if (!must && force !== true) return origOpen();
-    var loggedIn = !!(S.user && tokOk()), sel = '', q = '';
+    var loggedIn = !!(S.user && tokOk()), sel = '', q = '', me = S.user && U.list.users.filter(function (u) { return u.name.toUpperCase() === String(S.user).trim().toUpperCase(); })[0];
     if (!openUserModal.loading) { openUserModal.loading = true; loadList().then(function () { openUserModal.loading = false; }); } // อัปเดตรายชื่อ/สถานะ PIN ล่าสุด
     function listHtml() {
       var k = q.trim().toUpperCase(), us = U.list.users.filter(function (u) { return !k || u.name.toUpperCase().indexOf(k) >= 0; });
@@ -45,12 +45,13 @@
       }).join('') + (us.length > 60 ? '<div class="small muted">… พิมพ์ค้นหาเพื่อดูเพิ่ม (' + us.length + ' คน)</div>' : '') + (!us.length ? '<div class="small muted">ไม่พบชื่อ — ติดต่อแอดมินให้เพิ่มชื่อ</div>' : '');
     }
     openModal('<div class="u-login"><h3>👤 ' + (loggedIn ? 'ผู้ใช้: ' + esc(S.user) + ' ' + roleBadge(userRole()) : 'เข้าสู่ระบบ') + '</h3>' +
-      (loggedIn ? '<p class="small muted">เปลี่ยนผู้ใช้: เลือกชื่อแล้วใส่ PIN · เลิกงานแล้วกด "จบงาน" ให้คนถัดไปเข้าสู่ระบบเอง</p>' : '<p class="small muted">เลือกชื่อของตัวเอง แล้วใส่ PIN</p>') +
-      '<input id="uQ" class="field" placeholder="🔍 ค้นหาชื่อ / รหัสพนักงาน" autocomplete="off">' +
+      (loggedIn ? '<p class="small muted">เปลี่ยนผู้ใช้: เลือกชื่อแล้วใส่ PIN · เลิกงานแล้วกด "จบงาน" ให้คนถัดไปเข้าสู่ระบบเอง</p>' : '<p class="small muted">เลือกชื่อของตัวเอง แล้วใส่ PIN</p>' + (S.user && !me && U.list.users.length ? '<p class="small warn-text">ชื่อ "' + esc(S.user) + '" ยังไม่อยู่ในทะเบียนผู้ใช้ ให้แอดมินเพิ่มที่ ☰ → จัดการผู้ใช้</p>' : '')) +
+      // ช่อง PIN ใช้ type=text + ปิดตัวอักษรด้วย CSS: ถ้าเป็น type=password เบราว์เซอร์จะเอาชื่อผู้ใช้ที่จำไว้มาเติมช่องค้นหาเอง → รายชื่อว่าง
+      '<input id="uQ" type="search" class="field" placeholder="🔍 ค้นหาชื่อ / รหัสพนักงาน" autocomplete="off">' +
       '<div id="uList" class="u-list">' + listHtml() + '</div>' +
       '<div id="uPwBox" style="display:none"><div id="uSel" class="u-sel"></div>' +
-        '<label id="uPwLb">PIN</label><input id="uPw" class="field big" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="••••">' +
-        '<div id="uNew" style="display:none"><label>ยืนยัน PIN ใหม่</label><input id="uPw2" class="field big" type="password" inputmode="numeric" autocomplete="off" maxlength="6"></div>' +
+        '<label id="uPwLb">PIN</label><input id="uPw" class="field big u-pin" type="text" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="••••">' +
+        '<div id="uNew" style="display:none"><label>ยืนยัน PIN ใหม่</label><input id="uPw2" class="field big u-pin" type="text" inputmode="numeric" autocomplete="off" maxlength="6"></div>' +
         '<div id="uErr" class="small err-text"></div></div>' +
       '<div class="actions">' + (loggedIn || !must ? '<button class="btn" id="mCancel">ปิด</button>' : '') + '<button class="btn primary" id="uGo" disabled>เข้าสู่ระบบ</button></div>' +
       (loggedIn ? '<hr class="sep"><button class="btn danger logout-btn" id="uLogout">🚪 จบงาน (ออกจากระบบ)</button>' : '') + '</div>', must && !loggedIn);
@@ -70,6 +71,7 @@
     }
     function setNew() { newMode = true; $('uNew').style.display = ''; $('uPwLb').textContent = 'ตั้ง PIN ใหม่ (ตัวเลข 4–6 หลัก) — ใช้ครั้งแรก'; }
     bind();
+    if (me && !loggedIn) { var mb = document.querySelector('#uList [data-un="' + CSS.escape(me.name) + '"]'); if (mb) mb.onclick(); } // ชื่อที่ใช้อยู่มีในทะเบียน → เลือกให้เลย เหลือแค่ใส่ PIN
     $('uQ').oninput = function () { q = this.value; $('uList').innerHTML = listHtml(); bind(); };
     if ($('mCancel')) $('mCancel').onclick = closeModal;
     if ($('uLogout')) $('uLogout').onclick = window.logout;

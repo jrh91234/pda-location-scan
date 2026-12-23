@@ -45,8 +45,8 @@
   };
 
   // ===================== งานของฉัน =====================
-  function need(txt) { return '<section class="card cy-empty"><p>' + txt + '</p><button class="btn primary" id="cyLogin">เข้าสู่ระบบด้วย PIN</button></section>'; }
-  function bindLogin() { if ($('cyLogin')) $('cyLogin').onclick = function () { openUserModal(true); }; }
+  function need(txt) { return '<section class="card cy-empty"><p>' + txt + '</p><button class="btn primary" id="cyLogin">เข้าสู่ระบบด้วย PIN</button>' + (adminOn() ? '' : '<p class="cy-adm"><button type="button" class="mp-link" id="cyAdm">แอดมิน: เปิดคลังและเลือกผู้รับผิดชอบ</button></p>') + '</section>'; }
+  function bindLogin() { if ($('cyLogin')) $('cyLogin').onclick = function () { openUserModal(true); }; if ($('cyAdm')) $('cyAdm').onclick = function () { adminAsk(function () { C.tab = 'set'; store('pda_cyc_tab', 'set'); renderCycle(); }); }; }
   function paintMine() {
     if (S.view !== 'cycle' || C.tab !== 'mine' || !$('cyHead')) return;
     var d = mine(), h = '';

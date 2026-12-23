@@ -1857,3 +1857,5 @@ button.mp-loc:hover { background: #cfe0fa; }
 .mp-qr h3 { font-size: 20px; }
 .mp-qr-img { background: #fff; width: min(300px, 70vw); min-height: 120px; margin: 10px auto; padding: 14px; }
 .mp-qr-img svg { display: block; width: 100%; height: auto; }
+.u-pin { -webkit-text-security: disc; }
+.cy-adm { margin: 14px 0 0; }
