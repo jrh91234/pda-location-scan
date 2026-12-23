@@ -55,7 +55,7 @@ setInterval(function () {
   if (S.view !== 'mywh' || document.visibilityState === 'hidden') return;
   mwLoad(false);
   var sig = mwSig();
-  if (sig !== MW.sig) renderMyWhBody();
+  if (sig !== MW.sig) renderMyWhBody(); else if (mwPc()) mpSnapPaint();
 }, 3000);
 
 function mwSig() { return [mwPick(), KD.snapshotAt, KD.rows.length, (KD.other || []).length, MAP.itemsSig, MAP.items.length, KDM.loadedAt, HT.at, S.recent.length, (USERS.list.users || []).length, MW.evAt || 0, MW.kd7Key, MWW.req.at, MWW.req.err, MWW.mo.at, MWW.mo.err, MWW.rep.at, MWW.rep.err].join('|'); }
