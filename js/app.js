@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261223-1509'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261223-1532'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -3209,7 +3209,7 @@ function openCameraScanner(onResult, opts) {
   function cont() { return canCont && $('camCont') && $('camCont').checked; }
   $('camClose').onclick = function () {
     stop(); closeModal(); if (opts.onClose) opts.onClose();
-    if (saved) toast('บันทึกจากกล้อง ' + saved + ' รายการ', 2500);
+    if (saved) toast(opts.doneText ? opts.doneText(saved) : 'บันทึกจากกล้อง ' + saved + ' รายการ', 2500);
   };
   // สแกนไม่ติด (ป้ายงอตรงมุมกล่อง / ยับ / ขาด) → พิมพ์ข้อความที่พิมพ์ไว้ข้าง QR แทน (เป็นข้อความเดียวกับใน QR) แล้วทำงานเหมือนสแกนได้
   $('camType').onclick = function () {
@@ -3244,7 +3244,7 @@ function openCameraScanner(onResult, opts) {
     if (el) el.innerHTML = on ? (log.length ? log.slice(0, 6).map(function (r, i) {
       return '<div class="cam-log-row ' + r.cls + (i === 0 ? ' new' : '') + '">' + r.html + '</div>';
     }).join('') : '<div class="muted small center">ยังไม่มีรายการ</div>') : '';
-    $('camClose').textContent = on && saved ? 'เสร็จ (บันทึก ' + saved + ' รายการ)' : 'ปิด';
+    $('camClose').textContent = on && saved ? (opts.doneText ? 'เสร็จ' : 'เสร็จ (บันทึก ' + saved + ' รายการ)') : 'ปิด';
     hint();
   }
   if (canCont) $('camCont').onchange = function () { store('pda_cam_cont', this.checked ? '1' : '0'); renderCont(); };

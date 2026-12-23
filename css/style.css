@@ -1868,3 +1868,7 @@ button.mp-loc:hover { background: #cfe0fa; }
 .mp-g1, .mp-g2 { display: flex; flex-wrap: wrap; gap: 2px 16px; align-items: baseline; }
 .mp-g1 { min-width: 0; font-size: 14px; } .mp-g1 .mp-mo { font-weight: 700; }
 .mp-g2 { font-size: 14px; color: #5b6675; } .mp-g2 b { color: var(--ink); }
+.cy-find { display: flex; gap: 8px; margin-top: 8px; }
+.cy-find .field { flex: 1; min-width: 0; margin: 0; } .cy-find .btn { flex: none; white-space: nowrap; }
+.cy-sub { gap: 16px; } .cy-sub .cy-calc { flex: 1; }
+.cy-card.hit { border-color: var(--green); box-shadow: 0 0 0 2px var(--green); }
