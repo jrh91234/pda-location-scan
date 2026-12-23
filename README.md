@@ -229,7 +229,7 @@ index.html, css/, js/          หน้าเว็บ (GitHub Pages)
 appscript/code.gs              API: ping, saveScans, listScans, deleteScan
 tools/build-locations.py       Excel → js/locations.js
 dev/                           เซิร์ฟเวอร์ + Apps Script จำลองสำหรับทดสอบ
-tools/test-server.js           ทดสอบ appscript/code.gs (โอนยอด / แคชผัง / ส่งรูป): node tools/test-server.js
+tools/test-server.js           ทดสอบ appscript/code.gs (โอนยอด / แคชผัง / แคชแถวนับ / ส่งรูป): node tools/test-server.js
 .github/workflows/             deploy Apps Script อัตโนมัติ
 ```
 

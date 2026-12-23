@@ -88,6 +88,77 @@ function cachePutBig_(key, obj, ttl) {
 // ===== เลขเวอร์ชันของผัง (ชีต Scans / Log) — ไม่เปลี่ยน = ตอบสั้น ๆ ไม่ต้องอ่านชีต =====
 // หมดอายุเองทุก MAP_VER_TTL วินาที → ถ้ามีคนแก้ในชีตด้วยมือ เครื่องจะเห็นภายใน 5 นาที
 const MAP_WRITE_RE = /^(saveScans|updateQty|updateLocation|outScan|undoOut|deleteScan|adminTransferCountToMap|adminRestoreXferRemoved)$/;
+// ===== สำเนาแถวของชีตที่โตเรื่อย ๆ (CountScans / CountMarks / Photos) ในแคช =====
+// อ่านจากชีตจริงแค่แถวที่ต่อท้ายใหม่ + แถวที่ถูกแก้ (rd:) แทนการอ่านทั้งชีตทุกคำขอ (60 คนส่งพร้อมกัน = คอขวดหลัก)
+// คำสั่งอื่นที่อาจแก้/ลบแถว → เปลี่ยนรหัสชุด (rg:) = อ่านใหม่ทั้งหมด · แก้ในชีตด้วยมือ → เห็นภายในราว 5 นาที
+const ROWS_SHEETS = ['CountScans', 'CountMarks', 'Photos'], ROWS_TTL = 240000;
+const ROWS_SAFE_RE = /^(saveCountScans|markBinCounted|setCountAdopt|setRoundSpot|saveCountOut|deleteCountOut|updateCountQty|updateCountNote|deleteCountScan)$/; // แค่ต่อท้าย หรือแจ้งแถวที่แก้เอง (rowsCommit_)
+let dirtyRows_ = []; // แถวของ CountScans ที่คำขอนี้แก้แต่ยังไม่ได้แจ้ง
+function rowGen_(name) {
+  const cache = CacheService.getScriptCache();
+  const g = cache.get('rg:' + name), d = g ? cache.get('rd:' + g) : null;
+  return d ? { g: g, d: JSON.parse(d) } : rowGenNew_(name);
+}
+function rowGenNew_(name) {
+  const cache = CacheService.getScriptCache(), g = newVer_();
+  cache.put('rd:' + g, '[]', 21600); cache.put('rg:' + name, g, 21600);
+  return { g: g, d: [] };
+}
+function rowsReset_(names) {
+  dirtyRows_ = [];
+  try { SpreadsheetApp.flush(); } catch (e) { /* เขียนไม่ผ่าน → ยังต้องล้าง */ }
+  names.forEach(function (n) {
+    try { rowGenNew_(n); } catch (e) { try { CacheService.getScriptCache().remove('rg:' + n); } catch (e2) { /* แคชไม่พร้อม */ } }
+  });
+}
+/** แจ้งแถวของ CountScans ที่เพิ่งแก้ (ต้องถือล็อกรวมอยู่) */
+function rowsCommit_() {
+  if (!dirtyRows_.length) return;
+  try {
+    SpreadsheetApp.flush();
+    const gen = rowGen_('CountScans'), d = gen.d.concat(dirtyRows_);
+    if (d.length > 40) rowGenNew_('CountScans'); else CacheService.getScriptCache().put('rd:' + gen.g, JSON.stringify(d), 21600);
+    dirtyRows_ = [];
+  } catch (e) { rowsReset_(['CountScans']); }
+}
+/** คืนแถวทั้งชีต (ย่อด้วย proj) · ช่อง i = แถว i + 2 · idOf = รหัสแถว ใช้เช็กว่าไม่มีแถวถูกลบ/แทรก */
+function rowSnap_(name, sh, key, width, proj, idOf) {
+  const last = sh.getLastRow(); if (last < 2) return [];
+  const read = function (from, n) { return sh.getRange(from, 1, n, width).getValues(); };
+  let cache = null, gen = null, pk = '', st = null;
+  try {
+    cache = CacheService.getScriptCache(); gen = rowGen_(name); pk = 'rs:' + name + ':' + gen.g + ':' + key;
+    const ptr = cache.get(pk); st = ptr ? cacheGetBig_(ptr) : null;
+  } catch (e) { cache = null; }
+  if (st) { // ครบอายุ → เครื่องเดียวอ่านใหม่ ที่เหลือใช้ของเดิมไปก่อน (ไม่เกินอีก 1 นาที)
+    const age = Date.now() - st.at;
+    if (age > ROWS_TTL + 60000) st = null;
+    else if (age > ROWS_TTL && !cache.get(pk + ':b')) { try { cache.put(pk + ':b', '1', 60); } catch (e) { /* แคชไม่พร้อม */ } st = null; }
+  }
+  const n = st ? st.rows.length : 0, fix = st ? gen.d.slice(st.dn) : [];
+  let changed = 0;
+  if (st && n && last >= n + 1 && fix.length <= 20) {
+    const vals = read(n + 1, last - n); // เริ่มจากแถวสุดท้ายที่มีอยู่แล้ว
+    if (idOf(vals[0]) === st.tail) {
+      for (let i = 1; i < vals.length; i++) st.rows.push(proj(vals[i]));
+      st.tail = idOf(vals[vals.length - 1]);
+      const seen = {};
+      fix.forEach(function (r) { if (seen[r] || r > last) return; seen[r] = 1; st.rows[r - 2] = proj(read(r, 1)[0]); });
+      changed = vals.length - 1 + fix.length * 4;
+    } else st = null;
+  } else st = null;
+  if (!st) {
+    const vals = read(2, last - 1);
+    st = { at: Date.now(), rows: vals.map(proj), tail: idOf(vals[vals.length - 1]) }; changed = 1e9;
+  }
+  if (cache && changed >= 40) { // ชื่อคีย์ใหม่ทุกครั้ง → หลายเครื่องเขียนพร้อมกันชิ้นข้อมูลไม่ปนกัน
+    st.dn = gen.d.length;
+    const k = 'rx:' + newVer_();
+    cachePutBig_(k, st, 600);
+    try { cache.put(pk, k, 600); } catch (e) { /* แคชไม่พร้อม */ }
+  }
+  return st.rows;
+}
 const MAP_VER_TTL = 300;
 function newVer_() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 function mapVer_() {
@@ -206,7 +277,12 @@ function doPost(e) {
     if (!isRead && !/^(userLogin|admin)/.test(String(req.action)) && req.action !== 'setGeofence') userGuard_(req.auth); // บังคับล็อกอิน → ต้องมี token ที่ยังใช้ได้
     const args = Array.isArray(req.args) ? req.args : [];
     const mapWrite = MAP_WRITE_RE.test(String(req.action)) && !(/^admin/.test(String(req.action)) && !(args[0] && args[0].apply)); // ดูตัวอย่างการโอน = ไม่ได้เขียน
-    try { out = { ok: true, data: fn.apply(null, args) }; } finally { if (mapWrite) bumpMapVer_(); }
+    try { out = { ok: true, data: fn.apply(null, args) }; } finally {
+      if (mapWrite) bumpMapVer_();
+      if (String(req.action) === 'deletePhoto') rowsReset_(['Photos']);
+      else if (!isRead && !ROWS_SAFE_RE.test(String(req.action)) && !NO_BUMP_RE.test(String(req.action))) rowsReset_(ROWS_SHEETS);
+      else if (dirtyRows_.length) rowsReset_(['CountScans']); // แก้แล้วเกิดข้อผิดพลาดก่อนแจ้ง
+    }
     if (!READ_ACTION_RE.test(String(req.action)) && !NO_BUMP_RE.test(String(req.action))) bumpCountVer_(); // มีการเขียนข้อมูลนับ → เครื่องอื่นรู้ทันทีว่าต้องดึงใหม่
   } catch (err) {
     out = { ok: false, error: (err && err.message) || String(err) };
@@ -1817,8 +1893,11 @@ function countMarks_(round) {
   // ต้องอ่านกลับด้วยโซนเวลาของไฟล์ ไม่งั้นเวลาเพี้ยน 1 ชม. แล้วการกด "นับเสร็จ" ช่วงต้นรอบถูกตัดทิ้ง (ดูเหมือนกดแล้วไม่ปิด)
   const stz = ss.getSpreadsheetTimeZone() || TZ;
   if (sh && sh.getLastRow() > 1) {
-    sh.getRange(2, 1, sh.getLastRow() - 1, Math.min(MARK_HEADERS.length, sh.getLastColumn())).getValues().forEach(function (r) {
-      const at = r[0] instanceof Date ? fmtTz_(r[0], stz) : String(r[0] || ''), loc = String(r[1] || ''), done = String(r[2]) === '1' || r[2] === true || r[2] === 1;
+    const atOf = function (v) { return v instanceof Date ? fmtTz_(v, stz) : String(v || ''); };
+    rowSnap_(MARK_SHEET, sh, '', Math.min(MARK_HEADERS.length, sh.getLastColumn()), function (r) {
+      return [atOf(r[0]), String(r[1] || ''), String(r[2]) === '1' || r[2] === true ? 1 : 0, String(r[3] || ''), String(r[4]) === '2' ? 2 : 1];
+    }, function (r) { return atOf(r[0]) + '|' + r[1]; }).forEach(function (r) {
+      const at = r[0], loc = r[1], done = !!r[2];
       if (!loc || (round && round.start && at < round.start) || inRoundGap_(round, at)) return;
       if (String(r[4]) === '2') {
         const l = marks2[loc] || (marks2[loc] = []);
@@ -2062,6 +2141,22 @@ function readCountScans_(sh) {
 }
 
 // อ่านเฉพาะคอลัมน์ต้น ๆ ถึง status (scan_id / round_start / count_pass / qr_raw / status) สำหรับเช็กซ้ำตอนบันทึก
+/** แถวของ CountScans แบบย่อ (จากแคช) สำหรับรอบ rs · รอบอื่นเก็บแค่ scan_id
+ *  [scan_id, count_pass, qr_raw, deleted, loc, part, lot, at, qty, unit, by, ed, สูตร, หมายเหตุ] */
+function countRowsSnap_(sh, rs) {
+  return rowSnap_(COUNT_SCANS_SHEET, sh, rs, COUNT_SCANS_HEADERS.length, function (v) {
+    const r = {}; COUNT_SCANS_HEADERS.forEach(function (h, i) { r[h] = v[i]; });
+    const id = String(r.scan_id || '');
+    if (String(r.round_start || '') !== rs) return [id];
+    const pass = Math.max(1, Number(r.count_pass) || 1), qr = String(r.qr_raw || '');
+    if (String(r.status || '') === 'deleted') return [id, pass, qr, 1];
+    const at = fmt_(r.scanned_at);
+    return [id, pass, qr, 0, String(r.location || ''), String(r.part_code || r.qr_raw || ''), String(r.lot_no || ''), at ? at.slice(0, 16) : '',
+      r.qty === '' || r.qty == null ? '' : Number(r.qty), String(r.unit || ''), String(r.scanned_by || ''), fmt_(r.edited_at || r.saved_at) || '',
+      countFormula_(r), // สูตรที่พิมพ์เอง เช่น "14×1000+964" (จากหมายเหตุ "นับ …")
+      countNoteText_(r)]; // หมายเหตุที่คนนับเขียน (ไม่รวมสูตร) → ผังขึ้นสามเหลี่ยมแดงมุมช่อง
+  }, function (v) { return String(v[0]); });
+}
 function readCountKeys_(sh) {
   const last = sh.getLastRow();
   if (last < 2) return [];
@@ -2128,7 +2223,11 @@ function saveCountScans(items, roundStart, roundName) {
   if (items.length > MAX_BATCH) throw new Error('ส่งได้ครั้งละไม่เกิน ' + MAX_BATCH + ' รายการ');
   // งานอ่านหนัก (คีย์กันซ้ำทั้งชีต + "นับเสร็จ") ทำก่อนล็อก → ในล็อกอ่านเพิ่มแค่แถวที่คนอื่นเพิ่งต่อท้าย (คนส่งพร้อมกันเยอะไม่ต้องรอคิวนาน)
   const sh = countScansSheet_();
-  let rows = readCountKeys_(sh);
+  const rd0 = countRound_(), rs0 = String((rd0 && rd0.start) || '');
+  // รอบปัจจุบัน → ใช้สำเนาในแคช + แถวใหม่จากชีต · รอบอื่น (ค้างส่งจากรอบก่อน) → อ่านทั้งชีตตามเดิม
+  let rows = clean_(roundStart != null ? roundStart : rs0, 30) === rs0
+    ? countRowsSnap_(sh, rs0).map(function (r, i) { return r.length > 1 ? { _row: i + 2, scan_id: r[0], round_start: rs0, count_pass: r[1], qr_raw: r[2], status: r[3] ? 'deleted' : 'active' } : { _row: i + 2, scan_id: r[0], round_start: null, status: '' }; })
+    : readCountKeys_(sh);
   // ครั้งที่ปิดไปแล้วของแต่ละช่อง — ใช้แก้ count_pass ของเครื่องที่ยังไม่รู้ว่าคนก่อนกด "นับเสร็จ" แล้ว (การปิดหลังจากนี้ = หลังเวลาสแกน ไม่มีผล)
   let cst = null;
   try { cst = countMarks_(countRound_()); } catch (e) { cst = null; }
@@ -2142,7 +2241,7 @@ function saveCountScans(items, roundStart, roundName) {
     const byId = {}, activeByQr = {};
     rows.forEach(function (r) {
       byId[String(r.scan_id)] = r;
-      if (String(r.status || '') !== 'deleted' && String(r.round_start || '') === rs) {
+      if (r.round_start !== null && String(r.status || '') !== 'deleted' && String(r.round_start || '') === rs) {
         const p = Math.max(1, Number(r.count_pass) || 1);
         activeByQr[String(r.qr_raw) + '|' + p] = r;
       }
@@ -2243,39 +2342,18 @@ function getCountScans(roundStart, knownSig) {
   const rs = clean_(roundStart !== undefined ? roundStart : ((round && round.start) || ''), 30);
   const sh = book_().getSheetByName(COUNT_SCANS_SHEET);
   if (!sh || sh.getLastRow() < 2) return { items: [], roundStart: rs, sig: '0' };
-  const rows = readCountScans_(sh);
-  const items = [];
-  let maxAt = '';
+  const rows = countRowsSnap_(sh, rs), items = [], nPhoto = {}, psh = ss_photoSheet_();
+  let maxAt = '', pTotal = 0;
   // จำนวนรูปแนบต่อ scan_id (ไม่รวมรูปที่ลบ) → หน้านับสต๊อกบอกได้ว่ารายการไหนไม่มีรูป
-  const nPhoto = {}, psh = ss_photoSheet_();
-  let pTotal = 0;
-  if (psh) { // อ่านเฉพาะคอลัมน์ scan_id + status (ไม่อ่านทั้ง 11 คอลัมน์)
-    const n = psh.getLastRow() - 1, ci = PHOTO_HEADERS.indexOf('scan_id') + 1, cs = PHOTO_HEADERS.indexOf('status') + 1;
-    const ids = psh.getRange(2, ci, n, 1).getValues(), sts = psh.getRange(2, cs, n, 1).getValues();
-    for (let i = 0; i < n; i++) { if (String(sts[i][0]) === 'deleted') continue; const k = String(ids[i][0]); if (!k) continue; nPhoto[k] = (nPhoto[k] || 0) + 1; pTotal++; }
+  if (psh) {
+    const ci = PHOTO_HEADERS.indexOf('scan_id'), cs = PHOTO_HEADERS.indexOf('status');
+    rowSnap_(PHOTO_SHEET, psh, '', cs + 1, function (v) { return String(v[cs]) === 'deleted' ? '' : String(v[ci]); }, function (v) { return String(v[0]); })
+      .forEach(function (k) { if (k) { nPhoto[k] = (nPhoto[k] || 0) + 1; pTotal++; } });
   }
   rows.forEach(function (r) {
-    if (String(r.status || '') === 'deleted') return;
-    if (String(r.round_start || '') !== rs) return;
-    const at = fmt_(r.scanned_at);
-    const ed = fmt_(r.edited_at || r.saved_at);
-    if (ed > maxAt) maxAt = ed;
-    items.push([
-      String(r.location || ''),
-      String(r.part_code || r.qr_raw || ''),
-      String(r.lot_no || ''),
-      at ? at.slice(0, 16) : '',
-      r.qty === '' || r.qty == null ? '' : Number(r.qty),
-      String(r.unit || ''),
-      String(r.scanned_by || ''),
-      ed ? ed.slice(0, 16) : '',
-      String(r.scan_id || ''),
-      String(r.qr_raw || ''),
-      Math.max(1, Number(r.count_pass) || 1),
-      nPhoto[String(r.scan_id || '')] || 0,
-      countFormula_(r), // สูตรที่พิมพ์เอง เช่น "14×1000+964" (จากหมายเหตุ "นับ …")
-      countNoteText_(r) // หมายเหตุที่คนนับเขียน (ไม่รวมสูตร) → ผังขึ้นสามเหลี่ยมแดงมุมช่อง
-    ]);
+    if (r.length < 5) return; // รอบอื่น / ลบแล้ว
+    if (r[11] > maxAt) maxAt = r[11];
+    items.push([r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11].slice(0, 16), r[0], r[2], r[1], nPhoto[r[0]] || 0, r[12], r[13]]);
   });
   const sig = items.length + ':' + maxAt + ':p' + pTotal;
   if (knownSig && String(knownSig) === sig) return { same: true, roundStart: rs, sig: sig }; // ไม่มีอะไรเปลี่ยน → ไม่ต้องส่งรายการทั้งหมดกลับ (เบาเน็ตมือถือ)
@@ -2445,6 +2523,7 @@ function deleteCountScan(scanId, by, reason) {
   try {
     const out = countDeleteOne_(countScansSheet_(), scanId, by, reason, new Date());
     if (!out) throw new Error('ไม่พบรายการนับนี้');
+    rowsCommit_();
     if (out.reopened) out.countState = getCountState();
     return out;
   } finally {
@@ -2459,6 +2538,7 @@ function countDeleteOne_(sh, scanId, by, reason, now) {
   const hit = countRowFull_(sh, c.getRow());
   if (String(hit.status || '') === 'deleted') { const o0 = toCountClient_(hit); o0.reopened = 0; return o0; }
   const who = clean_(by, 60), why = clean_(reason, 200);
+  dirtyRows_.push(hit._row);
   // status, deleted_by, deleted_at, delete_reason อยู่ติดกัน
   sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('status') + 1, 1, 4).setValues([['deleted', who, now, why]]);
   hit.status = 'deleted'; hit.deleted_by = who; hit.deleted_at = now; hit.delete_reason = why;
@@ -2746,6 +2826,7 @@ function updateCountQty(scanId, newQty, by, note) {
     const hit = rows.find(function (r) { return String(r.scan_id) === String(scanId); });
     if (!hit) throw new Error('ไม่พบรายการนับนี้');
     const now = new Date();
+    dirtyRows_.push(hit._row);
     if (hit.qty_original === '' || hit.qty_original == null) {
       sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('qty_original') + 1).setValue(hit.qty);
       hit.qty_original = hit.qty;
@@ -2755,6 +2836,7 @@ function updateCountQty(scanId, newQty, by, note) {
     sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('edited_at') + 1).setValue(now);
     sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('edit_note') + 1).setValue(clean_(note, 200));
     hit.qty = q; hit.edited_by = clean_(by, 60); hit.edited_at = now; hit.edit_note = clean_(note, 200);
+    rowsCommit_();
     return toCountClient_(hit);
   } finally {
     lock.releaseLock();
@@ -2774,8 +2856,10 @@ function updateCountNote(scanId, note, by) {
     if (String(hit.status) === 'deleted') throw new Error('รายการนี้ถูกลบแล้ว');
     if (String(hit.scanned_by || '').trim().toLowerCase() !== by.toLowerCase()) throw new Error('แก้ได้เฉพาะรายการที่ตัวเองนับ (' + String(hit.scanned_by || '-') + ')');
     note = clean_(note, 300);
+    dirtyRows_.push(hit._row);
     sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('note') + 1).setValue(note);
     hit.note = note;
+    rowsCommit_();
     return toCountClient_(hit);
   } finally {
     lock.releaseLock();
