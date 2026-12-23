@@ -9575,4 +9575,7 @@ window.I18N_DICT = {
 "Kingdee ไม่มีของในช่องนี้": ["Kingdee has no stock in this bin", "Kingdee 此库位无货"],
 "📥📤 ประวัติรับเข้า / จ่ายออก (Kingdee)": ["📥📤 In / out history (Kingdee)", "📥📤 入库 / 出库记录 (Kingdee)"],
 "ยังไม่มีประวัติรับเข้า / จ่ายออกของช่องนี้ใน Kingdee": ["No in / out history for this bin in Kingdee yet", "此库位在 Kingdee 暂无入库 / 出库记录"],
+"ทำผ่าน": ["Done via", "操作途径"],
+"มีคนสแกนรหัสนี้ที่ช่องนี้ในแอปวันเดียวกัน": ["Someone scanned this code at this bin in the app on the same day", "同日有人在应用中于此库位扫描过此编码"],
+"ทำใน Kingdee โดยตรง ไม่มีการสแกนในแอปวันเดียวกัน": ["Done directly in Kingdee, no app scan on the same day", "直接在 Kingdee 操作，同日应用中无扫描"],
 };

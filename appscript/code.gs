@@ -3731,8 +3731,10 @@ function getKingdeeMoves(opt) {
       const at = fmt_(e.at), ev = String(e.event); if (!at || ev.indexOf('photo') === 0 || testRe.test(String(e.by || ''))) return;
       const day = workShift_(at).date; if (!days[day]) return;
       const part = String(e.part_code || ''), from = String(e.location_from || ''), to = String(e.location_to || '');
-      if (to) idx[day + '|' + part + '|to|' + to] = 1;
-      if (from) idx[day + '|' + part + '|from|' + from] = 1;
+      // ระบบทำให้เอง (หักตาม Kingdee / โอนยอดนับเข้าผัง) ไม่ใช่คนทำผ่านแอป → ไม่นับเป็น "ผ่านแอป"
+      const sys = String(e.ref || '').indexOf(KD_AUTO_REF) === 0 || String(e.ref || '').indexOf(KD_DEC_REF) === 0 || /จากการนับสต๊อก|^ตัดออกหลังนับที่ /.test(String(e.note || ''));
+      if (to && !sys) idx[day + '|' + part + '|to|' + to] = 1;
+      if (from && !sys) idx[day + '|' + part + '|from|' + from] = 1;
       if (String(e.ref || '') === KD_AUTO_REF) { const k = String(e.note || '').match(/\[KD:([^\]]+)\]/); if (k) idx['auto|' + k[1]] = 1; }
       if (String(e.ref || '') === KD_DEC_REF) { const k = String(e.note || '').match(/\[KDDEC:([^|\]]+)\|([^|\]]+)\|([^|\]]+)\|/); if (k) idx['dec|' + k[3] + '|' + k[1] + '|' + k[2]] = 1; }
       if (ev === 'move' && day === today) appMoves.push([at, part, from, to, String(e.by || '')]);

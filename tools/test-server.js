@@ -89,6 +89,15 @@ console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.
   }
   console.log('PASS โอนเข้าผังหักยอดที่ตัดออก');
 }
+{ // ความเคลื่อนไหว Kingdee: ทำผ่าน App หรือ Kingdee
+  const e = load(NOW), MH = e.get('KD_MOVE_HEADERS'), LH = e.get('LOG_HEADERS'), at = new Date(), later = new Date(at.getTime() + 1000), F = d => new Date(d.getTime() + 252e5).toISOString().slice(0, 19).replace('T', ' ');
+  const L = n => 'AA-01-0' + n + 'A', mv = (loc, d) => [d || at, 'out', 'P1', 'L1', loc, '', 5, 'EA', 'x'];
+  e.sheets[e.get('KD_MOVE_SHEET')] = [MH, mv(L(1)), mv(L(2)), mv(L(3)), mv(L(3), later), mv(L(4))];
+  const lg = o => LH.map(h => Object.assign({ at, event: 'out', part_code: 'P1', by: 'ก' }, o)[h] ?? '');
+  e.sheets[e.get('LOG_SHEET')] = [LH, lg({ location_from: L(1) }), lg({ location_from: L(3), ref: 'KD-AUTO', note: 'x [KD:' + [F(at), L(3), 'P1', 'L1', 5].join('|') + ']' }), lg({ location_from: L(4), note: 'ปรับยอดจากการนับสต๊อก (x) · ครั้งที่ 1' })];
+  assert.deepStrictEqual(e.call('getKingdeeMoves', {}).moves.reverse().map(m => m[9]), ['ok', 'kd_only', 'auto', 'kd_only', 'kd_only']);
+  console.log('PASS ทำผ่าน App / Kingdee');
+}
 { // แคชผัง
   const e = load(NOW); seed(e, 3, 300, 6000);
   const a = e.call('getLocationMap', {}); let n = e.st.reads;

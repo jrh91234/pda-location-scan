@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261223-1129'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261223-1136'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -11423,6 +11423,11 @@ function kdmLatestSet() {
   KDM.moves.forEach(function (m) { if (m[0] === t) { if (m[4]) s[m[4]] = 1; if (m[5]) s[m[5]] = 1; } });
   return s;
 }
+// รายการนี้ทำผ่านไหน: 'ok' = มีคนสแกนรหัสเดียวกันที่ช่องเดียวกันในแอปวันเดียวกัน → แอป · นอกนั้น (รวมที่ระบบหักผังตาม Kingdee ให้เอง) → Kingdee
+function kdmByApp(m) { return m[9] === 'ok'; }
+function kdmSrcHtml(m) {
+  return !m[9] ? '' : kdmByApp(m) ? ' <span class="mw-src app" title="มีคนสแกนรหัสนี้ที่ช่องนี้ในแอปวันเดียวกัน">📱 แอป</span>' : ' <span class="mw-src kd" title="ทำใน Kingdee โดยตรง ไม่มีการสแกนในแอปวันเดียวกัน">📊 Kingdee</span>';
+}
 function kdmFiltered() {
   var r = KDM.range, now = Date.now(), today = workDay(), bd = kdmBounds();
   if (bd) {
@@ -11449,14 +11454,14 @@ function kdmRowHtml(m, showLoc) {
   return '<button type="button" class="find-item kdm-row" data-kdmloc="' + esc(m[5] || m[4]) + '">' +
     '<span class="kd-ico">' + t[0] + '</span><span class="find-main">' +
     '<span class="find-top">' + (showLoc !== false ? where + ' ' : '') + '<b>' + t[1] + ' ' + sign + kdFmt(m[6]) + '</b> <span class="small muted">' + esc(m[7]) + '</span>' +
-      (kdOnly() ? '' : m[9] === 'auto' ? ' <span class="kdm-ok" title="ยอดที่ Kingdee จ่ายตรงกับกล่องในผัง → ระบบเอากล่องออกจากผังให้อัตโนมัติ">🤖 หักออกจากผังแล้ว</span>' : m[9] === 'kd_only' ? ' <span class="kdm-flag" title="Kingdee มีรายการนี้ แต่วันนี้ยังไม่มีใครสแกนในแอป">ไม่ได้สแกน</span>' : m[9] === 'ok' ? ' <span class="kdm-ok" title="แอปมีการสแกนรายการนี้ในวันเดียวกัน">✓ สแกนแล้ว</span>' : '') + '</span>' +
+      kdmSrcHtml(m) + '</span>' +
     '<span class="find-sub">' + esc(m[2]) + (m[3] ? ' · Lot ' + esc(m[3]) : '') + ((m[8] || info.name) ? ' · ' + esc(m[8] || info.name) : '') + (kdSpecOf(m[2]) ? ' · ' + kdSpecHtml(m[2]) : '') + '</span>' +
     '<span class="find-sub muted">' + esc(fmtWhen(m[0])) + ' · ' + esc(agoText(m[0])) + '</span></span></button>';
 }
 function renderKdMoves() {
   var el = $('kdMoves'); if (!el) return;
-  var list = kdmFiltered(), bd0 = kdmBounds(), lim = (mapWide() ? 30 : 5) + KDM.more, n = { in: 0, out: 0, move: 0, flag: 0 };
-  list.forEach(function (m) { n[m[1]] = (n[m[1]] || 0) + 1; if (m[9] === 'kd_only') n.flag++; });
+  var list = kdmFiltered(), bd0 = kdmBounds(), lim = (mapWide() ? 30 : 5) + KDM.more, n = { in: 0, out: 0, move: 0, app: 0, kd: 0 };
+  list.forEach(function (m) { n[m[1]] = (n[m[1]] || 0) + 1; if (m[9]) n[kdmByApp(m) ? 'app' : 'kd']++; });
   var status = !KDM.lastPoll && !KDM.moves.length
     ? '<div class="msg warn small">ยังไม่ได้เปิดตัวดึงความเคลื่อนไหว — ต้องกดอนุญาตใน Apps Script ครั้งแรก (ฟังก์ชัน <b>setupKingdeeTrigger</b>)</div>'
     : '<div class="muted small">เทียบยอด Kingdee ทุก 10 นาที · รอบล่าสุด ' + esc(fmtWhen(KDM.snapAt)) + (KDM.lastPoll ? ' · เช็คล่าสุด ' + esc(agoText(KDM.lastPoll)) : '') +
@@ -11469,7 +11474,7 @@ function renderKdMoves() {
         '<label>ถึง <input type="date" id="kdmTo" class="field" value="' + esc(bd0 ? bd0.to : '') + '" max="' + workDay() + '"></label></div>' : '') +
       (bd0 ? '<div class="small kdm-rangeinfo">📅 ' + esc(fmtWhen(bd0.since)) + ' → ' + esc(fmtWhen(bd0.until)) + ' <span class="muted">(วันทำงานเริ่ม 08:00)</span>' +
         (KDM.rmLoading ? ' · ⏳ กำลังโหลด…' : '') + (KDM.rmErr ? ' <span class="err-text">⚠ ' + esc(KDM.rmErr) + '</span>' : '') + '</div>' : '') + status +
-    (list.length ? '<div class="small kdm-sum">🟢 เข้า ' + n.in + ' · 🔴 ออก ' + n.out + ' · 🟠 ย้าย ' + n.move + (n.flag && !kdOnly() ? ' · <span class="kdm-flag">ไม่ได้สแกน ' + n.flag + '</span>' : '') + '</div>' +
+    (list.length ? '<div class="small kdm-sum">🟢 เข้า ' + n.in + ' · 🔴 ออก ' + n.out + ' · 🟠 ย้าย ' + n.move + '<br>ทำผ่าน <span class="mw-src kd">📊 Kingdee</span> <b>' + n.kd + '</b> · <span class="mw-src app">📱 แอป</span> <b>' + n.app + '</b></div>' +
       '<div class="find-list">' + list.slice(0, lim).map(function (m) { return kdmRowHtml(m); }).join('') + '</div>' +
       (list.length > lim ? '<button type="button" class="btn small" id="kdmMore">ดูเพิ่ม (อีก ' + (list.length - lim) + ')</button>' : '') +
       (KDM.more ? ' <button type="button" class="btn small" id="kdmLess">ย่อ</button>' : '')
@@ -11564,7 +11569,7 @@ function exportKdmDaily() {
     XLSX.utils.book_append_sheet(wb, ws3, 'ตามชั่วโมง');
     var ws2 = XLSX.utils.json_to_sheet(list.slice().reverse().map(function (m) {
       return { 'เวลา': m[0], 'วันทำงาน': workShiftDate(m[0]), 'ประเภท': (KDM_TYPE[m[1]] || ['', m[1]])[1], 'รหัส': m[2], 'Lot': m[3], 'จากช่อง': m[4], 'ไปช่อง': m[5], 'จำนวน': m[6], 'หน่วย': m[7], 'ชื่อ': m[8], 'Spec': kdSpecOf(m[2]),
-        'ในแอป': m[9] === 'auto' ? 'หักออกจากผังอัตโนมัติ' : m[9] === 'ok' ? 'สแกนแล้ว' : m[9] === 'kd_only' ? 'ไม่ได้สแกน' : '' };
+        'ทำผ่าน': !m[9] ? '' : kdmByApp(m) ? 'แอป' : 'Kingdee' };
     }));
     ws2['!cols'] = [19, 11, 7, 14, 12, 12, 12, 10, 6, 30, 16, 10].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws2, 'รายการ');
