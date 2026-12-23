@@ -127,6 +127,7 @@
       (AP.edit ? editHtml() : '') +
       '<div class="u-tbl">' + us.map(function (u) {
         return '<div class="u-row' + (u.active ? '' : ' off') + '"><div class="u-main"><b>' + esc(u.name) + '</b> ' + roleBadge(u.role) + (u.active ? '' : ' <span class="u-role u-off">ปิดใช้งาน</span>') + (u.has_pin ? '' : ' <span class="u-role u-nopin">ยังไม่ตั้ง PIN</span>') +
+          ((u.whs || []).length ? '<div class="small">🏭 ' + u.whs.map(function (w) { return '<span class="wh-tag" style="margin-left:0;background:' + (window.whColor ? whColor(w) : '#555') + '">' + esc(window.whShort ? whShort(w) : w) + '</span>'; }).join(' ') + '</div>' : '') +
           '<div class="small muted">ใช้ล่าสุด: ' + (u.last_at ? esc(String(u.last_at).slice(0, 16)) + (u.last_device ? ' · เครื่อง ' + esc(u.last_device) : '') : '—') + (u.note ? ' · ' + esc(u.note) : '') + '</div></div>' +
           '<div class="u-act"><button class="btn small" data-ue="' + esc(u.name) + '">✏️ แก้</button></div></div>';
       }).join('') + (us.length ? '' : '<div class="small muted">ยังไม่มีผู้ใช้ — กด "＋ เพิ่มผู้ใช้" หรือแท็บ "📥 นำเข้าชื่อ"</div>') + '</div>';
@@ -138,10 +139,23 @@
       '<label>สิทธิ์ <select id="ueRole" class="field">' + ['staff', 'lead', 'admin'].map(function (r) { return '<option value="' + r + '"' + ((e.role || 'staff') === r ? ' selected' : '') + '>' + ROLE_TXT[r] + '</option>'; }).join('') + '</select></label>' +
       '<label>' + (isNew ? 'PIN (เว้นว่าง = ให้ตั้งเองตอนเข้าครั้งแรก)' : 'PIN ใหม่ (เว้นว่าง = ไม่เปลี่ยน)') + ' <input id="ueNewPw" class="field" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label>' +
       '<label>หมายเหตุ <input id="ueNote" class="field" value="' + esc(e.note || '') + '"></label></div>' +
+      whPickHtml(e.whs || []) +
       '<label class="chk"><input type="checkbox" id="ueAct"' + (e.active !== false ? ' checked' : '') + '> เปิดใช้งาน</label>' +
       (isNew ? '' : '<label class="chk"><input type="checkbox" id="ueReset"> รีเซ็ต PIN (ให้ผู้ใช้ตั้งใหม่ตอนเข้าสู่ระบบครั้งถัดไป)</label>') +
       '<div class="small muted">สิทธิ์: พนักงาน/หัวหน้า = ใช้งานปกติ · แอดมิน = เข้าโหมดแอดมินอัตโนมัติเมื่อล็อกอิน + จัดการผู้ใช้</div>' +
       '<div class="actions">' + (isNew ? '' : '<button class="btn danger" id="ueDel">🗑 ลบ</button>') + '<button class="btn" id="ueX">ยกเลิก</button><button class="btn primary" id="ueOk">บันทึก</button></div></div>';
+  }
+  // คลังที่รับผิดชอบ (เลือกได้หลายคลัง · คลังหนึ่งมีได้หลายคน) → หน้า 🏭 คลังของฉัน
+  function whPickHtml(sel) {
+    var names = (window.whNames ? whNames() : []).slice();
+    sel.forEach(function (w) { if (names.indexOf(w) < 0) names.push(w); });
+    if (!names.length) return '<div class="small muted">🏭 คลังที่รับผิดชอบ: ยังไม่มีรายชื่อคลัง (เปิดแท็บ Kingdee ให้โหลดยอดก่อน)</div>';
+    var who = {}; ((AP.data && AP.data.users) || []).forEach(function (u) { if (AP.edit && u.name === AP.edit.old_name) return; (u.whs || []).forEach(function (w) { (who[w] || (who[w] = [])).push(u.name); }); });
+    return '<div class="u-whs"><div class="small"><b>🏭 คลังที่รับผิดชอบ</b> <span class="muted">(เลือกได้หลายคลัง · ใช้ในหน้า "คลังของฉัน")</span></div><div class="u-whs-list">' +
+      names.map(function (w) {
+        return '<label class="chk"><input type="checkbox" class="ueWh" value="' + esc(w) + '"' + (sel.indexOf(w) >= 0 ? ' checked' : '') + '> ' +
+          '<span class="wh-tag" style="margin-left:0;background:' + (window.whColor ? whColor(w) : '#555') + '">' + esc(window.whShort ? whShort(w) : w) + '</span> <span class="small muted">' + esc(w) + (who[w] ? ' · ' + esc(who[w].join(', ')) : '') + '</span></label>';
+      }).join('') + '</div></div>';
   }
   function importHtml() {
     if (!AP.names) return '<div class="small muted">กำลังโหลดชื่อที่เคยใช้ในระบบ…</div>';
@@ -189,12 +203,13 @@
         go();
       };
       Array.prototype.forEach.call(document.querySelectorAll('[data-ue]'), function (b) {
-        b.onclick = function () { var n = b.getAttribute('data-ue'), u = AP.data.users.filter(function (x) { return x.name === n; })[0]; AP.edit = { old_name: u.name, name: u.name, role: u.role, active: u.active, note: u.note }; paintAdmin(); $('uaBody').scrollIntoView({ block: 'start' }); };
+        b.onclick = function () { var n = b.getAttribute('data-ue'), u = AP.data.users.filter(function (x) { return x.name === n; })[0]; AP.edit = { old_name: u.name, name: u.name, role: u.role, active: u.active, note: u.note, whs: (u.whs || []).slice() }; paintAdmin(); $('uaBody').scrollIntoView({ block: 'start' }); };
       });
       if (AP.edit) {
         $('ueX').onclick = function () { AP.edit = null; paintAdmin(); };
         $('ueOk').onclick = function () {
-          var u = { old_name: AP.edit.old_name || '', name: $('ueName').value.trim(), role: $('ueRole').value, active: $('ueAct').checked, note: $('ueNote').value.trim(), pin: $('ueNewPw').value.trim(), reset_pin: $('ueReset') ? $('ueReset').checked : false };
+          var u = { old_name: AP.edit.old_name || '', name: $('ueName').value.trim(), role: $('ueRole').value, active: $('ueAct').checked, note: $('ueNote').value.trim(), pin: $('ueNewPw').value.trim(), reset_pin: $('ueReset') ? $('ueReset').checked : false,
+            whs: Array.prototype.map.call(document.querySelectorAll('.ueWh:checked'), function (x) { return x.value; }) };
           if (u.name.length < 2) { toast('ใส่ชื่ออย่างน้อย 2 ตัว', 2500); return; }
           if (u.pin && !/^\d{4,6}$/.test(u.pin)) { toast('PIN ต้องเป็นตัวเลข 4–6 หลัก', 2500); return; }
           if (u.old_name && u.old_name.toUpperCase() !== u.name.toUpperCase() && !u.pin && !confirm('เปลี่ยนชื่อแล้ว PIN เดิมจะใช้ไม่ได้ ผู้ใช้ต้องตั้ง PIN ใหม่ตอนเข้าสู่ระบบ — ตกลง?')) return;
