@@ -2,7 +2,7 @@
 // จอกว้าง ≥ 1100px: ตัวเลขสรุป 4 ช่อง · เมนูหัวข้อซ้าย · ตารางขวา · PDA / มือถือใช้หน้าเดิมใน mywh.js
 // ใช้ข้อมูลและการคำนวณชุดเดียวกับ mywh.js (mwData / mwwData / mwMoves / mwFindList)
 var MWP_MQ = window.matchMedia ? window.matchMedia('(min-width: 1100px)') : null, MWP_LIM = 100;
-var MWP = { tab: store('pda_mywh_tab') || 'wmo', more: false, zero: false, cur: null };
+var MWP = { tab: store('pda_mywh_tab') || 'wmo', more: false, zero: false, cur: null, exp: {} };
 function mwPc() { return !!(MWP_MQ && MWP_MQ.matches); }
 if (MWP_MQ) (function (f) { if (MWP_MQ.addEventListener) MWP_MQ.addEventListener('change', f); else MWP_MQ.addListener(f); })(function () { if (S.view === 'mywh') renderMyWh(); });
 
@@ -18,7 +18,7 @@ function renderMyWhPc() {
   $('mwSel').onchange = function () { mwSetWh(this.value); };
   if ($('mwQ')) $('mwQ').oninput = function () { MW.q = this.value; MWP.more = false; renderMyWhPcBody(); };
   if ($('mwMap')) $('mwMap').onclick = function () { mwGoCell(''); };
-  MW.sig = ''; MWP.more = false;
+  MW.sig = ''; MWP.more = false; MWP.exp = {};
   mwLoad(true);
   renderMyWhPcBody();
 }
@@ -36,9 +36,15 @@ function mpStatus(e) {
   if (e.q > e.have + 0.001) return { t: 'ขาด ' + kdFmt(e.q - e.have), h: '<span class="mp-st bad">ขาด ' + kdFmt(e.q - e.have) + '</span>' };
   return e.rem ? { t: 'เหลือแต่เศษ', h: '<span class="mp-st mu">เหลือแต่เศษ</span>' } : { t: 'พอ', h: '<span class="mp-st ok">พอ</span>' };
 }
-// ใบต่อรหัส: แสดง 3 ใบแรก
-function mpDocs(e, line) {
-  return { t: e.list.map(function (r) { return r.id || r.mo; }).join(', '), h: e.list.slice(0, 3).map(line).join('') + (e.list.length > 3 ? '<small>… อีก ' + (e.list.length - 3) + ' ใบ</small>' : '') };
+// รายการยาวในช่องตาราง: แสดง n อันแรก + ปุ่มขยาย / ย่อ (จำไว้ใน MWP.exp จนกว่าจะเปลี่ยนคลัง)
+function mpFold(key, list, n, unit, wrap) {
+  if (list.length <= n) return wrap(list);
+  var on = !!MWP.exp[key];
+  return wrap(on ? list : list.slice(0, n)) + '<button type="button" class="mp-link mp-exp" data-mpexp="' + esc(key) + '" aria-expanded="' + on + '">' + (on ? 'ย่อ ▴' : 'อีก ' + kdFmt(list.length - n) + ' ' + unit + ' ▾') + '</button>';
+}
+// ใบต่อรหัส: แสดง 3 ใบแรก กดขยายดูทั้งหมดได้
+function mpDocs(k, e, line) {
+  return { t: e.list.map(function (r) { return r.id || r.mo; }).join(', '), h: mpFold(k + '|' + e.part, e.list, 3, 'ใบ', function (L) { return L.map(line).join(''); }) };
 }
 // ของขาดขึ้นก่อน (ลำดับอื่นคงเดิม)
 function mpShortFirst(L) { function s(e) { return e.q > e.have + 0.001; } return L.filter(s).concat(L.filter(function (e) { return !s(e); })); }
@@ -72,16 +78,16 @@ function mpTopics(w, d, ww, mv) {
         mpLocs(r.locs.map(function (l) { return l.loc; }).filter(function (l, i, a) { return a.indexOf(l) === i; })), { t: r.why, h: '<span title="' + esc(r.why) + '">' + esc(mwwWhy(r.why)) + '</span>' }]; }) },
     { k: 'kdraft', g: G, title: 'ใบสั่งผลิตรออนุมัติ', desc: 'ใบที่กำหนดให้เบิกจากคลังนี้ แต่รายการวัตถุดิบใน Kingdee ยังไม่อนุมัติ (Draft / Submitted) จึงยังเบิกไม่ได้', n: kj.draft.length, u: 'ใบ', wait: ww.moWait, cols: [['ใบสั่งผลิต'], ['ผลิต'], ['สถานะ'], ['วัตถุดิบที่ต้องใช้']],
       rows: kj.draft.map(function (e) { return [{ t: e.mo, h: '<div class="mp-doc">' + esc(e.mo) + '<small>' + esc(e.dept.replace(/ Production Line$/i, '')) + '</small></div>' }, mpPart(e.prod, e.prodName), mpT(e.st === 'Draft' ? 'ร่าง (Draft)' : 'ส่งแล้ว รออนุมัติ'),
-        { t: e.list.map(function (r) { return r.part + ' × ' + r.q; }).join(', '), h: e.list.slice(0, 3).map(function (r) { return '<div>' + esc(r.part) + ' <b>' + kdFmt(r.q) + '</b> <span class="mp-u">' + esc(r.unit) + '</span></div>'; }).join('') + (e.list.length > 3 ? '<small>… อีก ' + (e.list.length - 3) + ' รหัส</small>' : '') }]; }),
+        { t: e.list.map(function (r) { return r.part + ' × ' + r.q; }).join(', '), h: mpFold('kdraft|' + e.mo, e.list, 3, 'รหัส', function (L) { return L.map(function (r) { return '<div>' + esc(r.part) + ' <b>' + kdFmt(r.q) + '</b> <span class="mp-u">' + esc(r.unit) + '</span></div>'; }).join(''); }) }]; }),
       xls: function () { return [].concat.apply([], kj.draft.map(function (e) { return e.list.map(function (r) { return { 'ใบสั่งผลิต': e.mo, 'แผนก': e.dept, 'ผลิต': e.prod, 'ชื่อที่ผลิต': e.prodName, 'สถานะ': e.st, 'รหัส': r.part, 'ชื่อ': r.name, 'ต้องใช้': r.q, 'หน่วย': r.unit }; }); })); } },
     { k: 'wmo', g: R, title: 'ใบสั่งผลิตเบิกไม่ครบ', desc: 'ใบที่อนุมัติแล้วและกำลังผลิต เฉพาะรหัสที่ยังมีของในคลังนี้ · ยอดในคลังเป็นยอดรวมของรหัส ไม่ได้กันไว้ให้ใบใดใบหนึ่ง', n: ww.mo.length, u: 'รหัส', wait: ww.moWait, cols: moCols('ใบสั่งผลิต'), seg: 'mo',
-      rows: mpShortFirst(ww.mo).map(function (e) { return [mpPart(e.part, e.name), mpDocs(e, function (r) { var dp = esc(r.dept.replace(/ Production Line$/i, ''));
+      rows: mpShortFirst(ww.mo).map(function (e) { return [mpPart(e.part, e.name), mpDocs('wmo', e, function (r) { var dp = esc(r.dept.replace(/ Production Line$/i, ''));
         return e.list.length > 1 ? '<div class="mp-doc">' + esc(r.mo) + ' <span class="mp-u" title="' + dp + '">รอ ' + kdFmt(r.q) + '</span></div>' : '<div class="mp-doc">' + esc(r.mo) + '<small>' + dp + '</small></div>'; }), mpN(e.q, e.unit), mpN(e.have, e.unit), mpStatus(e), mpLocs(e.locs)]; }),
       xls: function () { return mpXlsDocs(mpShortFirst(ww.mo), function (r) { return { 'ใบสั่งผลิต': r.mo, 'แผนก': r.dept, 'ใบนี้ต้องใช้': r.need, 'ใบนี้รอเบิก': r.q }; }); } },
     { k: 'wresv', g: R, title: 'ถูกจองใน Kingdee', desc: 'ยอดในคลังนี้ที่ Kingdee จองไว้แล้ว (Reserved)', n: ww.resv.length, u: 'รายการ', wait: ww.resvWait, cols: [['รหัส / ชื่อ'], ['Lot'], ['จองไว้', 1], ['ยอดในช่อง', 1], ['ช่อง']],
       rows: ww.resv.map(function (e) { return [mpPart(e.part, e.name), mpT(e.lot), mpN(e.q, e.unit), mpN(e.have, e.unit), mpLocs([e.loc])]; }) },
     { k: 'wreq', g: R, title: 'ใบเบิกรอจ่าย', desc: 'ใบเบิกจากแอป Planner ที่ยังไม่จ่าย · แสดงทุกคลังที่มีรหัสนั้นอยู่', n: ww.req.length, u: 'รหัส', wait: ww.reqWait, cols: moCols('ใบเบิก'),
-      rows: mpShortFirst(ww.req).map(function (e) { return [mpPart(e.part, e.name), mpDocs(e, function (r) { return '<div class="mp-doc">' + esc(r.id) + '<small>' + [r.by, r.at ? fmtWhen(r.at) : '', r.mo].filter(String).map(esc).join(' · ') + '</small></div>'; }), mpN(e.q, e.unit), mpN(e.have, e.unit), mpStatus(e), mpLocs(e.locs)]; }),
+      rows: mpShortFirst(ww.req).map(function (e) { return [mpPart(e.part, e.name), mpDocs('wreq', e, function (r) { return '<div class="mp-doc">' + esc(r.id) + '<small>' + [r.by, r.at ? fmtWhen(r.at) : '', r.mo].filter(String).map(esc).join(' · ') + '</small></div>'; }), mpN(e.q, e.unit), mpN(e.have, e.unit), mpStatus(e), mpLocs(e.locs)]; }),
       xls: function () { return mpXlsDocs(mpShortFirst(ww.req), function (r) { return { 'ใบเบิก': r.id, 'ผู้เบิก': r.by, 'เวลา': r.at, 'ใบสั่งผลิต': r.mo, 'ใบนี้รอเบิก': r.q }; }); } },
     { k: 'moves', g: 'ประวัติ', title: 'ความเคลื่อนไหว', desc: 'Kingdee = ยอดใน Kingdee เปลี่ยน · แอป = คนทำในแอป (บันทึก / ย้าย / เอาออก / แก้ยอด)', n: mv.length, u: 'รายการ', wait: mv.loading && !mv.length ? '…' : '', seg: 'range',
       cols: [['เวลา'], ['ทำผ่าน'], ['รายการ'], ['รหัส / ชื่อ'], ['จำนวน', 1], ['ช่อง'], ['Lot / ผู้ทำ']], rows: mv.map(mpMove) }
@@ -167,6 +173,13 @@ function renderMyWhPcBody() {
     renderMyWhPcBody();
   }; });
   Array.prototype.forEach.call(el.querySelectorAll('[data-mwloc]'), function (b) { b.onclick = function () { mwGoCell(b.getAttribute('data-mwloc')); }; });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-mpexp]'), function (b) { b.onclick = function () {
+    var k = b.getAttribute('data-mpexp'), top = b.closest('tr').getBoundingClientRect().top;
+    if (MWP.exp[k]) delete MWP.exp[k]; else MWP.exp[k] = 1;
+    renderMyWhPcBody();
+    var nb = Array.prototype.filter.call(document.querySelectorAll('[data-mpexp]'), function (x) { return x.getAttribute('data-mpexp') === k; })[0];
+    if (nb) { nb.focus({ preventScroll: true }); if (top < 0) nb.closest('tr').scrollIntoView({ block: 'center' }); } // ย่อแล้วแถวหลุดจอ → เลื่อนกลับมาที่แถวเดิม
+  }; });
   if ($('mpZero')) $('mpZero').onclick = function () { MWP.zero = !showZero; renderMyWhPcBody(); };
   if ($('mpMore')) $('mpMore').onclick = function () { MWP.more = true; renderMyWhPcBody(); };
   if ($('mwFree')) $('mwFree').onclick = function () { mwFreeModal(w); };
