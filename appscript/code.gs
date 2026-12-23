@@ -1971,8 +1971,8 @@ function countOuts_(round) {
   const out = []; if (!round || !round.start) return out;
   const sh = book_().getSheetByName(OUT_SHEET); if (!sh || sh.getLastRow() < 2) return out;
   sh.getRange(2, 1, sh.getLastRow() - 1, OUT_HEADERS.length).getValues().forEach(function (r) {
-    if (String(r[1]) !== String(round.start) || r[11]) return;
-    out.push([String(r[0]), String(r[3]), String(r[4]), String(r[5]), Number(r[6]) || 0, String(r[7]), String(r[2]), String(r[9]), String(r[10]), String(r[8])]);
+    if (fmt_(r[1]) !== String(round.start) || r[11]) return; // appendRow แปลงข้อความเวลาเป็นวันที่ → ต้องแปลงกลับก่อนเทียบ
+    out.push([String(r[0]), String(r[3]), String(r[4]), String(r[5]), Number(r[6]) || 0, String(r[7]), fmt_(r[2]), String(r[9]), String(r[10]), String(r[8])]);
   });
   return out;
 }
@@ -1997,7 +1997,7 @@ function saveCountOuts(recs, by) {
   rows.forEach(function (row) {
     const id = row[0], last = sh.getLastRow();
     if (cache.get('co:' + id) || (last > 1 && sh.getRange(2, 1, last - 1, 1).createTextFinder(id).matchEntireCell(true).findNext())) return;
-    sh.appendRow(row);
+    sh.appendRow(row.map(function (v) { return typeof v === 'string' && v ? "'" + v : v; })); // ' = เก็บเป็นข้อความ (เวลา / Lot ที่ขึ้นต้นด้วย 0 ไม่ถูกแปลง)
     try { cache.put('co:' + id, '1', 21600); } catch (e) { /* แคชไม่พร้อม */ }
   });
   try { cache.remove('cs:latest'); } catch (e) { /* แคชไม่พร้อม */ }
@@ -2987,7 +2987,7 @@ function xferDone_(rs) {   // { loc: [at, by] } ที่โอนแล้ว�
   const sh = book_().getSheetByName(XFER_SHEET), out = {};
   if (!sh || sh.getLastRow() < 2) return out;
   sh.getRange(2, 1, sh.getLastRow() - 1, XFER_HEADERS.length).getValues().forEach(function (r) {
-    if (String(r[1]) === rs) out[String(r[2])] = [r[0] instanceof Date ? fmt_(r[0]) : String(r[0]), String(r[8] || '')];
+    if (fmt_(r[1]) === rs) out[String(r[2])] = [r[0] instanceof Date ? fmt_(r[0]) : String(r[0]), String(r[8] || '')];
   });
   return out;
 }
