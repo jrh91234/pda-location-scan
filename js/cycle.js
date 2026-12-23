@@ -4,7 +4,7 @@
 // การแจกงาน / เทียบยอด / คิดคะแนน อยู่ที่เซิร์ฟเวอร์ทั้งหมด (appscript/code.gs หัวข้อ Cycle count)
 (function () {
   var CAUSES = ['จ่ายของแล้ว ยังไม่ตัดใน Kingdee', 'รับของแล้ว ยังไม่ลงใน Kingdee', 'ของอยู่ผิดช่อง', 'จำนวนบนป้ายไม่ตรงกับของจริง', 'รหัสหรือ Lot ผิด', 'ของเสีย / ของหาย', 'ยังหาสาเหตุไม่พบ', 'อื่น ๆ'];
-  var C = { tab: store('pda_cyc_tab') || 'mine', d: storeJson('pda_cyc_d'), at: 0, busy: false, err: '', q: '', draft: storeJson('pda_cyc_draft') || {}, send: {}, msg: {},
+  var C = { tab: store('pda_cyc_tab') || 'mine', d: storeJson('pda_cyc_d'), at: 0, busy: false, err: '', q: '', draft: storeJson('pda_cyc_draft') || {}, seen: storeJson('pda_cyc_seen') || {}, bin: '', send: {}, msg: {},
     month: '', kpi: null, kErr: '', set: null, ed: {}, gen: null, sErr: '' };
   window.CYC = C;
   function pin() { return adminOn() ? ADMIN_PIN : ''; }
@@ -25,6 +25,7 @@
       C.busy = false; C.err = ''; d.user = u; C.d = d; storeJson('pda_cyc_d', d);
       var ids = {}; d.tasks.forEach(function (t) { ids[t.id] = 1; });
       Object.keys(C.draft).forEach(function (k) { if (!ids[k.split('#')[0]]) delete C.draft[k]; }); storeJson('pda_cyc_draft', C.draft);
+      Object.keys(C.seen).forEach(function (k) { if (!C.draft[k]) delete C.seen[k]; }); storeJson('pda_cyc_seen', C.seen);
       paintMine();
     }, function (e) { C.busy = false; C.err = e.message; paintMine(); });
   }
@@ -61,13 +62,18 @@
     } else {
       h = '<section class="card cy-sum"><div><b>' + fin.length + '</b> จาก ' + all + ' รายการ' + (late ? ' <span class="cy-late">เลยกำหนด ' + late + '</span>' : '') + (diff.length ? ' <span class="cy-late">รอระบุสาเหตุ ' + diff.length + '</span>' : '') + '</div>' +
         '<div class="mp-pb"><i style="width:' + (all ? Math.round(fin.length / all * 100) : 0) + '%"></i></div>' +
-        (all > 6 ? '<input id="cyQ" class="field" type="search" autocomplete="off" spellcheck="false" placeholder="สแกนหรือพิมพ์ ช่อง · รหัส · Lot" value="' + esc(C.q) + '">' : '') + '</section>';
+        (L.length ? '<div class="cy-find"><input id="cyQ" class="field" type="search" autocomplete="off" spellcheck="false" placeholder="ช่อง · รหัส · Lot" aria-label="สแกนหรือพิมพ์ ช่อง · รหัส · Lot" value="' + esc(C.q) + '"><button type="button" class="btn primary" id="cyCam">📷 สแกน</button></div>' : '') + '</section>';
     }
     if (C.err) h += '<div class="small err-text">' + esc(C.err) + ' (แสดงงานที่โหลดไว้ล่าสุด)</div>';
     if ($('cyHead')._h !== h) {
-      var had = document.activeElement && document.activeElement.id === 'cyQ';
+      var had = document.activeElement && document.activeElement.id === 'cyQ', hadAt = had && [document.activeElement.selectionStart, document.activeElement.selectionEnd];
       $('cyHead')._h = h; $('cyHead').innerHTML = h; bindLogin();
-      if ($('cyQ')) { $('cyQ').oninput = function () { C.q = this.value; paintList(); }; $('cyQ').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); this.select(); } }; if (had) $('cyQ').focus(); }
+      if ($('cyQ')) {
+        $('cyQ').oninput = function () { C.q = this.value; clearTimeout(C.qT); C.qT = setTimeout(function () { if (C.q.trim().toUpperCase() !== C.bin) C.bin = ''; }, 500); paintList(); }; // พิมพ์เอง = เลิกล็อกช่องที่สแกนไว้ (ปืนสแกนส่ง Enter มาก่อน 0.5 วิ)
+        $('cyQ').onkeydown = function (e) { if (e.key !== 'Enter') return; e.preventDefault(); if (looksLikeScan(this.value)) { clearTimeout(C.qT); say(scan(this.value)); if ($('cyQ')) { $('cyQ').value = C.q; $('cyQ').focus({ preventScroll: true }); $('cyQ').select(); } } else this.select(); };
+        $('cyCam').onclick = function () { cam(); };
+        if (had) { $('cyQ').focus({ preventScroll: true }); if (hadAt) try { $('cyQ').setSelectionRange(hadAt[0], hadAt[1]); } catch (e) { /* เบราว์เซอร์เก่า */ } }
+      }
     }
     paintList();
   }
@@ -90,17 +96,60 @@
       return '<div><b>' + esc(locTxt(t.loc)) + '</b> ' + esc(t.part) + ' <span>' + kdFmt(t.q) + ' ' + esc(t.unit) + '</span>' + (t.st === 'ok' ? '<i class="ok">ตรง</i>' : '<i class="bad">ต่าง ' + sign(t.q - t.sys) + '</i>') + '</div>';
     }).join('') + '</section>';
     // ไม่ให้ช่องที่กำลังพิมพ์หลุด: จำตำแหน่งโฟกัส
-    if (box._h === h) return;
+    if (box._h === h) { Array.prototype.forEach.call(box.querySelectorAll('[data-cyq]'), function (i) { var v = C.draft[i.getAttribute('data-cyq')] || ''; if (i.value !== v) i.value = v; }); return; }
     box._h = h; box.innerHTML = h;
     if (fid && $(fid)) $(fid).focus();
     Array.prototype.forEach.call(box.querySelectorAll('[data-cyq]'), function (i) {
       var id = i.getAttribute('data-cyq');
-      i.oninput = function () { C.draft[id] = i.value; storeJson('pda_cyc_draft', C.draft); var v = calc(i.value), o = $('cyc-' + i.id); o.textContent = /[+*x×]/i.test(i.value) && v != null ? '= ' + kdFmt(v) : ''; };
-      i.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); box.querySelector('[data-cyok="' + id + '"]').click(); } };
+      var last = i.value, base = last, at = 0; // base = ค่าก่อนปืนสแกนยิงเข้ามา (ตัวอักษรมาติดกันเร็วกว่าคนพิมพ์)
+      i.oninput = function () { var now = Date.now(); if (now - at > 150) base = last; at = now; last = i.value; if (!last) base = '';
+        C.draft[id] = i.value; if (!i.value.trim()) { delete C.seen[id]; storeJson('pda_cyc_seen', C.seen); } storeJson('pda_cyc_draft', C.draft); var v = calc(i.value), o = $('cyc-' + i.id); o.textContent = /[+*x×]/i.test(i.value) && v != null ? '= ' + kdFmt(v) : ''; };
+      i.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault();
+        // ข้อความที่ยิงเข้ามา = ส่วนที่เพิ่มก่อนเคอร์เซอร์ (เคอร์เซอร์อาจอยู่ต้น/กลางตัวเลขเดิม) · ทับทั้งช่อง = ทั้งข้อความ
+        var c = i.selectionStart, v = i.value, n = v.length - base.length, add = n > 0 && c >= n && v.slice(0, c - n) + v.slice(c) === base ? v.slice(c - n, c) : v;
+        if (/[A-WYZ]/i.test(add) && looksLikeScan(add)) { C.draft[id] = base; storeJson('pda_cyc_draft', C.draft); say(scan(add, id)); paintList(); last = base = i.value; if ($(i.id)) $(i.id).focus({ preventScroll: true }); return; } // ยิงป้ายตอนอยู่ในช่องยอด
+        box.querySelector('[data-cyok="' + id + '"]').click(); } };
     });
     Array.prototype.forEach.call(box.querySelectorAll('[data-cyok]'), function (b) { b.onclick = function () { var id = b.getAttribute('data-cyok'); submit(id, box.querySelector('[data-cyq="' + id + '"]').value); }; });
     Array.prototype.forEach.call(box.querySelectorAll('[data-cy0]'), function (b) { b.onclick = function () { var id = b.getAttribute('data-cy0'); confirmModal('ไม่พบของในช่องนี้?', 'บันทึกว่านับได้ 0', 'บันทึก 0', function () { submit(id, '0'); }); }; });
+    Array.prototype.forEach.call(box.querySelectorAll('[data-cycam]'), function (b) { b.onclick = function () { cam(b.getAttribute('data-cycam')); }; });
     Array.prototype.forEach.call(box.querySelectorAll('[data-cyc]'), function (b) { b.onclick = function () { saveCause(b.getAttribute('data-cyc'), b); }; });
+  }
+  // ---- สแกน: ป้ายช่อง → แสดงเฉพาะช่องนั้น · ป้ายกล่อง → บวกจำนวนบนป้ายเข้ารายการที่ตรงกัน (ยังไม่ส่ง แก้ตัวเลขได้ก่อนกดบันทึก) ----
+  // only = สแกนจากปุ่มของรายการนั้น → รับเฉพาะรหัสเดียวกัน · คืน { cls, html } ให้หน้ากล้องแสดง
+  function scan(raw, only) {
+    var d = mine(), bad = function (m) { beep(false); C.q = C.bin; paintMine(); return { cls: 'err', html: m }; };
+    var ck = checkScan(raw), text = ck.text; if (!d || !text) return null;
+    if (ck.error) return bad(esc(ck.error));
+    var T = todo(d).filter(function (t) { return !C.send[dkey(t)]; }), one = only && T.filter(function (t) { return dkey(t) === only; })[0], loc = asLocation(text);
+    if (loc) {
+      if (one) { if (one.loc !== loc) return bad('ช่อง <b>' + esc(loc) + '</b> ไม่ตรงกับรายการนี้ (' + esc(locTxt(one.loc)) + ')'); beep(true); return { cls: 'loc', html: 'ช่อง <b>' + esc(loc) + '</b> ถูกต้อง' }; }
+      var n = T.filter(function (t) { return t.loc === loc; }).length;
+      if (!n) return bad('ช่อง <b>' + esc(loc) + '</b> ไม่มีในงานนับที่เหลือของคุณ');
+      C.bin = loc; C.q = loc; beep(true); paintMine(); return { cls: 'loc', html: 'ช่อง <b>' + esc(loc) + '</b> · ' + n + ' รายการ' };
+    }
+    var p = parseQr(text), code = String(p.part_code || '').toUpperCase(), L = one ? [one] : T.filter(function (t) { return t.part.toUpperCase() === code && (!C.bin || t.loc === C.bin); });
+    if (!code || (one && one.part.toUpperCase() !== code)) return bad(one && code ? '<b>' + esc(code) + '</b> ไม่ใช่รหัสของรายการนี้ (' + esc(one.part) + ')' : 'อ่านรหัสจากป้ายนี้ไม่ได้');
+    if (!L.length) return bad('<b>' + esc(code) + '</b> ไม่มีในงานนับ' + (C.bin ? 'ของช่อง ' + esc(C.bin) : 'ที่เหลือของคุณ'));
+    if (L.length > 1) { var r = bad('<b>' + esc(code) + '</b> มีหลายช่อง (' + L.map(function (t) { return esc(t.loc); }).join(', ') + ') สแกนป้ายช่องก่อน'); return r; }
+    var t = L[0], k = dkey(t), q = Number(p.qty), cur = String(C.draft[k] || '').trim(), S0 = C.seen[k] || [];
+    C.q = C.bin;
+    if (!(q > 0)) { beep(true); paintMine(); show(t); return { cls: 'loc', html: '<b>' + esc(t.part) + '</b> ป้ายไม่มีจำนวน พิมพ์ยอดเอง' }; }
+    if (p.pkg_ref && S0.indexOf(text) >= 0) return bad('กล่องนี้สแกนไปแล้ว <b>' + esc(code) + '</b> ' + esc(p.pkg_ref));
+    if (cur && calc(cur) == null) return bad('แก้ตัวเลขของ <b>' + esc(code) + '</b> ให้ถูกก่อนสแกนต่อ');
+    // จำนวนเท่ากันติดกัน → 540*3
+    var m = /^(.*\+)?([\d.]+)(?:\*(\d+))?$/.exec(cur.replace(/[,\s]/g, ''));
+    C.draft[k] = !cur ? String(q) : m && Number(m[2]) === q ? (m[1] || '') + m[2] + '*' + (Number(m[3] || 1) + 1) : cur + '+' + q;
+    C.seen[k] = S0.concat(text); storeJson('pda_cyc_draft', C.draft); storeJson('pda_cyc_seen', C.seen); delete C.msg[k];
+    var odd = p.lot_no && t.lots && t.lots.indexOf('…') < 0 && t.lots.split(', ').indexOf(p.lot_no) < 0;
+    beep(true); paintMine(); show(t);
+    return { cls: odd ? 'warn' : 'ok', html: '<b>' + esc(t.part) + '</b> +' + kdFmt(q) + ' = <b>' + kdFmt(calc(C.draft[k])) + '</b> ' + esc(t.unit) + (odd ? ' · Lot ' + esc(p.lot_no) + ' ไม่อยู่ในรายการของช่องนี้' : '') };
+  }
+  function show(t) { var i = $('cyi' + t.id), c = i && i.closest('.cy-card'); if (!c) return; c.scrollIntoView({ block: 'center' }); c.classList.add('hit'); setTimeout(function () { c.classList.remove('hit'); }, 1500); }
+  function say(r) { if (r) { var x = document.createElement('div'); x.innerHTML = r.html; toast(x.textContent, r.cls === 'ok' ? 1800 : 3500); } }
+  function cam(only) {
+    openCameraScanner(function (raw) { say(scan(raw, only)); }, { onEach: function (raw) { return scan(raw, only); }, locLabel: 'ช่อง', locText: function () { var t = only && C.d.tasks.filter(function (x) { return dkey(x) === only; })[0]; return t ? t.loc : C.bin; },
+      contHint: 'สแกนกล่องต่อกันได้เลย ระบบบวกจำนวนให้ · ปิดกล้องแล้วกดบันทึก', doneText: function (n) { return 'บวกแล้ว ' + n + ' กล่อง ตรวจยอดแล้วกดบันทึก'; } });
   }
   function sign(n) { return (n > 0 ? '+' : '') + kdFmt(n); }
   function dkey(t) { return t.id + '#' + (t.st === 'recount' ? 2 : 1); }
@@ -111,7 +160,7 @@
       (two ? '<div class="cy-warn">ครั้งแรกนับได้ ' + kdFmt(t.q1) + ' ยังไม่ตรงกับระบบ นับใหม่อีกครั้งให้ครบทุก Lot</div>' : '') +
       '<div class="cy-in"><input id="' + id + '" data-cyq="' + k + '" class="field" type="text" inputmode="' + (/^(ea|pcs|pc|set)/i.test(t.unit) ? 'tel' : 'text') + '" autocomplete="off" placeholder="ยอดที่นับได้ เช่น 500*3+120" aria-label="ยอดที่นับได้ ' + esc(t.part) + '" value="' + esc(v) + '"' + (busy ? ' disabled' : '') + '><span class="cy-u">' + esc(t.unit) + '</span>' +
       '<button type="button" class="btn primary" data-cyok="' + k + '"' + (busy ? ' disabled' : '') + '>' + (busy ? 'กำลังส่ง…' : 'บันทึก') + '</button></div>' +
-      '<div class="cy-sub"><span class="cy-calc" id="cyc-' + id + '">' + (/[+*x×]/i.test(v) && c != null ? '= ' + kdFmt(c) : '') + '</span><button type="button" class="mp-link" data-cy0="' + k + '"' + (busy ? ' disabled' : '') + '>ไม่พบของในช่อง</button></div>' +
+      '<div class="cy-sub"><span class="cy-calc" id="cyc-' + id + '">' + (/[+*x×]/i.test(v) && c != null ? '= ' + kdFmt(c) : '') + '</span><button type="button" class="mp-link" data-cycam="' + k + '"' + (busy ? ' disabled' : '') + '>📷 สแกนกล่อง</button><button type="button" class="mp-link" data-cy0="' + k + '"' + (busy ? ' disabled' : '') + '>ไม่พบของในช่อง</button></div>' +
       (m ? '<div class="small err-text">' + esc(m) + '</div>' : '') + '</section>';
   }
   function diffCard(t) {
@@ -139,7 +188,7 @@
     api('saveCycleCounts', [{ id: p[0], n: Number(p[1]), qty: v }], S.device || '').then(function (r) {
       delete C.send[k]; var t = r.tasks[0];
       if (t.err) { C.msg[k] = t.err; beep(false); paintMine(); return; }
-      delete C.draft[k]; storeJson('pda_cyc_draft', C.draft); put(t);
+      delete C.draft[k]; delete C.seen[k]; storeJson('pda_cyc_draft', C.draft); storeJson('pda_cyc_seen', C.seen); put(t);
       if (t.st === 'ok') { beep(true); toast('ยอดตรง ' + t.part, 1800); } else { beep(false); toast(t.st === 'recount' ? 'ยอดไม่ตรง นับซ้ำอีกครั้ง' : 'ยอดไม่ตรง เลือกสาเหตุ', 3000); }
       paintMine();
     }, function (e) { delete C.send[k]; C.msg[k] = e.message + ' — ยอดที่พิมพ์ยังอยู่ กดบันทึกอีกครั้ง'; beep(false); paintMine(); });
