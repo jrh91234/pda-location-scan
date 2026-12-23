@@ -65,6 +65,8 @@ function mpTopics(w, d, ww, mv) {
   var nOut = Object.keys(d.outside).filter(function (c) { return c !== 'Public area'; }).sort(), A = 'app', G = 'kd', kj = mwkData(w, d), bin = 'ช่อง', box = 'กล่อง';
   var boxCols = [['ช่อง'], ['รหัส / ชื่อ'], ['Lot'], ['ยอด', 1], ['ผู้บันทึก']];
   var moCols = function (h) { return [['รหัส / ชื่อ'], [h], ['รอเบิก', 1], ['ในคลังนี้', 1], ['สถานะ'], ['ช่อง']]; };
+  function cmp(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
+  var all = d.kdRows.slice().sort(function (a, b) { return cmp(a[1], b[1]) || (a[0] === 'Public area') - (b[0] === 'Public area') || cmp(a[0], b[0]) || cmp(a[2], b[2]); });
   function mvT(k, g, src, title, desc, last) {
     var L = mv.filter(function (m) { return (m.src === 'kd') === (src === 'kd'); });
     return { k: k, g: g, nav: 'ความเคลื่อนไหว', title: title, desc: desc, n: L.length, u: 'รายการ', wait: mv.loading && !L.length ? '…' : '', seg: 'range',
@@ -81,6 +83,8 @@ function mpTopics(w, d, ww, mv) {
     { k: 'apponly', g: A, task: 1, title: 'แอปมี แต่ Kingdee ไม่มี', desc: 'ของอาจออกไปแล้วแต่ยังไม่ได้กดเอาออก หรือ Kingdee ยังไม่ได้รับเข้า', n: d.appOnly.length, u: bin, cols: [['ช่อง'], ['รหัส / ชื่อ'], ['ยอดในแอป', 1]], rows: locPart(d.A, d.appOnly) },
     { k: 'noqty', g: A, task: 1, title: 'กล่องไม่มียอด', desc: 'ใส่ยอดให้ครบ ระบบถึงเทียบ / ตัดตาม Kingdee ให้ได้', n: d.noQty.length, u: box, cols: boxCols, rows: boxes(d.noQty) },
     { k: 'nolot', g: A, task: 1, title: 'กล่องไม่มี Lot', desc: 'ไม่มี Lot = ตัดตาม Lot ไม่ได้', n: d.noLot.length, u: box, cols: boxCols, rows: boxes(d.noLot) },
+    { k: 'kall', g: G, title: 'ทั้งหมดในคลัง', desc: 'ของทุกรายการที่ Kingdee บอกว่าเป็นของคลังนี้ ทั้งที่อยู่ในช่องและ Public area · แยกตามรหัส Lot และช่อง', n: all.length, u: 'รายการ', cols: [['รหัส / ชื่อ'], ['Spec'], ['Lot'], ['ช่อง'], ['ยอด Kingdee', 1]],
+      rows: all.map(function (r) { return [mpPart(r[1], r[5]), mpT(r[6]), mpT(r[2]), mpLocs([r[0]]), mpN(r[3], r[4])]; }) },
     { k: 'kpub', g: G, task: 1, title: 'Public', desc: d.cells.length && !/defective|scrap/i.test(w) ? 'ของคลังนี้ที่ใน Kingdee ยังอยู่ Public area ควรโอนเข้าช่องจริงใน Kingdee' : 'คลังนี้ไม่ได้เก็บตามช่องบนผัง จึงไม่นับเป็นงาน', n: kj.pub.length, u: 'รายการ', cols: [['รหัส / ชื่อ'], ['Spec'], ['Lot'], ['ยอด Kingdee', 1]],
       rows: kj.pub.map(function (r) { return [mpPart(r[1], r[5]), mpT(r[6]), mpT(r[2]), mpN(r[3], r[4])]; }) },
     { k: 'kpost', g: G, task: 1, title: 'จ่ายแล้ว ยังไม่ตัด', desc: 'ใบเบิกที่จ่ายของแล้ว แต่ระบบตัดจ่ายใน Kingdee ไม่สำเร็จ และใบสั่งผลิตยังเบิกไม่ครบ ควรตรวจแล้วตัดใน Kingdee', n: kj.post.length, u: 'ใบ', wait: ww.reqWait || ww.moWait, cols: [['ใบเบิก'], ['ใบสั่งผลิต'], ['รหัส / ชื่อ'], ['จำนวน', 1], ['ช่องที่จ่าย'], ['สาเหตุ']],
