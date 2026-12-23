@@ -120,6 +120,41 @@ console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.
   assert.strictEqual(e.call('saveCountScans', [it('mine', 'RACE')], RS, '')[0].result, 'exists', 'มีการลบแถว → อ่านใหม่');
   console.log('PASS บันทึกยอดนับ · เซลล์ที่อ่านระหว่างถือล็อก: ' + line);
 }
+{ // แคชแถว: ทำคำสั่งสุ่มปนกัน แล้วผลจากแคชต้องเท่ากับอ่านชีตใหม่ทั้งหมดทุกก้าว
+  const now0 = Date.now; let ahead = 0; Date.now = () => now0() + ahead; // เลื่อนเวลาได้
+  const clean = e => { const c = JSON.parse(JSON.stringify(e.cache)); Object.keys(e.cache).forEach(k => /^r[gdsx]:/.test(k) && delete e.cache[k]); return () => { Object.keys(e.cache).forEach(k => delete e.cache[k]); Object.assign(e.cache, c); }; };
+  let steps = 0, warm = 0, cold = 0;
+  for (let s = 1; s <= 12; s++) {
+    const e = load(NOW), old = process.argv[2] ? load(process.argv[2]) : null; seed(e, s, 60, 500);
+    const P = e.get('PHOTO_HEADERS'); e.sheets.Photos = [P.slice()];
+    for (let i = 0; i < 90; i++) e.sheets.Photos.push(P.map(h => ({ photo_id: 'p' + i, scan_id: 'c' + i * 3, status: i % 9 ? 'active' : 'deleted' })[h] || ''));
+    e.sheets.CountScans.slice(1, 60).forEach(r => { r[1] = '2026-11-01 08:00:00'; }); // รอบก่อน
+    const r = rnd(s + 7), int = n => Math.floor(r() * n), loc = () => 'AA-01-' + String(1 + int(60)).padStart(2, '0') + 'A', any = () => String(e.sheets.CountScans[1 + int(e.sheets.CountScans.length - 1)][0]);
+    const view = () => JSON.parse(JSON.stringify([e.box.getCountScans(RS), e.box.countMarks_({ start: RS })]));
+    view();
+    for (let i = 0; i < 40; i++) {
+      const w = int(12), id = any();
+      try {
+        if (w < 5) e.call('saveCountScans', Array.from({ length: 1 + int(w ? 6 : 50) }, (_, j) => ({ scan_id: 'z' + s + '_' + i + '_' + j, count_pass: 1, scanned_at: new Date(T0 + 36e5).toISOString(), location: loc(), qr_raw: 'Q' + int(900), qty: int(9), scanned_by: 'ก', note: int(3) ? '' : 'นับ 2×3 · ชำรุด' })), RS, '');
+        else if (w === 5) e.call('updateCountQty', id, int(99), 'ข', 'แก้');
+        else if (w === 6) e.call('deleteCountScan', id, 'ข', 'ผิด');
+        else if (w === 7) e.call('markBinCounted', loc(), int(4) > 0, 'ก', 1 + int(2), 'm' + s + i, 1);
+        else if (w === 8) e.call('uploadPhoto', { photo_id: 'n' + s + i, scan_id: id, by: 'ก', uploaded_by: 'ก', mime: 'image/jpeg', data: 'AAAA', loc: 'AA-01-01A', part: 'P' });
+        else if (w === 9) e.call('deletePhoto', 'p' + int(90), 'ก', '4321');
+        else if (w === 10) e.call('adminEditCountScans', [{ id, qty: int(500) }], 'อ', '4321', 'x');
+        else { e.sheets.CountScans.splice(5 + int(50), 1); e.call('saveCountScans', [{ scan_id: 'k' + s + i, scanned_at: new Date(T0).toISOString(), location: loc(), qr_raw: 'K' + i, qty: 1, scanned_by: 'ก' }], RS, ''); } // ลบแถวในชีตด้วยมือ
+      } catch (x) { if (!/ไม่พบ|ถูกลบ|กรุณา|ไม่ได้|ไม่ถูกต้อง/.test(x.message)) throw x; }
+      let c0 = e.st.cells; const got = view(); warm += e.st.cells - c0; const back = clean(e); c0 = e.st.cells; const want = view(); cold += e.st.cells - c0; back(); steps++;
+      assert.deepStrictEqual(got, want, 'แคชไม่ตรงกับชีต ก้าว ' + i + ' คำสั่ง ' + w);
+      if (old && i % 10 === 9) { Object.assign(old.sheets, e.sheets); old.props.COUNT_ROUND = e.props.COUNT_ROUND; assert.deepStrictEqual(got, JSON.parse(JSON.stringify([old.box.getCountScans(RS), old.box.countMarks_({ start: RS })])), 'ต้องตรงกับรุ่นเก่า'); }
+    }
+    // แก้ในชีตด้วยมือ → เห็นหลังครบอายุ
+    const q = e.get('COUNT_SCANS_HEADERS').indexOf('qty'), k = e.sheets.CountScans.findIndex(x => x[1] === RS && x[e.get('COUNT_SCANS_HEADERS').indexOf('status')] === 'active'); e.sheets.CountScans[k][q] = 7777;
+    ahead += 241000; assert(view()[0].items.some(x => x[4] === 7777), 'ครบอายุต้องเห็นยอดที่แก้ในชีต'); ahead = 0;
+  }
+  Date.now = now0;
+  console.log('PASS แคชแถว ' + steps + ' ก้าว · เซลล์ที่อ่าน ' + warm + ' แทน ' + cold);
+}
 { // ซิงก์สถานะเฉพาะที่เปลี่ยน (ใช้โค้ดประกอบจริงจาก js/app.js)
   const src = fs.readFileSync(path.join(__dirname, '../js/app.js'), 'utf8'), m = /function countStateMerge\(s\) \{[\s\S]*?\n\}/.exec(src)[0];
   const KD = {}, merge = new Function('KD', m + '; return countStateMerge;')(KD);
