@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261223-1136'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261223-1148'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6070,6 +6070,7 @@ function kdColor() { return S.view === 'stock' ? 'cmp' : KD.color; }
 var KD_URL = (window.PDA_CONFIG && window.PDA_CONFIG.KINGDEE_ONHAND_URL) || 'https://somrudeebanthao09.github.io/OnHand-Inventory-Planner/OnHandSeed.js';
 var KD_TTL = 10 * 60000;
 var KD = {
+  resv: storeJson('pda_kd_resv'), // ยอดที่ถูกจองใน Kingdee [loc, part, lot, reserved, unit, name, spec, warehouse, onHand] · null = ยังไม่เคยโหลด
   rows: storeJson('pda_kd_rows') || [], pub: storeJson('pda_kd_pub') || [], pubX: storeJson('pda_kd_pubx') || [], pubOk: !!storeJson('pda_kd_pub') && !!storeJson('pda_kd_pubx'), snapshotAt: store('pda_kd_snap') || '', loadedAt: 0, loading: false, err: '',
   mode: store('pda_kd_mode') === 'part' ? 'part' : 'lot', filter: store('pda_kd_filter') || 'diff', all: false, only: store('pda_kd_only') === '1',
   count: storeJson('pda_kd_count') || { round: null, marks: {} },
@@ -6184,10 +6185,12 @@ function loadKd(force) {
   }).then(function (t) {
     var d = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)), set = {};
     (window.LOCATIONS || []).forEach(function (c) { set[c] = 1; });
-    var rows = [], pubAll = [], whs = {}, other = [];
+    var rows = [], pubAll = [], whs = {}, other = [], resv = [];
     (d.inventory || []).forEach(function (r) {
       var loc = kdLocNorm(String(r.storage || '').trim(), set), isPub = /^public area$/i.test(loc);
       var q = Number(r.onHandQty != null ? r.onHandQty : r.onHand); if (!q) return;
+      if (Number(r.reserved) > 0) resv.push([isPub ? 'Public area' : loc, String(r.partCode || r.materialCode || '').trim(), String(r.lotNumber || '').trim(), Number(r.reserved), String(r.unit || ''),
+                 String(r.partName || r.materialName || ''), String(r.specification || ''), String(r.warehouse || ''), q]);
       if (!set[loc] && !isPub) { other.push([loc, String(r.partCode || r.materialCode || '').trim(), String(r.lotNumber || '').trim(), q, String(r.warehouse || ''), String(r.unit || '')]); return; } // นอกผัง (ผู้รับจ้าง / Sealed / ช่องที่ไม่มีในผัง) — ใช้เป็นคำใบ้ในใบปรับยอด
       var row = [isPub ? 'Public area' : loc, String(r.partCode || r.materialCode || '').trim(), String(r.lotNumber || '').trim(), q, String(r.unit || ''),
                  String(r.partName || r.materialName || ''), String(r.specification || ''), String(r.warehouse || '')];
@@ -6196,6 +6199,7 @@ function loadKd(force) {
     // Public area เฉพาะคลังที่มีช่องในผัง (ไม่เอา Scrap / Defective / คลังที่ไม่เกี่ยว)
     KD.pub = pubAll.filter(function (r) { return whs[r[7]]; }); storeJson('pda_kd_pub', KD.pub); KD.pubOk = true;
     KD.pubX = pubAll.filter(function (r) { return !whs[r[7]]; }); storeJson('pda_kd_pubx', KD.pubX.length ? KD.pubX : []); // Public ของคลังอื่น (ใช้ใน Dashboard ยอดรวมต่อพาร์ท)
+    KD.resv = resv; storeJson('pda_kd_resv', resv);
     KD.other = other; KD.rows = rows; KD.snapshotAt = d.snapshotAt || ''; KD.loadedAt = Date.now(); KD.loading = false; kdCompute.key = null;
     if (KDF.q) kdfRun(KDF.q, false);
     storeJson('pda_kd_rows', rows); store('pda_kd_snap', KD.snapshotAt);

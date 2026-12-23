@@ -45,9 +45,10 @@ function renderMyWh() {
 function mwLoad(force) {
   if (!force && Date.now() - MW.loadAt < 60000) return;
   MW.loadAt = Date.now();
-  if (!KD.rows.length) loadKd(true); else kdCheck();
+  if (!KD.rows.length || !KD.resv) loadKd(true); else kdCheck();
   htLoad(force);
   if (apiUrl()) { loadMap(false, true); loadKdMoves(); mwLoadMoves(true); }
+  mwwLoad();
 }
 setInterval(function () {
   if (S.view !== 'mywh' || document.visibilityState === 'hidden') return;
@@ -56,7 +57,7 @@ setInterval(function () {
   if (sig !== MW.sig) renderMyWhBody();
 }, 3000);
 
-function mwSig() { return [mwPick(), KD.snapshotAt, KD.rows.length, MAP.itemsSig, MAP.items.length, KDM.loadedAt, HT.at, S.recent.length, (USERS.list.users || []).length, MW.evAt || 0, MW.kd7Key].join('|'); }
+function mwSig() { return [mwPick(), KD.snapshotAt, KD.rows.length, MAP.itemsSig, MAP.items.length, KDM.loadedAt, HT.at, S.recent.length, (USERS.list.users || []).length, MW.evAt || 0, MW.kd7Key, MWW.req.at, MWW.req.err, MWW.mo.at, MWW.mo.err].join('|'); }
 // คำนวณทุกอย่างของคลัง w
 function mwData(w) {
   var cells = (window.LOCATIONS || []).filter(function (c) { return whOf(c) === w; }), set = {};
@@ -162,6 +163,107 @@ function mwMoveHtml(m) {
     '<span class="find-sub muted">' + esc(fmtWhen(m.at)) + ' · ' + esc(agoText(m.at)) + '</span></span></button>';
 }
 
+// ===== 📤 รอเบิกจากคลังนี้: ยอดจองใน Kingdee · ใบเบิกจากแอป Planner · ใบสั่งผลิตที่เบิกไม่ครบ =====
+// ดึงจากไฟล์ของ OnHand-Inventory-Planner (ที่เดียวกับยอด Kingdee) เฉพาะตอนเปิดหน้านี้ · ไฟล์ไม่เปลี่ยน = เบราว์เซอร์ใช้ของเดิม (304)
+// แสดงเฉพาะรหัสที่ยังมีของอยู่ในคลังนี้ · เก็บในหน่วยความจำเฉพาะแถวที่ใช้
+var MWW_BASE = KD_URL.replace(/[^\/]*$/, ''), MWW_TTL = 10 * 60000, MWW_DAYS = 14;
+var MWW = { all: false, req: { file: 'PartRequisitionsSeed.js', rows: null, at: 0, tryAt: 0, err: '' }, mo: { file: 'ProductionMaterialIssueSeed.js', rows: null, at: 0, tryAt: 0, err: '' } };
+function mwwLoad(force) {
+  [['req', mwwReqRows], ['mo', mwwMoRows]].forEach(function (x) {
+    var o = MWW[x[0]];
+    if (o.busy || (!force && Date.now() - o.tryAt < (o.err ? 60000 : MWW_TTL))) return;
+    o.busy = true; o.tryAt = Date.now();
+    fetch(MWW_BASE + o.file, { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(function (t) {
+      o.rows = x[1](JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)));
+      o.at = Date.now(); o.err = ''; o.busy = false;
+    }).catch(function (e) { o.err = e.message || 'error'; o.busy = false; }).then(function () { if (S.view === 'mywh') renderMyWhBody(); });
+  });
+}
+// ใบเบิกที่ยังไม่จ่าย (ไม่อ่านส่วนอื่นของไฟล์)
+function mwwReqRows(d) {
+  if (!Array.isArray(d.items)) throw new Error('รูปแบบไฟล์เปลี่ยน');
+  return d.items.filter(function (x) { return x.status === 'pending' && !x.deleted; }).map(function (x) {
+    var m = /^(\d\d?)\/(\d\d?)\/(\d{4}) (\d\d?:\d\d(:\d\d)?)/.exec(x.requestedAt || x.requestDate || '');
+    return { part: String(x.materialCode || '').trim(), name: x.materialName || '', q: Number(x.requestQty) || 0, unit: x.unit || '', mo: x.moNumber || '', id: x.reqId || '', by: x.requesterName || '',
+      at: m ? m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2) + ' ' + (m[4].charAt(1) === ':' ? '0' : '') + m[4] : '' };
+  });
+}
+// ใบสั่งผลิตที่อนุมัติแล้วและกำลังทำ · รอเบิก = ต้องใช้ − ที่ได้ไปแล้ว (เบิกตามใบ หรือโอนตรง ZJDB แล้วแต่อันไหนมากกว่า)
+function mwwMoRows(d) {
+  var ix = {}, out = []; (d.fields || []).forEach(function (f, i) { ix[f] = i; });
+  ['moNumber', 'docStatus', 'taskStatus', 'materialCode', 'demandQty', 'ppbomIssuedQty', 'directTransferQty'].forEach(function (f) { if (ix[f] == null) throw new Error('รูปแบบไฟล์เปลี่ยน'); });
+  (d.rows || []).forEach(function (r) {
+    if (r[ix.docStatus] !== 'Approved' || !/^(Start|Partially Completed)$/.test(r[ix.taskStatus])) return;
+    var need = Number(r[ix.demandQty]) || 0, got = Math.max(Number(r[ix.ppbomIssuedQty]) || 0, Number(r[ix.directTransferQty]) || 0), q = Math.round((need - got) * 1000) / 1000;
+    if (q <= 0) return;
+    var m = /(\d{4})(\d\d)(\d\d)/.exec(r[ix.moNumber]) || [];
+    out.push({ part: String(r[ix.materialCode] || '').trim(), name: r[ix.materialName] || '', q: q, need: need, unit: r[ix.unit] || '', mo: r[ix.moNumber], dept: r[ix.department] || '', day: m[1] ? m[1] + '-' + m[2] + '-' + m[3] : '' });
+  });
+  return out;
+}
+// ของที่มีในคลังนี้ต่อรหัส: { q, locs: { ช่อง: ยอด } }
+function mwwStock(w, d) {
+  var st = {};
+  if (/defective|scrap/i.test(w)) return st; // ของเสีย / Scrap เบิกไปผลิตไม่ได้
+  d.kdRows.concat((KD.pubX || []).filter(function (r) { return r[7] === w; })).forEach(function (r) {
+    var e = st[r[1]] || (st[r[1]] = { q: 0, locs: {}, name: r[5], unit: r[4] }); e.q += r[3]; e.locs[r[0]] = (e.locs[r[0]] || 0) + r[3];
+  });
+  return st;
+}
+// รวมต่อรหัส: { part, name, unit, q (รอเบิกรวม), have, locs, list }
+function mwwGroup(rows, st) {
+  var g = {}, out = [];
+  rows.forEach(function (r) {
+    var s = st[r.part]; if (!s || !(s.q > 0)) return;
+    var e = g[r.part]; if (!e) { e = g[r.part] = { part: r.part, name: r.name || s.name, unit: s.unit || r.unit, q: 0, have: s.q, locs: s.locs, list: [] }; out.push(e); }
+    e.q += r.q; e.list.push(r);
+  });
+  // เบิกเกือบครบทุกใบแล้ว (เหลือไม่ถึง 1%) = เศษ → ไว้ท้ายสุด
+  out.forEach(function (e) { e.rem = e.list.every(function (r) { return r.need && r.q < r.need * 0.01; }); });
+  return out.filter(function (e) { return !e.rem; }).concat(out.filter(function (e) { return e.rem; }));
+}
+function mwwLocs(locs) {
+  var c = Object.keys(locs).sort(function (a, b) { return (a === 'Public area') - (b === 'Public area') || (a < b ? -1 : 1); });
+  return '<div class="mw-hit-locs">' + c.slice(0, 8).map(function (l) {
+    var t = '<span class="loc-pill">' + esc(l) + '</span> ' + kdFmt(locs[l]);
+    return LOCATION_SET[l] ? '<button type="button" class="mw-loc" data-mwloc="' + esc(l) + '">' + t + '</button>' : '<span class="mw-loc">' + t + '</span>';
+  }).join('') + (c.length > 8 ? '<span class="small muted">… อีก ' + (c.length - 8) + ' ช่อง</span>' : '') + '</div>';
+}
+function mwwHtml(e, line) {
+  var short = e.q > e.have + 0.001;
+  return '<div class="mw-hit"><div><b>' + esc(e.part) + '</b> <span class="small muted">' + esc(e.name || '') + '</span></div>' +
+    '<div class="small">รอเบิก <b>' + kdFmt(e.q) + '</b> · ในคลังนี้มี <b>' + kdFmt(e.have) + '</b> ' + esc(e.unit || '') + (short ? ' <span class="mw-short">ไม่พอ ขาด ' + kdFmt(e.q - e.have) + '</span>' : '') + (e.rem ? ' · เหลือแต่เศษ' : '') + '</div>' +
+    e.list.slice(0, 3).map(function (r) { return '<div class="small muted">' + line(r) + '</div>'; }).join('') +
+    (e.list.length > 3 ? '<div class="small muted">… อีก ' + (e.list.length - 3) + ' ใบ</div>' : '') + mwwLocs(e.locs) + '</div>';
+}
+function mwwCard(w, d) {
+  var st = mwwStock(w, d), from = kdmAddDay(workDay(), 1 - MWW_DAYS);
+  var resv = (KD.resv || []).filter(function (r) { return r[7] === w; }).map(function (r) { return { part: r[1], name: r[5], unit: r[4], q: r[3], loc: r[0], lot: r[2], have: r[8] }; });
+  var req = mwwGroup((MWW.req.rows || []).slice().sort(function (a, b) { return a.at < b.at ? -1 : 1; }), st);
+  var allMo = (MWW.mo.rows || []).filter(function (r) { return st[r.part] && st[r.part].q > 0; });
+  var moR = (MWW.all ? allMo : allMo.filter(function (r) { return r.day >= from; })).sort(function (a, b) { return a.mo < b.mo ? 1 : a.mo > b.mo ? -1 : 0; }), mo = mwwGroup(moR, st);
+  var gs = [
+    ['wresv', '🔒', 'ถูกจองใน Kingdee', 'ยอดในคลังนี้ที่ Kingdee จองไว้แล้ว (Reserved)', resv, KD.resv ? '' : KD.err || '…', function (e) {
+      return '<div class="mw-hit"><div><b>' + esc(e.part) + '</b> <span class="small muted">' + esc(e.name) + '</span></div><div class="small">จองไว้ <b>' + kdFmt(e.q) + '</b> จาก ' + kdFmt(e.have) + ' ' + esc(e.unit) + (e.lot ? ' · Lot ' + esc(e.lot) : '') + '</div>' + (function (l) { l[e.loc] = e.have; return mwwLocs(l); })({}) + '</div>';
+    }],
+    ['wreq', '📝', 'ใบเบิกรอจ่าย', 'ใบเบิกจากแอป Planner ที่ยังไม่จ่าย · แสดงทุกคลังที่มีรหัสนั้นอยู่', req, MWW.req.rows ? '' : MWW.req.err || '…', function (e) {
+      return mwwHtml(e, function (r) { return esc(r.id) + ' · ' + kdFmt(r.q) + ' ' + esc(r.unit) + (r.by ? ' · 👤 ' + esc(r.by) : '') + (r.at ? ' · ' + esc(fmtWhen(r.at)) : '') + (r.mo ? ' · ' + esc(r.mo) : ''); });
+    }],
+    ['wmo', '🏭', 'ใบสั่งผลิตที่ยังเบิกไม่ครบ', moR.length + ' รายการ · นับเฉพาะใบที่อนุมัติแล้วและกำลังผลิต · ยอดในคลังเป็นยอดรวมของรหัส ไม่ได้กันไว้ให้ใบใดใบหนึ่ง', mo, MWW.mo.rows ? '' : MWW.mo.err || '…', function (e) {
+      return mwwHtml(e, function (r) { return esc(r.mo) + ' · รอ ' + kdFmt(r.q) + ' จาก ' + kdFmt(r.need) + ' ' + esc(r.unit) + ' · ' + esc(r.dept.replace(/ Production Line$/i, '')); });
+    }]
+  ];
+  return '<section class="card mw-wait"><div class="sec-title"><span>📤 รอเบิกจากคลังนี้</span>' +
+    '<span class="seg mw-rg"><button type="button" data-mwwall="" class="' + (MWW.all ? '' : 'active') + '">' + MWW_DAYS + ' วัน</button><button type="button" data-mwwall="1" class="' + (MWW.all ? 'active' : '') + '">ทั้งหมด</button></span></div>' +
+    '<div class="small muted">เฉพาะรหัสที่ยังมีของในคลังนี้ · ปุ่ม ' + MWW_DAYS + ' วัน / ทั้งหมด ใช้กับใบสั่งผลิต (วันที่เปิดใบ)</div>' +
+    gs.map(function (g) {
+      var L = g[4], wait = g[5], open = MW.open[g[0]] && L.length && !wait, lim = MW.open[g[0]] === 2 ? 1000 : 50;
+      return '<div class="mw-task' + (L.length ? '' : ' none') + '"><button type="button" class="mw-task-h" data-mwwt="' + g[0] + '"' + (L.length && !wait ? '' : ' disabled') + '><span>' + g[1] + ' ' + g[2] + '</span>' +
+        (wait ? '<span class="small muted">' + (wait === '…' ? 'กำลังโหลด…' : 'โหลดไม่ได้ · จะลองใหม่เอง') + '</span>' : '<b>' + L.length + '</b>') + '</button>' +
+        (open ? '<div class="small muted">' + g[3] + '</div><div class="mw-task-list">' + L.slice(0, lim).map(g[6]).join('') + (L.length > lim ? '<button type="button" class="btn small" data-mwwmore="' + g[0] + '">ดูเพิ่ม (อีก ' + (L.length - lim) + ')</button>' : '') + '</div>' : '') + '</div>';
+    }).join('') + '</section>';
+}
+
 function renderMyWhBody() {
   var el = $('mwBody'); if (!el) return;
   var w = mwPick();
@@ -217,7 +319,7 @@ function renderMyWhBody() {
             return '<button type="button" class="find-item" data-mwloc="' + esc(x.loc) + '"><span class="loc-pill">' + esc(x.loc) + '</span><span class="find-main"><span class="find-sub">' + x.html + '</span></span></button>';
           }).join('') + (list.length > lim ? '<div class="small muted">… อีก ' + (list.length - lim) + ' รายการ</div>' : '') + '</div>' : '') + '</div>';
       }).join('') +
-    '</section>' +
+    '</section>' + mwwCard(w, d) +
     '<section class="card"><div class="sec-title"><span>📈 ความเคลื่อนไหวของคลังนี้</span>' +
       '<span class="seg mw-rg"><button type="button" data-mwr="today" class="' + (MW.range === 'today' ? 'active' : '') + '">วันนี้</button><button type="button" data-mwr="7d" class="' + (MW.range === '7d' ? 'active' : '') + '">7 วัน</button></span></div>' +
       '<div class="small muted"><span class="mw-src kd">📊 Kingdee</span> = ยอดใน Kingdee เปลี่ยน · <span class="mw-src app">📱 แอป</span> = คนทำในแอป (บันทึก / ย้าย / เอาออก / แก้ยอด)</div>' +
@@ -226,6 +328,9 @@ function renderMyWhBody() {
     '</section>';
 
   Array.prototype.forEach.call(el.querySelectorAll('[data-mwt]'), function (b) { b.onclick = function () { var k = b.getAttribute('data-mwt'); MW.open[k] = !MW.open[k]; renderMyWhBody(); }; });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-mwwt]'), function (b) { b.onclick = function () { var k = b.getAttribute('data-mwwt'); MW.open[k] = MW.open[k] ? 0 : 1; renderMyWhBody(); }; });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-mwwmore]'), function (b) { b.onclick = function () { MW.open[b.getAttribute('data-mwwmore')] = 2; renderMyWhBody(); }; });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-mwwall]'), function (b) { b.onclick = function () { MWW.all = !!b.getAttribute('data-mwwall'); renderMyWhBody(); }; });
   Array.prototype.forEach.call(el.querySelectorAll('[data-mwr]'), function (b) { b.onclick = function () { MW.range = b.getAttribute('data-mwr'); store('pda_mywh_range', MW.range); MW.more = 0; renderMyWhBody(); }; });
   Array.prototype.forEach.call(el.querySelectorAll('[data-mwloc]'), function (b) { b.onclick = function () { mwGoCell(b.getAttribute('data-mwloc')); }; });
   if ($('mwMore')) $('mwMore').onclick = function () { MW.more = 1; renderMyWhBody(); };
