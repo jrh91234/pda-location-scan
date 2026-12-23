@@ -19,6 +19,7 @@ function mwPick() {
 function mwSetWh(w) { MW.wh = w || ''; store('pda_mywh_sel', MW.wh); MW.sig = ''; MW.open = {}; renderMyWh(); }
 
 function renderMyWh() {
+  if (mwPc()) { renderMyWhPc(); return; } // จอกว้าง → mywh-pc.js
   var mine = myWhs(), w = mwPick(), all = whNames();
   $('main').innerHTML =
     '<section class="mw-head card">' +
@@ -236,20 +237,25 @@ function mwwHtml(e, line) {
     e.list.slice(0, 3).map(function (r) { return '<div class="small muted">' + line(r) + '</div>'; }).join('') +
     (e.list.length > 3 ? '<div class="small muted">… อีก ' + (e.list.length - 3) + ' ใบ</div>' : '') + mwwLocs(e.locs) + '</div>';
 }
-function mwwCard(w, d) {
+// ข้อมูล 3 กลุ่มของคลัง w · …Wait: '' = พร้อม, '…' = กำลังโหลด, อื่น ๆ = ข้อผิดพลาด
+function mwwData(w, d) {
   var st = mwwStock(w, d), from = kdmAddDay(workDay(), 1 - MWW_DAYS);
   var resv = (KD.resv || []).filter(function (r) { return r[7] === w; }).map(function (r) { return { part: r[1], name: r[5], unit: r[4], q: r[3], loc: r[0], lot: r[2], have: r[8] }; });
   var req = mwwGroup((MWW.req.rows || []).slice().sort(function (a, b) { return a.at < b.at ? -1 : 1; }), st);
   var allMo = (MWW.mo.rows || []).filter(function (r) { return st[r.part] && st[r.part].q > 0; });
   var moR = (MWW.all ? allMo : allMo.filter(function (r) { return r.day >= from; })).sort(function (a, b) { return a.mo < b.mo ? 1 : a.mo > b.mo ? -1 : 0; }), mo = mwwGroup(moR, st);
+  return { resv: resv, req: req, mo: mo, nMo: moR.length, resvWait: KD.resv ? '' : KD.err || '…', reqWait: MWW.req.rows ? '' : MWW.req.err || '…', moWait: MWW.mo.rows ? '' : MWW.mo.err || '…' };
+}
+function mwwCard(w, d) {
+  var x = mwwData(w, d);
   var gs = [
-    ['wresv', '🔒', 'ถูกจองใน Kingdee', 'ยอดในคลังนี้ที่ Kingdee จองไว้แล้ว (Reserved)', resv, KD.resv ? '' : KD.err || '…', function (e) {
+    ['wresv', '🔒', 'ถูกจองใน Kingdee', 'ยอดในคลังนี้ที่ Kingdee จองไว้แล้ว (Reserved)', x.resv, x.resvWait, function (e) {
       return '<div class="mw-hit"><div><b>' + esc(e.part) + '</b> <span class="small muted">' + esc(e.name) + '</span></div><div class="small">จองไว้ <b>' + kdFmt(e.q) + '</b> จาก ' + kdFmt(e.have) + ' ' + esc(e.unit) + (e.lot ? ' · Lot ' + esc(e.lot) : '') + '</div>' + (function (l) { l[e.loc] = e.have; return mwwLocs(l); })({}) + '</div>';
     }],
-    ['wreq', '📝', 'ใบเบิกรอจ่าย', 'ใบเบิกจากแอป Planner ที่ยังไม่จ่าย · แสดงทุกคลังที่มีรหัสนั้นอยู่', req, MWW.req.rows ? '' : MWW.req.err || '…', function (e) {
+    ['wreq', '📝', 'ใบเบิกรอจ่าย', 'ใบเบิกจากแอป Planner ที่ยังไม่จ่าย · แสดงทุกคลังที่มีรหัสนั้นอยู่', x.req, x.reqWait, function (e) {
       return mwwHtml(e, function (r) { return esc(r.id) + ' · ' + kdFmt(r.q) + ' ' + esc(r.unit) + (r.by ? ' · 👤 ' + esc(r.by) : '') + (r.at ? ' · ' + esc(fmtWhen(r.at)) : '') + (r.mo ? ' · ' + esc(r.mo) : ''); });
     }],
-    ['wmo', '🏭', 'ใบสั่งผลิตที่ยังเบิกไม่ครบ', moR.length + ' รายการ · นับเฉพาะใบที่อนุมัติแล้วและกำลังผลิต · ยอดในคลังเป็นยอดรวมของรหัส ไม่ได้กันไว้ให้ใบใดใบหนึ่ง', mo, MWW.mo.rows ? '' : MWW.mo.err || '…', function (e) {
+    ['wmo', '🏭', 'ใบสั่งผลิตที่ยังเบิกไม่ครบ', x.nMo + ' รายการ · นับเฉพาะใบที่อนุมัติแล้วและกำลังผลิต · ยอดในคลังเป็นยอดรวมของรหัส ไม่ได้กันไว้ให้ใบใดใบหนึ่ง', x.mo, x.moWait, function (e) {
       return mwwHtml(e, function (r) { return esc(r.mo) + ' · รอ ' + kdFmt(r.q) + ' จาก ' + kdFmt(r.need) + ' ' + esc(r.unit) + ' · ' + esc(r.dept.replace(/ Production Line$/i, '')); });
     }]
   ];
@@ -265,6 +271,7 @@ function mwwCard(w, d) {
 }
 
 function renderMyWhBody() {
+  if (mwPc()) { renderMyWhPcBody(); return; }
   var el = $('mwBody'); if (!el) return;
   var w = mwPick();
   MW.sig = mwSig();
@@ -335,15 +342,16 @@ function renderMyWhBody() {
   Array.prototype.forEach.call(el.querySelectorAll('[data-mwloc]'), function (b) { b.onclick = function () { mwGoCell(b.getAttribute('data-mwloc')); }; });
   if ($('mwMore')) $('mwMore').onclick = function () { MW.more = 1; renderMyWhBody(); };
   if ($('mwMap')) $('mwMap').onclick = function () { mwGoCell(''); };
-  if ($('mwFree')) $('mwFree').onclick = function () {
+  if ($('mwFree')) $('mwFree').onclick = function () { mwFreeModal(w); };
+  renderMyWhFind(d);
+}
+function mwFreeModal(w) {
     var fr = whEmptyCells(w);
     openModal('<h3>🟩 ช่องว่างของ ' + esc(whShort(w)) + ' (' + fr.length + ')</h3><p class="small muted">ไม่มีของทั้งในแอปและ Kingdee</p>' +
       '<div class="mw-free">' + fr.map(function (c) { return '<button type="button" class="loc-pill" data-mwfree="' + esc(c) + '">' + esc(c) + '</button>'; }).join(' ') + '</div>' +
       '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
     $('mCancel').onclick = closeModal;
     Array.prototype.forEach.call($('modal').querySelectorAll('[data-mwfree]'), function (b) { b.onclick = function () { closeModal(); mwGoCell(b.getAttribute('data-mwfree')); }; });
-  };
-  renderMyWhFind(d);
 }
 
 // ค้นหาของในคลัง: ยอด Kingdee ของคลังนี้ (ทุกช่อง) + กล่องในแอปที่อยู่ในช่องของคลัง
@@ -352,6 +360,20 @@ function renderMyWhFind(d) {
   var w = mwPick(), q = String(MW.q || '').trim().toUpperCase();
   if (q.length < 2) { el.innerHTML = '<div class="small muted">พิมพ์อย่างน้อย 2 ตัว</div>'; return; }
   d = d || mwData(w);
+  var list = mwFindList(d, q);
+  if (!list.length) { el.innerHTML = '<div class="small muted">ไม่พบในคลังนี้</div>'; return; }
+  el.innerHTML = '<div class="small muted">พบ ' + list.length + ' รหัส</div>' + list.slice(0, 40).map(function (e) {
+    return '<div class="mw-hit"><div><b>' + esc(e.part) + '</b> ' + (e.name ? '<span class="small muted">' + esc(e.name) + '</span>' : '') + '</div>' +
+      '<div class="small">Kingdee <b>' + kdFmt(e.kq) + '</b> · แอป <b>' + kdFmt(e.aq) + '</b> ' + esc(e.unit || '') + '</div>' +
+      '<div class="mw-hit-locs">' + Object.keys(e.locs).sort().map(function (c) {
+        var l = e.locs[c], lots = Object.keys(l.lots);
+        return '<button type="button" class="mw-loc" data-mwloc="' + esc(c) + '"><span class="loc-pill">' + esc(c) + '</span> ' + kdFmt(l.k || l.a) + (lots.length ? ' <span class="muted">Lot ' + esc(lots.slice(0, 2).join(', ')) + (lots.length > 2 ? ' …' : '') + '</span>' : '') + '</button>';
+      }).join('') + '</div></div>';
+  }).join('') + (list.length > 40 ? '<div class="small muted">… อีก ' + (list.length - 40) + ' รหัส — พิมพ์ให้เจาะจงขึ้น</div>' : '');
+  Array.prototype.forEach.call(el.querySelectorAll('[data-mwloc]'), function (b) { b.onclick = function () { var c = b.getAttribute('data-mwloc'); if (c !== 'Public area') mwGoCell(c); }; });
+}
+function mwFindList(d, q) {
+  q = String(q || '').trim().toUpperCase();
   var g = {};
   function hit(part) { var b = bomInfo(part) || {}, sp = kdSpecOf(part) || ''; return [part, b.name || '', sp].join(' ').toUpperCase(); }
   d.kdRows.forEach(function (r) {
@@ -365,17 +387,7 @@ function renderMyWhFind(d) {
     var e = g[it.part] || (g[it.part] = { part: it.part, name: (bomInfo(it.part) || {}).name || '', unit: it.unit, kq: 0, aq: 0, locs: {} });
     var n = kdNum(it.qty) || 0; e.aq += n; var l = e.locs[it.loc] || (e.locs[it.loc] = { k: 0, a: 0, lots: {} }); l.a += n; if (it.lot) l.lots[it.lot] = 1;
   });
-  var list = Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return b.kq - a.kq; });
-  if (!list.length) { el.innerHTML = '<div class="small muted">ไม่พบในคลังนี้</div>'; return; }
-  el.innerHTML = '<div class="small muted">พบ ' + list.length + ' รหัส</div>' + list.slice(0, 40).map(function (e) {
-    return '<div class="mw-hit"><div><b>' + esc(e.part) + '</b> ' + (e.name ? '<span class="small muted">' + esc(e.name) + '</span>' : '') + '</div>' +
-      '<div class="small">Kingdee <b>' + kdFmt(e.kq) + '</b> · แอป <b>' + kdFmt(e.aq) + '</b> ' + esc(e.unit || '') + '</div>' +
-      '<div class="mw-hit-locs">' + Object.keys(e.locs).sort().map(function (c) {
-        var l = e.locs[c], lots = Object.keys(l.lots);
-        return '<button type="button" class="mw-loc" data-mwloc="' + esc(c) + '"><span class="loc-pill">' + esc(c) + '</span> ' + kdFmt(l.k || l.a) + (lots.length ? ' <span class="muted">Lot ' + esc(lots.slice(0, 2).join(', ')) + (lots.length > 2 ? ' …' : '') + '</span>' : '') + '</button>';
-      }).join('') + '</div></div>';
-  }).join('') + (list.length > 40 ? '<div class="small muted">… อีก ' + (list.length - 40) + ' รหัส — พิมพ์ให้เจาะจงขึ้น</div>' : '');
-  Array.prototype.forEach.call(el.querySelectorAll('[data-mwloc]'), function (b) { b.onclick = function () { var c = b.getAttribute('data-mwloc'); if (c !== 'Public area') mwGoCell(c); }; });
+  return Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return b.kq - a.kq; });
 }
 
 // เปิดแท็บ Kingdee กรองคลังนี้ (+ เลื่อนไปช่อง แล้วเปิดรายละเอียดช่อง)
