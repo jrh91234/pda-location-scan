@@ -97,9 +97,8 @@ function mpTopics(w, d, ww, mv) {
       rows: kj.draft.map(function (e) { return [{ t: e.mo, h: '<div class="mp-doc">' + esc(e.mo) + '<small>' + esc(e.dept.replace(/ Production Line$/i, '')) + '</small></div>' }, mpPart(e.prod, e.prodName), mpT(e.st === 'Draft' ? 'ร่าง (Draft)' : 'ส่งแล้ว รออนุมัติ'),
         { t: e.list.map(function (r) { return r.part + ' × ' + r.q; }).join(', '), h: mpFold('kdraft|' + e.mo, e.list, 3, 'รหัส', function (L) { return L.map(function (r) { return '<div>' + esc(r.part) + ' <b>' + kdFmt(r.q) + '</b> <span class="mp-u">' + esc(r.unit) + '</span></div>'; }).join(''); }) }]; }),
       xls: function () { return [].concat.apply([], kj.draft.map(function (e) { return e.list.map(function (r) { return { 'ใบสั่งผลิต': e.mo, 'แผนก': e.dept, 'ผลิต': e.prod, 'ชื่อที่ผลิต': e.prodName, 'สถานะ': e.st, 'รหัส': r.part, 'ชื่อ': r.name, 'ต้องใช้': r.q, 'หน่วย': r.unit }; }); })); } },
-    { k: 'wmo', g: G, title: 'ใบสั่งผลิตเบิกไม่ครบ', desc: 'ใบที่อนุมัติแล้วและกำลังผลิต เฉพาะรหัสที่ยังมีของในคลังนี้ · ยอดในคลังเป็นยอดรวมของรหัส ไม่ได้กันไว้ให้ใบใดใบหนึ่ง · สั่งผลิต / Report / QC / รับเข้า = ยอดของสินค้าที่ใบนั้นผลิต (– = ยังไม่มีข้อมูล)', n: ww.mo.length, u: 'รหัส', wait: ww.moWait, cols: [['รหัส / ชื่อ'], ['ใบสั่งผลิต'], ['สั่งผลิต', 1], ['Report', 1], ['QC อนุมัติ', 1], ['รับเข้าคลัง', 1], ['จ่ายแล้ว'], ['รอเบิก', 1], ['ในคลังนี้', 1], ['ช่อง']], seg: 'mo', cls: 'mp-tight',
-      rows: mpShortFirst(ww.mo).map(function (e) { return [mpPart(e.part, e.name), mpDocs('wmo', e, function (r) { var dp = esc(r.dept.replace(/ Production Line$/i, ''));
-        return e.list.length > 1 ? '<div class="mp-doc">' + esc(r.mo) + ' <span class="mp-u" title="' + dp + '">รอ ' + kdFmt(r.q) + '</span></div>' : '<div class="mp-doc">' + esc(r.mo) + '<small>' + dp + '</small></div>'; }), mpProd(e, 'oq'), mpProd(e, 'r'), mpProd(e, 'qc'), mpProd(e, 'wh'), mpIssued(e), mpN(e.q, e.unit), { t: e.have, h: mpN(e.have, e.unit).h + '<div>' + mpStatus(e).h + '</div>', c: 'r' }, mpLocs(e.locs)]; }),
+    { k: 'wmo', g: G, title: 'ใบสั่งผลิตเบิกไม่ครบ', desc: '1 แถว = 1 ใบสั่งผลิต · สั่งผลิต / Report / QC / รับเข้า = ยอดของสินค้าที่ใบนั้นผลิต · ในคลังนี้ = ยอดรวมของรหัส ใช้ร่วมกันทุกใบ · – = ยังไม่มีข้อมูล', n: ww.mo.length, u: 'รหัส · ' + kdFmt(ww.nMo) + ' แถว', wait: ww.moWait, cols: [['รหัส / ชื่อ'], ['ใบสั่งผลิต'], ['สั่งผลิต', 1], ['Report', 1], ['QC อนุมัติ', 1], ['รับเข้าคลัง', 1], ['จ่ายแล้ว'], ['รอเบิก', 1], ['ในคลังนี้', 1], ['ช่อง']], seg: 'mo', cls: 'mp-tight',
+      rows: mpMoRows(mpShortFirst(ww.mo)),
       xls: function () { return mpXlsDocs(mpShortFirst(ww.mo), function (r) { var x = (MWW.rep.rows || {})[r.mo] || {}; return { 'ใบสั่งผลิต': r.mo, 'แผนก': r.dept, 'ผลิต': r.prod, 'ชื่อที่ผลิต': r.prodName, 'สั่งผลิต': mpOq(r), 'Report แล้ว': x.r, 'QC อนุมัติ': x.qc, 'รับเข้าคลังแล้ว': x.wh, 'ใบนี้ต้องใช้': r.need, 'ใบนี้จ่ายแล้ว': Math.max(0, Math.round((r.need - r.q) * 1000) / 1000), 'จ่ายแล้ว %': r.need ? Math.floor((r.need - r.q) * 100 / r.need) : '', 'ใบนี้รอเบิก': r.q }; }); } },
     { k: 'wresv', g: G, title: 'ถูกจองใน Kingdee', desc: 'ยอดในคลังนี้ที่ Kingdee จองไว้แล้ว (Reserved)', n: ww.resv.length, u: 'รายการ', wait: ww.resvWait, cols: [['รหัส / ชื่อ'], ['Lot'], ['จองไว้', 1], ['ยอดในช่อง', 1], ['ช่อง']],
       rows: ww.resv.map(function (e) { return [mpPart(e.part, e.name), mpT(e.lot), mpN(e.q, e.unit), mpN(e.have, e.unit), mpLocs([e.loc])]; }) },
@@ -112,13 +111,24 @@ function mpTopics(w, d, ww, mv) {
 }
 // ยอดผลิตของแต่ละใบ เรียงบรรทัดตรงกับช่อง "ใบสั่งผลิต" · k: oq สั่งผลิต / r Report / qc QC อนุมัติ / wh รับเข้าคลัง
 function mpOq(r) { return r.oq || ((MWW.rep.rows || {})[r.mo] || {}).oq || ''; } // ไฟล์รายการวัตถุดิบบางใบไม่มียอดสั่ง → ใช้จากไฟล์ Report
-function mpProd(e, k) {
-  var on = e.list.length <= 3 || MWP.exp['wmo|' + e.part], rep = MWW.rep.rows;
-  function val(r) { return k === 'oq' ? mpOq(r) : rep && rep[r.mo] ? rep[r.mo][k] : ''; }
-  return { t: e.list.map(val).join(', '), c: 'r', h: (on ? e.list : e.list.slice(0, 3)).map(function (r) {
-    var x = val(r), wait = k !== 'oq' && !rep;
-    return '<div class="mp-doc" title="' + esc('ผลิต ' + r.prod + ' ' + r.prodName + (x !== '' && k !== 'oq' && mpOq(r) ? ' · ' + Math.floor(x * 100 / mpOq(r)) + '% ของที่สั่ง' : '')) + '">' +
-      (x === '' ? '<span class="mp-u">' + (!wait ? '–' : MWW.rep.err ? 'โหลดไม่ได้' : '…') + '</span>' : k === 'oq' ? kdFmt(x) : '<b>' + kdFmt(x) + '</b>') + '</div>'; }).join('') };
+// 1 ใบสั่งผลิต = 1 แถว (รหัสเดียวกันอยู่ติดกัน) · จ่ายแล้ว / รอเบิก = ของใบนั้น · ในคลังนี้ = ยอดรวมของรหัส
+function mpMoRows(L) {
+  return [].concat.apply([], L.map(function (e) { return e.list.map(function (r) {
+    return [mpPart(e.part, e.name), { t: r.mo, h: '<div class="mp-doc" title="' + esc(r.dept) + '">' + esc(r.mo) + '<small title="' + esc(r.prod + ' ' + r.prodName) + '">ผลิต ' + esc(r.prod) + '</small></div>' },
+      mpProd(r, 'oq'), mpProd(r, 'r'), mpProd(r, 'qc'), mpProd(r, 'wh'), mpIssued({ list: [r], q: r.q, unit: e.unit }), mpN(r.q, e.unit),
+      { t: e.have, h: mpN(e.have, e.unit).h + '<div>' + mpMoStatus(e, r) + '</div>', c: 'r' }, mpLocs(e.locs)];
+  }); }));
+}
+function mpMoStatus(e, r) {
+  if (r.q > e.have + 0.001) return '<span class="mp-st bad">ขาด ' + kdFmt(r.q - e.have) + '</span>';
+  if (r.need && r.q < r.need * 0.01) return '<span class="mp-st mu">เหลือแต่เศษ</span>';
+  if (e.q > e.have + 0.001) return '<span class="mp-st bad" title="รอเบิกรวม ' + e.list.length + ' ใบ ' + kdFmt(e.q) + ' ' + esc(e.unit || '') + '">ไม่พอทุกใบ</span>'; // พอสำหรับใบนี้ใบเดียว
+  return '<span class="mp-st ok">พอ</span>';
+}
+function mpProd(r, k) {
+  var rep = MWW.rep.rows, x = k === 'oq' ? mpOq(r) : rep && rep[r.mo] ? rep[r.mo][k] : '', o = mpOq(r);
+  if (x === '') return { t: '', c: 'r', h: '<span class="mp-u">' + (k === 'oq' || rep ? '–' : MWW.rep.err ? 'โหลดไม่ได้' : '…') + '</span>' };
+  return { t: x, c: 'r', h: k === 'oq' ? kdFmt(x) : '<b' + (o ? ' title="' + Math.floor(x * 100 / o) + '% ของที่สั่ง"' : '') + '>' + kdFmt(x) + '</b>' };
 }
 function mpXlsDocs(L, f) {
   var out = [];
