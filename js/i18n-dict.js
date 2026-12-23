@@ -9669,4 +9669,6 @@ window.I18N_DICT = {
 "ใต้ใบ = วัตถุดิบที่ยังเบิกไม่ครบ เฉพาะรหัสที่มีในคลังนี้": ["below each order = materials not fully issued, only codes in this warehouse", "订单下方 = 未领齐的物料，仅限本仓库有的编码"],
 "พอทุกรหัส": ["Enough for all codes", "所有编码足够"],
 "ค้นหา รหัส · Lot · ชื่อพาร์ท · Spec · ใบสั่งผลิต": ["Search code · Lot · part name · Spec · production order", "搜索 编码 · Lot · 零件名 · 规格 · 生产订单"],
+"นับเฉพาะของที่มีช่อง (Location) ใน Kingdee": ["Counts only items with a bin (Location) in Kingdee", "仅盘点 Kingdee 中有库位的货品"],
+"ไม่รวม Public area และคลังที่ไม่มีช่อง": ["excludes Public area and warehouses without bins", "不含 Public area 及无库位的仓库"],
 };

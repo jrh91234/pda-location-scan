@@ -4631,13 +4631,13 @@ function cycFetch_() {
   return cycParse_(res.getContentText());
 }
 function cycKey_(wh, loc, part) { return wh + '|' + loc + '|' + part; }
-/** รวมยอดเป็น คลัง|ช่อง|รหัส → { wh, loc, part, q, unit, name, lots } */
+/** รวมยอดเฉพาะของที่มีช่อง เป็น คลัง|ช่อง|รหัส → { wh, loc, part, q, unit, name, lots } */
 function cycItems_(d) {
   const m = {};
   (d.inventory || []).forEach(function (r) {
     const q = Number(r.onHandQty != null ? r.onHandQty : r.onHand) || 0, part = String(r.partCode || r.materialCode || '').trim(), wh = String(r.warehouse || '').trim(); if (!q || !part || !wh) return;
     let loc = String(r.storage || '').trim(); const up = loc.toUpperCase().replace(/^([A-Z])0*(\d)$/, function (x, a, b) { return a + '0' + b; });
-    loc = /^public area$/i.test(loc) ? 'Public area' : KD_BIN_RE.test(up) ? up : loc;
+    if (!KD_BIN_RE.test(up)) return; loc = up; // นับเฉพาะของที่อยู่ในช่อง (ไม่รวม Public area / ไม่ระบุช่อง / ที่อยู่ผู้รับจ้าง)
     const k = cycKey_(wh, loc, part), e = m[k] || (m[k] = { wh: wh, loc: loc, part: part, q: 0, unit: String(r.unit || ''), name: String(r.partName || r.materialName || ''), lots: {} });
     e.q += q; const lot = String(r.lotNumber || '').trim(); if (lot) e.lots[lot] = 1;
   });
@@ -4648,11 +4648,11 @@ function cycKeep_(d, items) {
   const m = {}, n = {};
   Object.keys(items).forEach(function (k) { const e = items[k]; m[k] = Math.round(e.q * 1e6) / 1e6; n[e.wh] = (n[e.wh] || 0) + 1; });
   const s = { at: d.snapshotAt ? fmt_(new Date(d.snapshotAt)) : fmt_(new Date()), got: Date.now(), m: m, n: n };
-  cachePutBig_('cyc:sys', s, 21600);
+  cachePutBig_('cyc:sys2', s, 21600);
   return s;
 }
 function cycSys_() {
-  const s = cacheGetBig_('cyc:sys');
+  const s = cacheGetBig_('cyc:sys2');
   if (s && Date.now() - s.got < 25 * 60000) return s; // ตัวตั้งเวลาต่ออายุให้ทุก 10 นาที · เก่ากว่านี้ = ดึงใหม่
   const d = cycFetch_(), items = cycItems_(d);
   if (Object.keys(items).length < 100) throw new Error('ข้อมูล Kingdee ไม่สมบูรณ์ ลองใหม่อีกครั้ง');
