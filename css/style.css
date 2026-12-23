@@ -1753,6 +1753,10 @@ span.mw-loc { cursor: default; background: none; }
 .mp-link { border: 0; background: none; padding: 0; color: var(--blue); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
 .mp-iss { min-width: 150px; max-width: 220px; white-space: nowrap; }
 .mp-iss .mp-pb { margin: 5px 0 0; }
+.mp-tight th, .mp-tight td { padding-left: 9px; padding-right: 9px; }
+.mp-tight .mp-iss { min-width: 120px; }
+.mp-tight .mp-doc small { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.mp-tight td:last-child { min-width: 128px; }
 .mp-exp { display: block; margin-top: 2px; padding: 3px 0; font-size: 13px; cursor: pointer; }
 .mp-main { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 16px; align-items: start; }
 .mp-side { padding: 8px; position: sticky; top: 72px; }
