@@ -146,7 +146,7 @@ console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.
       } catch (x) { if (!/ไม่พบ|ถูกลบ|กรุณา|ไม่ได้|ไม่ถูกต้อง/.test(x.message)) throw x; }
       let c0 = e.st.cells; const got = view(); warm += e.st.cells - c0; const back = clean(e); c0 = e.st.cells; const want = view(); cold += e.st.cells - c0; back(); steps++;
       assert.deepStrictEqual(got, want, 'แคชไม่ตรงกับชีต ก้าว ' + i + ' คำสั่ง ' + w);
-      if (old && i % 10 === 9) { Object.assign(old.sheets, e.sheets); old.props.COUNT_ROUND = e.props.COUNT_ROUND; assert.deepStrictEqual(got, JSON.parse(JSON.stringify([old.box.getCountScans(RS), old.box.countMarks_({ start: RS })])), 'ต้องตรงกับรุ่นเก่า'); }
+      if (old && i % 10 === 9) { Object.keys(old.cache).forEach(k => delete old.cache[k]); Object.assign(old.sheets, e.sheets); old.props.COUNT_ROUND = e.props.COUNT_ROUND; assert.deepStrictEqual(got, JSON.parse(JSON.stringify([old.box.getCountScans(RS), old.box.countMarks_({ start: RS })])), 'ต้องตรงกับรุ่นเก่า'); }
     }
     // แก้ในชีตด้วยมือ → เห็นหลังครบอายุ
     const q = e.get('COUNT_SCANS_HEADERS').indexOf('qty'), k = e.sheets.CountScans.findIndex(x => x[1] === RS && x[e.get('COUNT_SCANS_HEADERS').indexOf('status')] === 'active'); e.sheets.CountScans[k][q] = 7777;
@@ -154,6 +154,15 @@ console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.
   }
   Date.now = now0;
   console.log('PASS แคชแถว ' + steps + ' ก้าว · เซลล์ที่อ่าน ' + warm + ' แทน ' + cold);
+}
+{ // ตัดออกหลายช่อง
+  const e = load(NOW); seed(e, 2, 20, 50); const o = (id, loc, qty) => ({ id, loc, part: 'P1', lot: '', qty, unit: 'PCS', note: 'ขาย' });
+  const v0 = e.cache.cver; let s = e.call('saveCountOuts', [o('a', 'AA-01-01A', 3), o('b', 'AA-01-02A', 2.5)], 'ก'); assert.deepStrictEqual(s.outs.map(x => [x[0], x[1], x[4]]), [['a', 'AA-01-01A', 3], ['b', 'AA-01-02A', 2.5]]); assert.notStrictEqual(e.cache.cver, v0);
+  Object.keys(e.cache).filter(k => k.startsWith('co:')).forEach(k => delete e.cache[k]);
+  assert.strictEqual(e.call('saveCountOuts', [o('a', 'AA-01-01A', 3), o('c', 'AA-01-03A', 1)], 'ก').outs.length, 3, 'ส่งซ้ำไม่บันทึกซ้ำ');
+  assert.throws(() => e.call('saveCountOuts', [o('d', 'AA-01-04A', 1), o('e', 'AA-01-05A', 0)], 'ก')); assert.strictEqual(e.call('getCountState').outs.length, 3, 'ผิดช่องเดียว = ไม่บันทึกเลย');
+  assert.strictEqual(e.call('saveCountOut', o('f', 'AA-01-04A', 1), 'ก').outs.length, 4, 'แอปรุ่นเก่ายังใช้ได้');
+  console.log('PASS ตัดออกหลายช่อง');
 }
 { // ซิงก์สถานะเฉพาะที่เปลี่ยน (ใช้โค้ดประกอบจริงจาก js/app.js)
   const src = fs.readFileSync(path.join(__dirname, '../js/app.js'), 'utf8'), m = /function countStateMerge\(s\) \{[\s\S]*?\n\}/.exec(src)[0];

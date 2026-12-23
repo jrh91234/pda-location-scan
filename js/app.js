@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261222-1559'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261223-0139'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7708,11 +7708,11 @@ function openCountOut(scanRaw) {   // scanRaw = ผลจากกล้อง (
   if (!S.user) { openUserModal(); return; }
   var round = KD.count && KD.count.round;
   if (!round || !round.start) { toast('ยังไม่ได้เริ่มรอบนับ'); return; }
-  var CO = { p: null, cands: [], pick: -1, why: CO_REASONS[0] };
+  var CO = { p: null, cands: [], val: {}, ids: {}, idx: null, why: CO_REASONS[0] }, coT = 0;
   openModal('<h3>📤 ตัดยอดออกหลังนับ</h3>' +
     '<p class="small muted">ของที่<b>นับไปแล้ว</b>ในรอบนี้แต่ต้องขาย / เบิกออก → บันทึกแยกไว้ ระบบหักออกจากยอดนับให้ (ยอดที่นับไว้ไม่ถูกแก้ ดูย้อนหลังได้) · ถ้านับช่องนั้นซ้ำ<b>หลัง</b>ตัดออก ระบบใช้ยอดนับใหม่ ไม่หักซ้ำ</p>' +
     (kdRoundEnded() ? '<div class="msg warn small">รอบนับนี้จบแล้ว — ตัดยอดเพิ่มไม่ได้ (ดูรายการได้อย่างเดียว)</div>' :
-    '<div class="kdf-bar"><input id="coQ" class="field" autocomplete="off" spellcheck="false" enterkeyhint="go" placeholder="สแกน QR ของที่จะออก / พิมพ์รหัสสินค้า แล้วกด Enter"><button class="btn primary" id="coCam" type="button">📸</button></div>') +
+    '<div class="kdf-bar"><input id="coQ" class="field" autocomplete="off" spellcheck="false" enterkeyhint="go" placeholder="สแกน QR / พิมพ์รหัส ชื่อ หรือ Spec"><button class="btn primary" id="coCam" type="button">📸</button></div>') +
     '<div id="coPick"></div><div id="coList"></div>' +
     '<div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
@@ -7732,7 +7732,7 @@ function openCountOut(scanRaw) {   // scanRaw = ผลจากกล้อง (
         if (o.by !== S.user && !adminOn()) { toast('ยกเลิกได้เฉพาะคนที่บันทึก (' + o.by + ') หรือแอดมิน', 3000); return; }
         if (!window.confirm('ยกเลิกการตัดออก ' + o.part + ' −' + f(o.q) + ' ที่ช่อง ' + o.loc + ' ?')) return;
         b.disabled = true;
-        api('deleteCountOut', id, S.user, adminOn() ? ADMIN_PIN : '').then(function (d) { setKdCount(d); kdRefreshViews(); list(); if (CO.p) pick(); toast('ยกเลิกแล้ว'); },
+        api('deleteCountOut', id, S.user, adminOn() ? ADMIN_PIN : '').then(function (d) { setKdCount(d); kdRefreshViews(); CO.idx = null; list(); if (CO.p) pick(); toast('ยกเลิกแล้ว'); },
           function (err) { b.disabled = false; toast(err.message, 3000); });
       };
     });
@@ -7749,43 +7749,107 @@ function openCountOut(scanRaw) {   // scanRaw = ผลจากกล้อง (
     stockOutsActive().forEach(function (o) { var e = g[o.loc + '|' + o.lot]; if (e && String(o.part).toUpperCase() === part) e.out += o.q; });
     return Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return (b.box ? 1 : 0) - (a.box ? 1 : 0) || (a.loc < b.loc ? -1 : 1); });
   }
+  // ===== ไม่มี QR: พิมพ์รหัส / ชื่อ / Spec บางส่วน → รายการของที่นับไว้ในรอบนี้ให้แตะเลือก =====
+  function partIdx() {
+    if (CO.idx) return CO.idx;
+    var m = {};
+    stockAllItems().forEach(function (it) {
+      if (!it.part || isTestUser(it.by)) return;
+      var e = m[it.part]; if (!e) { var ns = partNameSpec(it.part); e = m[it.part] = { part: it.part, name: ns[0], spec: ns[1] || kdSpecOf(it.part), locs: {}, q: 0, unit: it.unit || '' }; }
+      e.locs[it.loc] = 1; var q = kdNum(it.qty); if (q != null) e.q += q;
+    });
+    stockOutsActive().forEach(function (o) { if (m[o.part]) m[o.part].q -= o.q; });
+    CO.idx = Object.keys(m).sort().map(function (k) { var e = m[k]; e.s = (e.part + ' ' + e.name + ' ' + e.spec).toUpperCase(); return e; });
+    return CO.idx;
+  }
+  function find(txt) {
+    var t = String(txt || '').trim().toUpperCase(), w = t.split(/\s+/);
+    if (t.length < 2) return [];
+    return partIdx().filter(function (e) { return w.every(function (x) { return e.s.indexOf(x) >= 0; }); })
+      .sort(function (a, b) { return (b.part.toUpperCase().indexOf(t) === 0 ? 1 : 0) - (a.part.toUpperCase().indexOf(t) === 0 ? 1 : 0); }); // รหัสที่ขึ้นต้นตรงก่อน
+  }
+  function suggest(txt, entered) {
+    var el = $('coPick'), hit = find(txt), t = String(txt || '').trim(); CO.p = null; CO.val = {};
+    if (!hit.length) { el.innerHTML = t.length < 2 ? '' : '<div class="msg warn small">ไม่พบ <b>' + esc(t) + '</b> ในยอดที่นับรอบนี้ — ตัดออกได้เฉพาะของที่นับแล้ว</div>'; if (entered) beep(false); return; }
+    el.innerHTML = '<div class="co-pick"><div class="small muted">แตะเลือกสินค้าที่จะตัดออก</div><div class="co-sug">' + hit.slice(0, 40).map(function (e) {
+      return '<button type="button" data-copart="' + esc(e.part) + '"><b>' + esc(e.part) + '</b>' + (e.name ? ' · ' + esc(e.name) : '') + (e.spec ? ' <span class="kd-spec">' + esc(e.spec) + '</span>' : '') +
+        '<br><span class="small muted"><span>' + Object.keys(e.locs).length + ' ช่อง</span>' + (stkBlind() ? '' : ' · <span>เหลือ</span> <span>' + f(e.q) + ' ' + esc(e.unit) + '</span>') + '</span></button>';
+    }).join('') + '</div>' + (hit.length > 40 ? '<div class="small muted center">ยังมีอีก — พิมพ์เพิ่มเพื่อกรอง</div>' : '') + '</div>';
+    Array.prototype.forEach.call(el.querySelectorAll('[data-copart]'), function (b) {
+      b.onclick = function () { var c = b.getAttribute('data-copart'); $('coQ').value = c; $('coQ').blur(); choose({ qr_raw: '', part_code: c, lot_no: '', qty: '', unit: '', format: 'text' }); };
+    });
+  }
+  function choose(p) { CO.p = p; CO.val = {}; CO.ids = {}; CO.auto = true; pick(); }
+  function key(c) { return c.loc + '|' + c.lot; }
+  function left(c) { return Math.round((c.q - c.out) * 1e6) / 1e6; }
   function pick() {
     var p = CO.p, el = $('coPick'); CO.cands = cands(p);
     if (!CO.cands.length) { el.innerHTML = '<div class="msg warn small">ไม่พบ <b>' + esc(p.part_code) + (p.lot_no ? ' · Lot ' + esc(p.lot_no) : '') + '</b> ในยอดที่นับรอบนี้ — ตัดออกได้เฉพาะของที่นับแล้ว</div>'; beep(false); return; }
-    if (CO.pick < 0 || CO.pick >= CO.cands.length) CO.pick = CO.cands.length === 1 || CO.cands[0].box ? 0 : -1;
-    var qd = p.qty !== '' && p.qty != null ? p.qty : '';
+    // สแกน QR ที่มีจำนวน และรู้ช่องแน่นอน → ใส่จำนวนให้เลย
+    if (CO.auto && p.qty !== '' && p.qty != null && (CO.cands.length === 1 || CO.cands[0].box)) CO.val[key(CO.cands[0])] = String(p.qty);
+    CO.auto = false;
     el.innerHTML = '<div class="co-pick"><div class="small"><b>' + esc(p.part_code) + '</b>' + (p.lot_no ? ' · Lot ' + esc(p.lot_no) : '') + (bomInfo(p.part_code) && bomInfo(p.part_code).name ? ' · ' + esc(bomInfo(p.part_code).name) : '') + '</div>' +
-      '<div class="small muted">ตัดออกจากช่องไหน</div>' + CO.cands.map(function (c, i) {
-        return '<label class="radio co-cand"><input type="radio" name="coLoc" value="' + i + '"' + (i === CO.pick ? ' checked' : '') + '> <b>' + esc(c.loc) + '</b>' + (c.lot ? ' · Lot ' + esc(c.lot) : '') +
-          (stkBlind() ? ' — มีในยอดที่นับ' + (c.out ? ' · ตัดออกแล้ว ' + f(c.out) : '') : ' — นับได้ ' + f(c.q) + (c.out ? ' · ตัดออกแล้ว ' + f(c.out) + ' · เหลือ <b>' + f(c.q - c.out) + '</b>' : '') + ' ' + esc(c.unit)) + (c.box ? ' <span class="badge">📦 กล่องนี้นับอยู่ที่นี่</span>' : '') + '</label>';
-      }).join('') +
-      '<label>จำนวนที่ออก</label><input id="coQty" class="field" type="number" inputmode="decimal" min="0" step="any" value="' + esc(qd) + '" placeholder="จำนวน">' +
+      '<div class="small muted">ใส่จำนวนที่จะตัดออกในแต่ละช่อง (แบ่งจากหลายช่องได้)</div><div class="co-cands">' + CO.cands.map(function (c, i) {
+        var no = left(c) <= 0;
+        return '<div class="co-cand' + (no ? ' co-off' : '') + '"><label for="coQ' + i + '"><b>' + esc(c.loc) + '</b>' + (c.lot ? ' · Lot ' + esc(c.lot) : '') + (c.box ? ' <span class="badge">📦 กล่องนี้นับอยู่ที่นี่</span>' : '') +
+          '<br><span class="small muted">' + (stkBlind() ? 'มีในยอดที่นับ' + (c.out ? ' · ตัดออกแล้ว ' + f(c.out) : '') : 'นับได้ ' + f(c.q) + (c.out ? ' · ตัดออกแล้ว ' + f(c.out) + ' · เหลือ <b>' + f(left(c)) + '</b>' : '') + ' ' + esc(c.unit)) + '</span></label>' +
+          '<input id="coQ' + i + '" data-coqty="' + i + '" class="field" type="number" inputmode="decimal" min="0" step="any" placeholder="จำนวน" value="' + esc(CO.val[key(c)] || '') + '"' + (no ? ' disabled' : '') + '>' +
+          (stkBlind() ? '' : '<button type="button" class="btn small" data-coall="' + i + '"' + (no ? ' disabled' : '') + '>ทั้งหมด</button>') + '</div>';
+      }).join('') + '</div><div id="coSum" class="co-sum"></div>' +
       '<div class="seg co-why">' + CO_REASONS.map(function (r) { return '<button type="button" data-cowhy="' + esc(r) + '" class="' + (CO.why === r ? 'active' : '') + '">' + esc(r) + '</button>'; }).join('') + '</div>' +
       '<input id="coNote" class="field" maxlength="150" placeholder="หมายเหตุ (เช่น เลขใบส่งของ / ทะเบียนรถ)">' +
       '<div class="actions"><button class="btn primary" id="coOk" type="button">📤 ตัดออก</button></div></div>';
-    Array.prototype.forEach.call(el.querySelectorAll('input[name=coLoc]'), function (r) { r.onchange = function () { CO.pick = Number(r.value); }; });
+    var ins = el.querySelectorAll('[data-coqty]');
+    function sum() {
+      var t = 0, n = 0;
+      CO.cands.forEach(function (c, i) {
+        var q = Number(CO.val[key(c)]) || 0; if (q > 0) { t += q; n++; }
+        ins[i].classList.toggle('co-over', q < 0 || q > left(c) + 1e-9);
+      });
+      $('coSum').innerHTML = n ? '<span>รวมตัดออก</span> <b>' + f(Math.round(t * 1e6) / 1e6) + '</b> ' + esc(CO.cands[0].unit) + ' · <span>' + n + ' ช่อง</span>' : '';
+    }
+    Array.prototype.forEach.call(ins, function (x) { x.oninput = function () { CO.val[key(CO.cands[Number(x.getAttribute('data-coqty'))])] = x.value; sum(); }; });
+    Array.prototype.forEach.call(el.querySelectorAll('[data-coall]'), function (b) {
+      b.onclick = function () { var i = Number(b.getAttribute('data-coall')); ins[i].value = left(CO.cands[i]); ins[i].oninput(); };
+    });
     Array.prototype.forEach.call(el.querySelectorAll('[data-cowhy]'), function (b) {
       b.onclick = function () { CO.why = b.getAttribute('data-cowhy'); Array.prototype.forEach.call(el.querySelectorAll('[data-cowhy]'), function (x) { x.classList.toggle('active', x === b); }); };
     });
+    sum();
     $('coOk').onclick = function () {
-      var c = CO.cands[CO.pick], q = Number($('coQty').value), note = $('coNote').value.trim();
-      if (!c) { toast('เลือกช่องที่จะตัดออก'); return; }
-      if (!(q > 0)) { toast('ใส่จำนวนที่ออก'); $('coQty').focus(); return; }
-      if (q > c.q - c.out + 1e-9) { toast('ตัดออกเกินยอดที่นับได้ในช่องนี้' + (stkBlind() ? '' : ' (เหลือ ' + f(c.q - c.out) + ')'), 3500); return; }
-      var btn = this; btn.disabled = true;
-      api('saveCountOut', { id: 'CO' + uid(), loc: c.loc, part: c.part, lot: c.lot, qty: q, unit: c.unit, qr: p.qr_raw || '', note: CO.why + (note ? ' · ' + note : '') }, S.user).then(function (d) {
-        setKdCount(d); kdRefreshViews(); beep(true); toast('📤 ตัดออก ' + c.part + ' −' + f(q) + ' จากช่อง ' + c.loc + ' แล้ว', 3000);
-        CO.p = null; CO.pick = -1; el.innerHTML = ''; list(); if ($('coQ')) { $('coQ').value = ''; $('coQ').focus(); }
-      }, function (err) { btn.disabled = false; beep(false); toast(err.message, 3500); });
+      var note = $('coNote').value.trim(), recs = [], bad = -1, tot = 0;
+      CO.cands.forEach(function (c, i) {
+        var v = String(CO.val[key(c)] || '').trim(), q = Number(v); if (!v || q === 0) return;
+        if (!(q > 0) || q > left(c) + 1e-9) { if (bad < 0) bad = i; return; }
+        var k = key(c) + '|' + q; // ส่งซ้ำหลังเน็ตหลุด = id เดิม → ไม่ตัดซ้ำ
+        tot += q; recs.push({ id: CO.ids[k] || (CO.ids[k] = 'CO' + uid()), loc: c.loc, part: c.part, lot: c.lot, qty: q, unit: c.unit, qr: p.qr_raw || '', note: CO.why + (note ? ' · ' + note : '') });
+      });
+      if (bad >= 0) { toast('ตัดออกเกินยอดที่นับได้ในช่องนี้: ' + CO.cands[bad].loc + (stkBlind() ? '' : ' (เหลือ ' + f(left(CO.cands[bad])) + ')'), 3500); ins[bad].focus(); beep(false); return; }
+      if (!recs.length) { toast('ใส่จำนวนที่ออก'); if (CO.cands.length === 1) ins[0].focus(); return; }
+      if (recs.length > 100) { toast('ตัดออกได้ครั้งละไม่เกิน 100 ช่อง', 3000); return; }
+      var btn = this; btn.disabled = true; Array.prototype.forEach.call(ins, function (x) { x.disabled = true; });
+      api('saveCountOuts', recs, S.user).then(function (d) {
+        setKdCount(d); kdRefreshViews(); beep(true); toast('📤 ตัดออก ' + recs[0].part + ' −' + f(Math.round(tot * 1e6) / 1e6) + (recs.length > 1 ? ' จาก ' + recs.length + ' ช่องแล้ว' : ' จากช่อง ' + recs[0].loc + ' แล้ว'), 3000);
+        CO.p = null; CO.idx = null; if (!$('coQ')) return;
+        el.innerHTML = ''; list(); $('coQ').value = ''; $('coQ').focus();
+      }, function (err) {
+        btn.disabled = false; Array.prototype.forEach.call(ins, function (x, i) { x.disabled = left(CO.cands[i]) <= 0; });
+        beep(false); toast(err.message, 3500);
+      });
     };
   }
   function go(raw) {
     raw = String(raw || '').trim(); if (!raw) return;
     var p = parseQr(raw); p.part_code = String(p.part_code || '').trim(); if (p.format === 'text') p.part_code = p.part_code.toUpperCase();
-    CO.p = p; CO.pick = -1; pick();
+    if (p.format === 'text' && !cands(p).length) { // ไม่ใช่รหัสเต็ม → ค้นหา · เจอตัวเดียวเลือกให้เลย
+      var h = find(raw); if (h.length !== 1) { suggest(raw, true); return; }
+      p.part_code = h[0].part; p.qr_raw = '';
+    }
+    choose(p);
   }
   if ($('coQ')) {
-    $('coQ').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); go(this.value); } };
+    $('coQ').oninput = function () { var v = this.value; clearTimeout(coT); coT = setTimeout(function () { if ($('coQ') && $('coQ').value === v) suggest(v); }, 250); };
+    $('coQ').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(coT); go(this.value); } };
     $('coCam').onclick = function () { openCameraScanner(function (raw) { openCountOut(raw); }, { onClose: function () { openCountOut(); } }); };
     if (scanRaw) { $('coQ').value = scanRaw; go(scanRaw); }
     else setTimeout(function () { if ($('coQ')) $('coQ').focus(); }, 50);
