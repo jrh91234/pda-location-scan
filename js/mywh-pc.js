@@ -51,7 +51,7 @@ function mpTopics(w, d, ww, mv) {
     return out;
   }
   function boxes(L) { return L.map(function (it) { var q = kdNum(it.qty); return [mpLocs([it.loc]), mpPart(it.part), mpT(it.lot), q == null ? mpT('', 'r') : mpN(q, it.unit), mpT(it.by)]; }); }
-  var nOut = Object.keys(d.outside).filter(function (c) { return c !== 'Public area'; }).sort(), T = 'งานที่ต้องทำ', R = 'รอเบิก', bin = 'ช่อง', box = 'กล่อง';
+  var nOut = Object.keys(d.outside).filter(function (c) { return c !== 'Public area'; }).sort(), T = 'งานในแอป', G = 'งานใน Kingdee', R = 'รอเบิก', kj = mwkData(w, d), bin = 'ช่อง', box = 'กล่อง';
   var boxCols = [['ช่อง'], ['รหัส / ชื่อ'], ['Lot'], ['ยอด', 1], ['ผู้บันทึก']];
   var moCols = function (h) { return [['รหัส / ชื่อ'], [h], ['รอเบิก', 1], ['ในคลังนี้', 1], ['สถานะ'], ['ช่อง']]; };
   return [
@@ -65,6 +65,15 @@ function mpTopics(w, d, ww, mv) {
     { k: 'apponly', g: T, title: 'แอปมี แต่ Kingdee ไม่มี', desc: 'ของอาจออกไปแล้วแต่ยังไม่ได้กดเอาออก หรือ Kingdee ยังไม่ได้รับเข้า', n: d.appOnly.length, u: bin, cols: [['ช่อง'], ['รหัส / ชื่อ'], ['ยอดในแอป', 1]], rows: locPart(d.A, d.appOnly) },
     { k: 'noqty', g: T, title: 'กล่องไม่มียอด', desc: 'ใส่ยอดให้ครบ ระบบถึงเทียบ / ตัดตาม Kingdee ให้ได้', n: d.noQty.length, u: box, cols: boxCols, rows: boxes(d.noQty) },
     { k: 'nolot', g: T, title: 'กล่องไม่มี Lot', desc: 'ไม่มี Lot = ตัดตาม Lot ไม่ได้', n: d.noLot.length, u: box, cols: boxCols, rows: boxes(d.noLot) },
+    { k: 'kpub', g: G, title: 'ของยังไม่ระบุช่อง', desc: d.cells.length && !/defective|scrap/i.test(w) ? 'ของคลังนี้ที่ใน Kingdee ยังอยู่ Public area ควรโอนเข้าช่องจริงใน Kingdee' : 'คลังนี้ไม่ได้เก็บตามช่องบนผัง จึงไม่นับเป็นงาน', n: kj.pub.length, u: 'รายการ', cols: [['รหัส / ชื่อ'], ['Spec'], ['Lot'], ['ยอด Kingdee', 1]],
+      rows: kj.pub.map(function (r) { return [mpPart(r[1], r[5]), mpT(r[6]), mpT(r[2]), mpN(r[3], r[4])]; }) },
+    { k: 'kpost', g: G, title: 'จ่ายแล้ว ยังไม่ตัด', desc: 'ใบเบิกที่จ่ายของแล้ว แต่ระบบตัดจ่ายใน Kingdee ไม่สำเร็จ และใบสั่งผลิตยังเบิกไม่ครบ ควรตรวจแล้วตัดใน Kingdee', n: kj.post.length, u: 'ใบ', wait: ww.reqWait || ww.moWait, cols: [['ใบเบิก'], ['ใบสั่งผลิต'], ['รหัส / ชื่อ'], ['จำนวน', 1], ['ช่องที่จ่าย'], ['สาเหตุ']],
+      rows: kj.post.map(function (r) { return [{ t: r.id, h: '<div class="mp-doc">' + esc(r.id) + '<small>' + [r.by, r.at ? fmtWhen(r.at) : ''].filter(String).map(esc).join(' · ') + '</small></div>' }, { t: r.mo, h: '<div class="mp-doc">' + esc(r.mo) + '</div>' }, mpPart(r.part, r.name), mpN(r.q, bomUnit(r.part) || r.unit),
+        mpLocs(r.locs.map(function (l) { return l.loc; }).filter(function (l, i, a) { return a.indexOf(l) === i; })), { t: r.why, h: '<span title="' + esc(r.why) + '">' + esc(mwwWhy(r.why)) + '</span>' }]; }) },
+    { k: 'kdraft', g: G, title: 'ใบสั่งผลิตรออนุมัติ', desc: 'ใบที่กำหนดให้เบิกจากคลังนี้ แต่รายการวัตถุดิบใน Kingdee ยังไม่อนุมัติ (Draft / Submitted) จึงยังเบิกไม่ได้', n: kj.draft.length, u: 'ใบ', wait: ww.moWait, cols: [['ใบสั่งผลิต'], ['ผลิต'], ['สถานะ'], ['วัตถุดิบที่ต้องใช้']],
+      rows: kj.draft.map(function (e) { return [{ t: e.mo, h: '<div class="mp-doc">' + esc(e.mo) + '<small>' + esc(e.dept.replace(/ Production Line$/i, '')) + '</small></div>' }, mpPart(e.prod, e.prodName), mpT(e.st === 'Draft' ? 'ร่าง (Draft)' : 'ส่งแล้ว รออนุมัติ'),
+        { t: e.list.map(function (r) { return r.part + ' × ' + r.q; }).join(', '), h: e.list.slice(0, 3).map(function (r) { return '<div>' + esc(r.part) + ' <b>' + kdFmt(r.q) + '</b> <span class="mp-u">' + esc(r.unit) + '</span></div>'; }).join('') + (e.list.length > 3 ? '<small>… อีก ' + (e.list.length - 3) + ' รหัส</small>' : '') }]; }),
+      xls: function () { return [].concat.apply([], kj.draft.map(function (e) { return e.list.map(function (r) { return { 'ใบสั่งผลิต': e.mo, 'แผนก': e.dept, 'ผลิต': e.prod, 'ชื่อที่ผลิต': e.prodName, 'สถานะ': e.st, 'รหัส': r.part, 'ชื่อ': r.name, 'ต้องใช้': r.q, 'หน่วย': r.unit }; }); })); } },
     { k: 'wmo', g: R, title: 'ใบสั่งผลิตเบิกไม่ครบ', desc: 'ใบที่อนุมัติแล้วและกำลังผลิต เฉพาะรหัสที่ยังมีของในคลังนี้ · ยอดในคลังเป็นยอดรวมของรหัส ไม่ได้กันไว้ให้ใบใดใบหนึ่ง', n: ww.mo.length, u: 'รหัส', wait: ww.moWait, cols: moCols('ใบสั่งผลิต'), seg: 'mo',
       rows: mpShortFirst(ww.mo).map(function (e) { return [mpPart(e.part, e.name), mpDocs(e, function (r) { var dp = esc(r.dept.replace(/ Production Line$/i, ''));
         return e.list.length > 1 ? '<div class="mp-doc">' + esc(r.mo) + ' <span class="mp-u" title="' + dp + '">รอ ' + kdFmt(r.q) + '</span></div>' : '<div class="mp-doc">' + esc(r.mo) + '<small>' + dp + '</small></div>'; }), mpN(e.q, e.unit), mpN(e.have, e.unit), mpStatus(e), mpLocs(e.locs)]; }),
@@ -105,7 +114,8 @@ function renderMyWhPcBody() {
   var d = mwData(w), ww = mwwData(w, d), mv = mwMoves(w, d), tp = mpTopics(w, d, ww, mv);
   var free = d.cells.length - d.used, pct = d.cells.length ? Math.floor(d.used * 100 / d.cells.length) : 0, by = {};
   tp.forEach(function (t) { by[t.k] = t; });
-  var tasks = tp.filter(function (t) { return t.g === 'งานที่ต้องทำ'; }), nTask = tasks.reduce(function (s, t) { return s + t.n; }, 0), top = tasks.slice().sort(function (a, b) { return b.n - a.n; })[0];
+  var tasks = tp.filter(function (t) { return t.g === 'งานในแอป'; }), nApp = tasks.reduce(function (s, t) { return s + t.n; }, 0);
+  var kdT = tp.filter(function (t) { return t.g === 'งานใน Kingdee'; }), nKdT = kdT.reduce(function (s, t) { return s + t.n; }, 0), kdW = kdT.some(function (t) { return t.wait; });
   var nShort = ww.mo.filter(function (e) { return e.q > e.have + 0.001; }).length, nKd = mv.filter(function (m) { return m.src === 'kd'; }).length;
   $('mpSub').textContent = (kdPubWhShort(w) !== w ? w + ' · ' : '') + 'Kingdee ' + kdFmt(d.kdRows.length) + ' รายการ · ' + kdFmt(d.nParts) + ' รหัส' + (d.nPub ? ' · Public area ' + kdFmt(d.nPub) + ' รายการ' : '');
 
@@ -130,13 +140,13 @@ function renderMyWhPcBody() {
   el.innerHTML = '<div class="mp-kpis">' +
       (d.cells.length ? kpi('พื้นที่ใช้แล้ว', pct + '%', kdFmt(d.used) + ' จาก ' + kdFmt(d.cells.length) + ' ช่อง', '<div class="mp-pb"><i style="width:' + pct + '%"></i></div>' + (free ? '<button type="button" class="mp-link" id="mwFree">ว่าง ' + kdFmt(free) + ' ช่อง</button>' : '<p>เต็มทุกช่อง</p>'))
         : kpi('พื้นที่ใช้แล้ว', '—', '', '<p>คลังนี้ยังไม่ได้กำหนดช่องบนผัง</p>')) +
-      kpi('งานที่ต้องทำ', kdFmt(nTask), '', '<p>' + (nTask ? 'มากที่สุด: ' + top.title + ' ' + kdFmt(top.n) + ' ' + top.u : 'ไม่มีงานค้าง') + '</p>') +
+      kpi('งานที่ต้องทำ', kdFmt(nApp + nKdT) + (kdW ? '…' : ''), '', '<p>ในแอป ' + kdFmt(nApp) + ' · ใน Kingdee ' + kdFmt(nKdT) + (kdW ? '…' : '') + '</p>') +
       kpi('ใบสั่งผลิตรอเบิก (' + (MWW.all ? 'ทั้งหมด' : MWW_DAYS + ' วัน') + ')', ww.moWait ? '…' : kdFmt(ww.mo.length), 'รหัส', '<p' + (nShort ? ' class="bad"' : '') + '>' + (ww.moWait ? mpWait(ww.moWait) : nShort ? 'ของไม่พอ ' + kdFmt(nShort) + ' รหัส' : 'ของพอทุกรหัส') + '</p>') +
       kpi('ความเคลื่อนไหว' + (MW.range === 'today' ? 'วันนี้' : ' 7 วัน'), by.moves.wait ? '…' : kdFmt(mv.length), '', '<p>Kingdee ' + kdFmt(nKd) + ' · แอป ' + kdFmt(mv.length - nKd) + '</p>') +
     '</div><div class="mp-main"><nav class="mp-card mp-side" aria-label="หัวข้อ">' +
-      '<h2>งานที่ต้องทำ</h2>' + tasks.filter(function (t) { return t.n; }).map(nav).join('') +
+      '<h2>งานในแอป</h2>' + tasks.filter(function (t) { return t.n; }).map(nav).join('') +
       (zero.length ? '<button type="button" class="mp-nav zero" id="mpZero" aria-expanded="' + showZero + '"><span>ไม่มีปัญหา ' + zero.length + ' หัวข้อ</span><b>' + (showZero ? '▴' : '▾') + '</b></button>' + (showZero ? zero.map(nav).join('') : '') : '') +
-      ['รอเบิก', 'ประวัติ'].map(function (g) { return '<h2>' + g + '</h2>' + tp.filter(function (t) { return t.g === g; }).map(nav).join(''); }).join('') +
+      ['งานใน Kingdee', 'รอเบิก', 'ประวัติ'].map(function (g) { return '<h2>' + g + '</h2>' + tp.filter(function (t) { return t.g === g; }).map(nav).join(''); }).join('') +
     '</nav><section class="mp-card mp-panel"><div class="mp-head"><div><h2>' + esc(cur.title) + ' <span>' + (cur.wait ? '' : kdFmt(cur.n) + ' ' + cur.u) + '</span></h2><p>' + esc(cur.desc) + '</p></div>' +
       '<div class="mp-act">' + (cur.seg === 'mo' ? seg('mo', MWW.all ? 'all' : '', [['', MWW_DAYS + ' วัน'], ['all', 'ทั้งหมด']]) : cur.seg === 'range' ? seg('range', MW.range, [['today', 'วันนี้'], ['7d', '7 วัน']]) : '') +
       '<button type="button" class="btn small" id="mpXls"' + (rows.length ? '' : ' disabled') + '>Excel</button></div></div>' +

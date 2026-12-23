@@ -183,17 +183,62 @@ function mwwLoad(force) {
 // ใบเบิกที่ยังไม่จ่าย (ไม่อ่านส่วนอื่นของไฟล์)
 function mwwReqRows(d) {
   if (!Array.isArray(d.items)) throw new Error('รูปแบบไฟล์เปลี่ยน');
-  return d.items.filter(function (x) { return x.status === 'pending' && !x.deleted; }).map(function (x) {
-    var m = /^(\d\d?)\/(\d\d?)\/(\d{4}) (\d\d?:\d\d(:\d\d)?)/.exec(x.requestedAt || x.requestDate || '');
+  function at(t) { var m = /^(\d\d?)\/(\d\d?)\/(\d{4}) (\d\d?:\d\d(:\d\d)?)/.exec(t || ''); return m ? m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2) + ' ' + (m[4].charAt(1) === ':' ? '0' : '') + m[4] : ''; }
+  var out = d.items.filter(function (x) { return x.status === 'pending' && !x.deleted; }).map(function (x) {
     return { part: String(x.materialCode || '').trim(), name: x.materialName || '', q: Number(x.requestQty) || 0, unit: x.unit || '', mo: x.moNumber || '', id: x.reqId || '', by: x.requesterName || '',
-      at: m ? m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2) + ' ' + (m[4].charAt(1) === ':' ? '0' : '') + m[4] : '' };
+      at: at(x.requestedAt || x.requestDate) };
   });
+  // จ่ายของแล้ว แต่ระบบตัดจ่ายใน Kingdee ให้ไม่สำเร็จ (ไม่มีเลขใบโอน) → ต้องมีคนไปทำใน Kingdee
+  out.post = d.items.filter(function (x) { return x.status === 'issued' && !x.deleted && !x.kingdeeTransferDoc && /^ข้าม/.test(x.kingdeeTransferStatus || ''); }).map(function (x) {
+    return { part: String(x.materialCode || '').trim(), name: x.materialName || '', q: Number(x.requestQty) || 0, unit: x.unit || '', mo: x.moNumber || '', id: x.reqId || '', by: x.issuerName || '', at: at(x.issuedAt || x.requestedAt),
+      why: String(x.kingdeeTransferStatus), onHand: String(x.onHandLocation || ''),
+      locs: (Array.isArray(x.locations) ? x.locations : []).map(function (l) { return { loc: String(l.location || '').trim(), lot: String(l.lot || '').trim() }; }).filter(function (l) { return l.loc; }) };
+  });
+  return out;
+}
+// สาเหตุที่ตัดจ่ายใน Kingdee ไม่สำเร็จ (ข้อความจากระบบเป็นภาษาเทคนิค → สรุปสั้น)
+function mwwWhy(s) {
+  if (/ไม่พบ Storage Bin/.test(s)) return 'ไม่พบของในช่องที่จ่าย';
+  if (/ไม่พอ/.test(s)) return 'ยอดใน Kingdee ไม่พอ';
+  if (/timed? ?out|protocolTimeout/i.test(s)) return 'ระบบตอบช้าเกินเวลา';
+  if (/ไม่พบปุ่ม|บันทึก\/อนุมัติไม่สำเร็จ/.test(s)) return 'บันทึก / อนุมัติใบไม่สำเร็จ';
+  return s.replace(/^ข้าม\s*(\([^)]*\))?:?\s*/, '').slice(0, 60) || 'ไม่ทราบสาเหตุ';
+}
+// ใบเบิกที่จ่ายแล้วเป็นของคลังไหน: ยอด Kingdee ของช่องที่จ่าย → ข้อมูลช่องตอนเบิก → คลังของช่องบนผัง
+function mwwPostWhs(r) {
+  var out = {};
+  r.locs.forEach(function (l) {
+    var w = '';
+    (KD.rows || []).concat(KD.pub || []).some(function (k) { if (k[0] === l.loc && k[1] === r.part && (!l.lot || k[2] === l.lot)) { w = k[7]; return true; } return false; });
+    if (!w) r.onHand.split('|').some(function (t) { var m = /^\s*(.+?) \((.+)\)\s*$/.exec(t); if (m && m[1] === l.loc && !/defective|scrap/i.test(m[2])) { w = m[2]; return true; } return false; });
+    w = w || whOf(l.loc); if (w) out[w] = 1;
+  });
+  return out;
+}
+// งานที่ต้องทำใน Kingdee ของคลัง w: ของยังไม่ระบุช่อง · จ่ายแล้วแต่ยังไม่ตัด · ใบสั่งผลิตรออนุมัติ
+function mwkData(w, d) {
+  var open = {}, mos = {}, draft = [];
+  (MWW.mo.rows || []).forEach(function (r) { open[r.mo + '|' + r.part] = 1; });
+  ((MWW.mo.rows || {}).draft || []).forEach(function (r) {
+    if (r.wh !== w) return;
+    var e = mos[r.mo]; if (!e) { e = mos[r.mo] = { mo: r.mo, dept: r.dept, prod: r.prod, prodName: r.prodName, st: r.st, list: [] }; draft.push(e); }
+    e.list.push(r);
+  });
+  return {
+    pub: d.cells.length && !/defective|scrap/i.test(w) ? (KD.pub || []).filter(function (r) { return r[7] === w; }).sort(function (a, b) { return a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : a[2] < b[2] ? -1 : 1; }) : [],
+    // ใบสั่งผลิตยังเบิกไม่ครบเท่านั้น (ครบ / ปิดแล้ว = มีคนตัดใน Kingdee เองไปแล้ว)
+    post: ((MWW.req.rows || {}).post || []).filter(function (r) { return open[r.mo + '|' + r.part] && mwwPostWhs(r)[w]; }).sort(function (a, b) { return a.at < b.at ? 1 : -1; }),
+    draft: draft.sort(function (a, b) { return a.mo < b.mo ? 1 : -1; })
+  };
 }
 // ใบสั่งผลิตที่อนุมัติแล้วและกำลังทำ · รอเบิก = ต้องใช้ − ที่ได้ไปแล้ว (เบิกตามใบ หรือโอนตรง ZJDB แล้วแต่อันไหนมากกว่า)
 function mwwMoRows(d) {
   var ix = {}, out = []; (d.fields || []).forEach(function (f, i) { ix[f] = i; });
-  ['moNumber', 'docStatus', 'taskStatus', 'materialCode', 'demandQty', 'ppbomIssuedQty', 'directTransferQty'].forEach(function (f) { if (ix[f] == null) throw new Error('รูปแบบไฟล์เปลี่ยน'); });
+  ['moNumber', 'docStatus', 'taskStatus', 'materialCode', 'demandQty', 'ppbomIssuedQty', 'directTransferQty', 'issuingWarehouse'].forEach(function (f) { if (ix[f] == null) throw new Error('รูปแบบไฟล์เปลี่ยน'); });
+  out.draft = [];
   (d.rows || []).forEach(function (r) {
+    if (/^(Draft|Submitted)$/.test(r[ix.docStatus]) && r[ix.taskStatus] !== 'Complete') out.draft.push({ mo: r[ix.moNumber], dept: r[ix.department] || '', prod: r[ix.productCode] || '', prodName: r[ix.productName] || '', st: r[ix.docStatus],
+      part: String(r[ix.materialCode] || '').trim(), name: r[ix.materialName] || '', q: Number(r[ix.demandQty]) || 0, unit: r[ix.unit] || '', wh: r[ix.issuingWarehouse] || '' });
     if (r[ix.docStatus] !== 'Approved' || !/^(Start|Partially Completed)$/.test(r[ix.taskStatus])) return;
     var need = Number(r[ix.demandQty]) || 0, got = Math.max(Number(r[ix.ppbomIssuedQty]) || 0, Number(r[ix.directTransferQty]) || 0), q = Math.round((need - got) * 1000) / 1000;
     if (q <= 0) return;
