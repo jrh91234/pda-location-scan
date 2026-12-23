@@ -1721,3 +1721,7 @@ body.tv-mode .side-split { display: none !important; }
 .u-whs { margin: 8px 0; }
 .u-whs-list { display: flex; flex-direction: column; gap: 2px; max-height: 32vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin-top: 4px; }
 @media (min-width: 1000px) { main.view-mywh { max-width: 1180px; } }
+
+.mw-src { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 6px; padding: 1px 6px; vertical-align: middle; }
+.mw-src.kd { background: #e8f0fe; color: #1a56c4; }
+.mw-src.app { background: #e6f6ea; color: #1e7a37; }

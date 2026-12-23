@@ -3,7 +3,7 @@
 // ภาพรวม · งานที่ต้องทำ (ผิดคลัง / ยอดไม่ตรง / กล่องไม่มี Lot-ยอด / ของคลังนี้อยู่นอกช่องคลัง) · ความเคลื่อนไหว Kingdee · ค้นหาของในคลัง
 // ขั้นแรก = ดูอย่างเดียว (ทุกคนเลือกดูคลังอื่นได้) · แตะช่อง → เปิดผัง Kingdee ที่ช่องนั้น (กรองคลังนี้)
 // โหลดหลัง app.js → ใช้ข้อมูลเดียวกับแท็บ Kingdee: KD.rows / MAP.items / KDM.moves / HT.whs
-var MW = { wh: store('pda_mywh_sel') || '', range: store('pda_mywh_range') === 'all' ? 'all' : 'today', q: '', open: {}, sig: '', tick: 0, loadAt: 0 };
+var MW = { wh: store('pda_mywh_sel') || '', range: store('pda_mywh_range') === '7d' ? '7d' : 'today', ev: null, evKey: '', evLoading: '', kd7: null, kd7Key: '', kd7Loading: '', q: '', open: {}, sig: '', tick: 0, loadAt: 0 };
 
 // คลังที่ผู้ใช้คนนี้รับผิดชอบ (จากทะเบียนผู้ใช้)
 function myWhs() {
@@ -47,15 +47,16 @@ function mwLoad(force) {
   MW.loadAt = Date.now();
   if (!KD.rows.length) loadKd(true); else kdCheck();
   htLoad(force);
-  if (apiUrl()) { loadMap(false, true); loadKdMoves(); }
+  if (apiUrl()) { loadMap(false, true); loadKdMoves(); mwLoadMoves(true); }
 }
 setInterval(function () {
   if (S.view !== 'mywh' || document.visibilityState === 'hidden') return;
   mwLoad(false);
-  var sig = [mwPick(), KD.snapshotAt, KD.rows.length, MAP.itemsSig, MAP.items.length, KDM.loadedAt, HT.at, S.recent.length, (USERS.list.users || []).length].join('|');
+  var sig = mwSig();
   if (sig !== MW.sig) renderMyWhBody();
 }, 3000);
 
+function mwSig() { return [mwPick(), KD.snapshotAt, KD.rows.length, MAP.itemsSig, MAP.items.length, KDM.loadedAt, HT.at, S.recent.length, (USERS.list.users || []).length, MW.evAt || 0, MW.kd7Key].join('|'); }
 // คำนวณทุกอย่างของคลัง w
 function mwData(w) {
   var cells = (window.LOCATIONS || []).filter(function (c) { return whOf(c) === w; }), set = {};
@@ -95,27 +96,84 @@ function mwData(w) {
     wrong: wrong, mis: mis, diff: diff, kdOnly: kdOnlyC, appOnly: appOnlyC, noLot: noLot, noQty: noQty, K: K, A: A };
 }
 
+// ช่วงเวลา: วันนี้ / 7 วัน (วันทำงานเริ่ม 08:00)
+function mwBounds() {
+  var to = workDay(), from = MW.range === '7d' ? kdmAddDay(to, -6) : to;
+  return { from: from, to: to, since: from + ' 08:00:00', until: kdmAddDay(to, 1) + ' 08:00:00', key: MW.range + '|' + from + '|' + to };
+}
+// โหลดความเคลื่อนไหวในแอป (Log) + Kingdee 7 วัน · ทุกคลังในคำขอเดียว แล้วกรองที่หน้าเว็บ
+function mwLoadMoves(force) {
+  if (!apiUrl()) return;
+  var bd = mwBounds();
+  if (force || (MW.evKey !== bd.key && MW.evLoading !== bd.key)) {
+    MW.evLoading = bd.key;
+    api('getLocationEvents', { dateFrom: bd.from, dateTo: bd.to }).then(function (d) {
+      if (MW.evLoading !== bd.key) return;
+      MW.evLoading = ''; MW.ev = d.events || []; MW.evKey = bd.key; MW.evAt = Date.now(); if (S.view === 'mywh') renderMyWhBody();
+    }, function () { MW.evLoading = ''; });
+  }
+  if (MW.range === '7d' && (force || (MW.kd7Key !== bd.key && MW.kd7Loading !== bd.key))) {
+    MW.kd7Loading = bd.key;
+    api('getKingdeeMoves', { since: bd.since, until: bd.until, limit: 3000 }).then(function (d) {
+      if (MW.kd7Loading !== bd.key) return;
+      MW.kd7Loading = ''; MW.kd7 = d.moves || []; MW.kd7Key = bd.key; if (S.view === 'mywh') renderMyWhBody();
+    }, function () { MW.kd7Loading = ''; });
+  }
+}
+// รวมความเคลื่อนไหวของคลัง: 📊 ทำผ่าน Kingdee + 📱 ทำผ่านแอป · ใหม่ก่อน
+// รายการที่ระบบหักให้อัตโนมัติตาม Kingdee (ผู้ทำ = Kingdee (อัตโนมัติ)) ไม่แสดงซ้ำ — มีรายการ Kingdee อยู่แล้ว
 function mwMoves(w, d) {
   var pl = {}; d.kdRows.forEach(function (r) { pl[r[1] + '|' + r[2]] = 1; });
-  var today = workDay(), noBins = !d.cells.length;
-  return (KDM.moves || []).filter(function (m) {
-    if (MW.range === 'today' && workShiftDate(m[0]) !== today) return false;
-    if (d.set[m[4]] || d.set[m[5]]) return true;
-    return noBins && pl[m[2] + '|' + m[3]]; // คลังที่ยังไม่ได้กำหนดช่อง → ดูจากรหัส+Lot ที่ Kingdee บอกว่าเป็นของคลังนี้
+  var bd = mwBounds(), noBins = !d.cells.length, out = [];
+  var kd = MW.range === '7d' ? (MW.kd7Key === bd.key ? MW.kd7 : null) : KDM.moves;
+  (kd || []).forEach(function (m) {
+    if (m[0] < bd.since || m[0] >= bd.until) return;
+    if (!(d.set[m[4]] || d.set[m[5]] || (noBins && pl[m[2] + '|' + m[3]]))) return;
+    out.push({ src: 'kd', at: m[0], type: m[1], part: m[2], lot: m[3], from: m[4], to: m[5], q: m[6], unit: m[7], name: m[8] });
   });
+  (MW.evKey === bd.key ? MW.ev : []).forEach(function (e) {
+    if (/^kingdee/i.test(e.by || '') || isTestUser(e.by)) return;
+    if (!(d.set[e.from] || d.set[e.to])) return;
+    out.push({ src: 'app', at: e.at, ev: e.ev, part: e.part, from: e.from, to: e.to, qf: e.qf, qt: e.qt, unit: e.unit, by: e.by });
+  });
+  out.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
+  out.loading = (MW.range === '7d' && MW.kd7Key !== bd.key) || (apiUrl() && MW.evKey !== bd.key);
+  return out;
+}
+function mwMoveHtml(m) {
+  var src = m.src === 'kd' ? '<span class="mw-src kd">📊 Kingdee</span>' : '<span class="mw-src app">📱 แอป</span>';
+  var where = m.from && m.to && m.from !== m.to ? '<span class="loc-pill">' + esc(m.from) + '</span> → <span class="loc-pill">' + esc(m.to) + '</span>'
+    : '<span class="loc-pill">' + esc(m.to || m.from) + '</span>';
+  var what, sub;
+  if (m.src === 'kd') {
+    var t = KDM_TYPE[m.type] || ['•', m.type], sign = m.type === 'in' ? '+' : m.type === 'out' ? '−' : '';
+    what = t[0] + ' <b>' + t[1] + ' ' + sign + kdFmt(m.q) + '</b> <span class="small muted">' + esc(m.unit || '') + '</span>';
+    sub = esc(m.part) + (m.lot ? ' · Lot ' + esc(m.lot) : '') + ((m.name || (bomInfo(m.part) || {}).name) ? ' · ' + esc(m.name || bomInfo(m.part).name) : '');
+  } else {
+    var lab = MAP_EV[m.ev] || esc(m.ev), qty = '';
+    if (m.qf !== '' && m.qt !== '' && m.qf != null && m.qt != null && m.qf !== m.qt) qty = ' ' + kdFmt(m.qf) + ' → ' + kdFmt(m.qt);
+    else if (m.qt !== '' && m.qt != null) qty = ' ' + kdFmt(m.qt); else if (m.qf !== '' && m.qf != null) qty = ' ' + kdFmt(m.qf);
+    what = '<b>' + lab + qty + '</b> <span class="small muted">' + esc(m.unit || '') + '</span>';
+    sub = esc(m.part) + ((bomInfo(m.part) || {}).name ? ' · ' + esc(bomInfo(m.part).name) : '') + (m.by ? ' · 👤 ' + esc(m.by) : '');
+  }
+  return '<button type="button" class="find-item mw-mv" data-mwloc="' + esc(m.to || m.from) + '"><span class="find-main">' +
+    '<span class="find-top">' + src + ' ' + where + ' ' + what + '</span>' +
+    '<span class="find-sub">' + sub + '</span>' +
+    '<span class="find-sub muted">' + esc(fmtWhen(m.at)) + ' · ' + esc(agoText(m.at)) + '</span></span></button>';
 }
 
 function renderMyWhBody() {
   var el = $('mwBody'); if (!el) return;
   var w = mwPick();
-  MW.sig = [w, KD.snapshotAt, KD.rows.length, MAP.itemsSig, MAP.items.length, KDM.loadedAt, HT.at, S.recent.length, (USERS.list.users || []).length].join('|');
+  MW.sig = mwSig();
   if (!w) { el.innerHTML = ''; return; }
   if (!KD.rows.length) { el.innerHTML = '<section class="card center muted">กำลังโหลดยอด Kingdee…</section>'; return; }
   var d = mwData(w), fmt = function (n) { return Number(n).toLocaleString('en-US'); };
   var free = d.cells.length - d.used, pct = d.cells.length ? Math.floor(d.used * 100 / d.cells.length) : 0;
   var nOut = Object.keys(d.outside).filter(function (c) { return c !== 'Public area'; });
-  var mv = mwMoves(w, d), nm = { in: 0, out: 0, move: 0, flag: 0 };
-  mv.forEach(function (m) { nm[m[1]] = (nm[m[1]] || 0) + 1; if (m[9] === 'kd_only') nm.flag++; });
+  mwLoadMoves(false);
+  var mv = mwMoves(w, d), nm = { kd: 0, app: 0 };
+  mv.forEach(function (m) { nm[m.src]++; });
 
   // งานที่ต้องทำ: [key, ไอคอน, หัวข้อ, คำอธิบาย, รายการ [{loc, html}]]
   var tasks = [
@@ -147,7 +205,7 @@ function renderMyWhBody() {
         '<div class="kd-cap-bar"><i style="width:' + pct + '%"></i></div>'
         : '<div class="small muted">คลังนี้ยังไม่ได้กำหนดช่องบนผัง (แอดมิน: แท็บ Kingdee → 📏 ความสูง / 🏭 คลังช่อง) — สรุปจากยอด Kingdee อย่างเดียว</div>') +
       '<div class="small">📦 Kingdee: <b>' + fmt(d.kdRows.length) + '</b> รายการ · <b>' + fmt(d.nParts) + '</b> รหัส' + (d.nPub ? ' · Public area ' + d.nPub + ' รายการ' : '') +
-        ' · ความเคลื่อนไหว' + (MW.range === 'today' ? 'วันนี้' : 'ล่าสุด') + ' 🟢 ' + nm.in + ' · 🔴 ' + nm.out + ' · 🟠 ' + nm.move + '</div>' +
+        ' · ความเคลื่อนไหว' + (MW.range === 'today' ? 'วันนี้' : ' 7 วัน') + ' 📊 Kingdee ' + nm.kd + ' · 📱 แอป ' + nm.app + '</div>' +
       (d.cells.length ? '<div class="actions"><button type="button" class="btn small" id="mwMap">🗺 เปิดผัง Kingdee คลังนี้</button>' + (free ? '<button type="button" class="btn small" id="mwFree">🟩 ช่องว่าง ' + free + ' ช่อง</button>' : '') + '</div>' : '') +
     '</section>' +
     '<section class="card"><div class="sec-title"><span>📝 งานที่ต้องทำ ' + (nTask ? '<b class="mw-badge">' + nTask + '</b>' : '✅') + '</span><span class="small muted">แตะช่อง → เปิดในผัง</span></div>' +
@@ -160,17 +218,16 @@ function renderMyWhBody() {
           }).join('') + (list.length > lim ? '<div class="small muted">… อีก ' + (list.length - lim) + ' รายการ</div>' : '') + '</div>' : '') + '</div>';
       }).join('') +
     '</section>' +
-    '<section class="card"><div class="sec-title"><span>📈 ความเคลื่อนไหว Kingdee ของคลังนี้</span>' +
-      '<span class="seg mw-rg"><button type="button" data-mwr="today" class="' + (MW.range === 'today' ? 'active' : '') + '">วันนี้</button><button type="button" data-mwr="all" class="' + (MW.range === 'all' ? 'active' : '') + '">ล่าสุดทั้งหมด</button></span></div>' +
-      (nm.flag ? '<div class="small"><span class="kdm-flag">ไม่ได้สแกน ' + nm.flag + '</span> <span class="muted">= Kingdee มีรายการ แต่ยังไม่มีใครสแกนในแอป</span></div>' : '') +
-      '<div class="find-list mw-moves">' + (mv.length ? mv.slice(0, MW.more ? 300 : 30).map(function (m) { return kdmRowHtml(m); }).join('') : '<div class="empty-list muted">' + (KDM.loadedAt ? 'ไม่มีความเคลื่อนไหว' : 'กำลังโหลด…') + '</div>') + '</div>' +
+    '<section class="card"><div class="sec-title"><span>📈 ความเคลื่อนไหวของคลังนี้</span>' +
+      '<span class="seg mw-rg"><button type="button" data-mwr="today" class="' + (MW.range === 'today' ? 'active' : '') + '">วันนี้</button><button type="button" data-mwr="7d" class="' + (MW.range === '7d' ? 'active' : '') + '">7 วัน</button></span></div>' +
+      '<div class="small muted"><span class="mw-src kd">📊 Kingdee</span> = ยอดใน Kingdee เปลี่ยน · <span class="mw-src app">📱 แอป</span> = คนทำในแอป (บันทึก / ย้าย / เอาออก / แก้ยอด)</div>' +
+      '<div class="find-list mw-moves">' + (mv.length ? mv.slice(0, MW.more ? 300 : 30).map(mwMoveHtml).join('') : '<div class="empty-list muted">' + (mv.loading ? 'กำลังโหลด…' : 'ไม่มีความเคลื่อนไหว') + '</div>') + '</div>' +
       (mv.length > 30 && !MW.more ? '<button type="button" class="btn small" id="mwMore">ดูเพิ่ม (อีก ' + (mv.length - 30) + ')</button>' : '') +
     '</section>';
 
   Array.prototype.forEach.call(el.querySelectorAll('[data-mwt]'), function (b) { b.onclick = function () { var k = b.getAttribute('data-mwt'); MW.open[k] = !MW.open[k]; renderMyWhBody(); }; });
   Array.prototype.forEach.call(el.querySelectorAll('[data-mwr]'), function (b) { b.onclick = function () { MW.range = b.getAttribute('data-mwr'); store('pda_mywh_range', MW.range); MW.more = 0; renderMyWhBody(); }; });
   Array.prototype.forEach.call(el.querySelectorAll('[data-mwloc]'), function (b) { b.onclick = function () { mwGoCell(b.getAttribute('data-mwloc')); }; });
-  Array.prototype.forEach.call(el.querySelectorAll('.mw-moves [data-kdmloc]'), function (b) { b.onclick = function () { mwGoCell(b.getAttribute('data-kdmloc')); }; });
   if ($('mwMore')) $('mwMore').onclick = function () { MW.more = 1; renderMyWhBody(); };
   if ($('mwMap')) $('mwMap').onclick = function () { mwGoCell(''); };
   if ($('mwFree')) $('mwFree').onclick = function () {
