@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, endCountRound: endCountRound, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getScansSync: getScansSync, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, uploadPhotos: uploadPhotos, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, deactivateTags: deactivateTags, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminSetCountNotes: adminSetCountNotes, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, setRoundPhoto: setRoundPhoto, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges, getLotFirstIn: getLotFirstIn, saveCountOut: saveCountOut, deleteCountOut: deleteCountOut, setRoundSpot: setRoundSpot,
+  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, deactivateTags: deactivateTags, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminSetCountNotes: adminSetCountNotes, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, setRoundPhoto: setRoundPhoto, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges, getLotFirstIn: getLotFirstIn, saveCountOut: saveCountOut, saveCountOuts: saveCountOuts, deleteCountOut: deleteCountOut, setRoundSpot: setRoundSpot,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   getGeofence: getGeofence, setGeofence: setGeofence,
   getUserList: getUserList, userLogin: userLogin, adminListUsers: adminListUsers, adminSaveUser: adminSaveUser, adminDeleteUser: adminDeleteUser, adminSetUsersRequired: adminSetUsersRequired, adminImportUsers: adminImportUsers, adminUserStats: adminUserStats,
@@ -92,7 +92,7 @@ const MAP_WRITE_RE = /^(saveScans|updateQty|updateLocation|outScan|undoOut|delet
 // อ่านจากชีตจริงแค่แถวที่ต่อท้ายใหม่ + แถวที่ถูกแก้ (rd:) แทนการอ่านทั้งชีตทุกคำขอ (60 คนส่งพร้อมกัน = คอขวดหลัก)
 // คำสั่งอื่นที่อาจแก้/ลบแถว → เปลี่ยนรหัสชุด (rg:) = อ่านใหม่ทั้งหมด · แก้ในชีตด้วยมือ → เห็นภายในราว 5 นาที
 const ROWS_SHEETS = ['CountScans', 'CountMarks', 'Photos'], ROWS_TTL = 240000;
-const ROWS_SAFE_RE = /^(saveCountScans|markBinCounted|setCountAdopt|setRoundSpot|saveCountOut|deleteCountOut|updateCountQty|updateCountNote|deleteCountScan)$/; // แค่ต่อท้าย หรือแจ้งแถวที่แก้เอง (rowsCommit_)
+const ROWS_SAFE_RE = /^(saveCountScans|markBinCounted|setCountAdopt|setRoundSpot|saveCountOuts?|deleteCountOut|updateCountQty|updateCountNote|deleteCountScan)$/; // แค่ต่อท้าย หรือแจ้งแถวที่แก้เอง (rowsCommit_)
 let dirtyRows_ = []; // แถวของ CountScans ที่คำขอนี้แก้แต่ยังไม่ได้แจ้ง
 function rowGen_(name) {
   const cache = CacheService.getScriptCache();
@@ -1977,21 +1977,30 @@ function countOuts_(round) {
   return out;
 }
 /** บันทึกตัดยอดออก 1 รายการ · rec = { id, loc, part, lot, qty, unit, qr, note } · id ซ้ำ = ไม่บันทึกซ้ำ */
-function saveCountOut(rec, by) {
-  rec = rec || {};
+function saveCountOut(rec, by) { return saveCountOuts([rec], by); }
+/** ตัดออกหลายช่องในคำขอเดียว (แบ่งขายจากหลายช่อง) · ข้อมูลผิดแม้ช่องเดียว = ไม่บันทึกเลย */
+function saveCountOuts(recs, by) {
   const round = countRound_();
   if (!round || !round.start) throw new Error('ยังไม่ได้เริ่มรอบนับ');
   if (countRoundEnded_(round)) throw new Error('รอบนับนี้จบแล้ว — ตัดยอดเพิ่มไม่ได้');
-  const id = clean_(rec.id, 64), loc = clean_(rec.loc, 40), part = clean_(rec.part, 80), qty = Number(rec.qty);
-  if (!id || !loc || !part) throw new Error('ข้อมูลไม่ครบ');
-  if (!(qty > 0)) throw new Error('จำนวนต้องมากกว่า 0');
   if (!clean_(by, 60)) throw new Error('กรุณาเลือกชื่อผู้ใช้');
+  if (!Array.isArray(recs) || !recs.length) throw new Error('ข้อมูลไม่ครบ');
+  if (recs.length > 100) throw new Error('ตัดออกได้ครั้งละไม่เกิน 100 ช่อง');
+  const at = fmt_(new Date()), rows = recs.map(function (rec) {
+    rec = rec || {};
+    const id = clean_(rec.id, 64), loc = clean_(rec.loc, 40), part = clean_(rec.part, 80), qty = Number(rec.qty);
+    if (!id || !loc || !part) throw new Error('ข้อมูลไม่ครบ');
+    if (!(qty > 0)) throw new Error('จำนวนต้องมากกว่า 0');
+    return [id, String(round.start), at, loc, part, clean_(rec.lot, 60), qty, clean_(rec.unit, 20), clean_(rec.qr, 300), clean_(by, 60), clean_(rec.note, 200), '', ''];
+  });
   const sh = outSheet_(), cache = CacheService.getScriptCache();
-  if (cache.get('co:' + id)) return getCountState();
-  const last = sh.getLastRow();
-  if (last > 1 && sh.getRange(2, 1, last - 1, 1).createTextFinder(id).matchEntireCell(true).findNext()) return getCountState();
-  sh.appendRow([id, String(round.start), fmt_(new Date()), loc, part, clean_(rec.lot, 60), qty, clean_(rec.unit, 20), clean_(rec.qr, 300), clean_(by, 60), clean_(rec.note, 200), '', '']);
-  try { cache.put('co:' + id, '1', 21600); cache.remove('cs:latest'); } catch (e) { /* แคชไม่พร้อม */ }
+  rows.forEach(function (row) {
+    const id = row[0], last = sh.getLastRow();
+    if (cache.get('co:' + id) || (last > 1 && sh.getRange(2, 1, last - 1, 1).createTextFinder(id).matchEntireCell(true).findNext())) return;
+    sh.appendRow(row);
+    try { cache.put('co:' + id, '1', 21600); } catch (e) { /* แคชไม่พร้อม */ }
+  });
+  try { cache.remove('cs:latest'); } catch (e) { /* แคชไม่พร้อม */ }
   return getCountState();
 }
 /** ยกเลิกรายการตัดออก (คนที่บันทึก หรือแอดมิน) */
