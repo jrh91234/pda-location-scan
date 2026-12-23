@@ -58,7 +58,7 @@ setInterval(function () {
   if (sig !== MW.sig) renderMyWhBody();
 }, 3000);
 
-function mwSig() { return [mwPick(), KD.snapshotAt, KD.rows.length, (KD.other || []).length, MAP.itemsSig, MAP.items.length, KDM.loadedAt, HT.at, S.recent.length, (USERS.list.users || []).length, MW.evAt || 0, MW.kd7Key, MWW.req.at, MWW.req.err, MWW.mo.at, MWW.mo.err].join('|'); }
+function mwSig() { return [mwPick(), KD.snapshotAt, KD.rows.length, (KD.other || []).length, MAP.itemsSig, MAP.items.length, KDM.loadedAt, HT.at, S.recent.length, (USERS.list.users || []).length, MW.evAt || 0, MW.kd7Key, MWW.req.at, MWW.req.err, MWW.mo.at, MWW.mo.err, MWW.rep.at, MWW.rep.err].join('|'); }
 // คำนวณทุกอย่างของคลัง w
 function mwData(w) {
   var cells = (window.LOCATIONS || []).filter(function (c) { return whOf(c) === w; }), set = {};
@@ -168,9 +168,12 @@ function mwMoveHtml(m) {
 // ดึงจากไฟล์ของ OnHand-Inventory-Planner (ที่เดียวกับยอด Kingdee) เฉพาะตอนเปิดหน้านี้ · ไฟล์ไม่เปลี่ยน = เบราว์เซอร์ใช้ของเดิม (304)
 // แสดงเฉพาะรหัสที่ยังมีของอยู่ในคลังนี้ · เก็บในหน่วยความจำเฉพาะแถวที่ใช้
 var MWW_BASE = KD_URL.replace(/[^\/]*$/, ''), MWW_TTL = 10 * 60000, MWW_DAYS = 14;
-var MWW = { all: false, req: { file: 'PartRequisitionsSeed.js', rows: null, at: 0, tryAt: 0, err: '' }, mo: { file: 'ProductionMaterialIssueSeed.js', rows: null, at: 0, tryAt: 0, err: '' } };
-function mwwLoad(force) {
-  [['req', mwwReqRows], ['mo', mwwMoRows]].forEach(function (x) {
+var MWW = { all: false, req: { file: 'PartRequisitionsSeed.js', rows: null, at: 0, tryAt: 0, err: '' }, mo: { file: 'ProductionMaterialIssueSeed.js', rows: null, at: 0, tryAt: 0, err: '' },
+  rep: { file: 'ProductionExecutionSeed.js', rows: null, at: 0, tryAt: 0, err: '' } }; // rep = Report / QC / รับเข้า ของใบสั่งผลิต (ไฟล์ใหญ่ → โหลดเฉพาะ PC ตอนเปิดหัวข้อใบสั่งผลิต)
+function mwwLoad(force) { mwwFetch([['req', mwwReqRows], ['mo', mwwMoRows]], force); }
+function mwwLoadRep() { mwwFetch([['rep', mwwRepRows]]); }
+function mwwFetch(files, force) {
+  files.forEach(function (x) {
     var o = MWW[x[0]];
     if (o.busy || (!force && Date.now() - o.tryAt < (o.err ? 60000 : MWW_TTL))) return;
     o.busy = true; o.tryAt = Date.now();
@@ -179,6 +182,13 @@ function mwwLoad(force) {
       o.at = Date.now(); o.err = ''; o.busy = false;
     }).catch(function (e) { o.err = e.message || 'error'; o.busy = false; }).then(function () { if (S.view === 'mywh') renderMyWhBody(); });
   });
+}
+// ใบสั่งผลิต → { r: Report แล้ว, qc: QC อนุมัติ, wh: คลังรับเข้า } (ยอดของสินค้าที่ใบนั้นผลิต ไม่ใช่ของวัตถุดิบ)
+function mwwRepRows(d) {
+  if (!d.executionByMo) throw new Error('รูปแบบไฟล์เปลี่ยน');
+  var out = {}, n = function (v) { return Math.round((Number(v) || 0) * 1000) / 1000; };
+  Object.keys(d.executionByMo).forEach(function (k) { var e = d.executionByMo[k]; out[k] = { oq: n(e.orderQty), r: n(e.reportQty), qc: n(e.qcConformingQty), wh: n(e.warehouseReceivedQty) }; });
+  return out;
 }
 // ใบเบิกที่ยังไม่จ่าย (ไม่อ่านส่วนอื่นของไฟล์)
 function mwwReqRows(d) {
@@ -260,7 +270,7 @@ function mwwMoRows(d) {
     var need = Number(r[ix.demandQty]) || 0, got = Math.max(Number(r[ix.ppbomIssuedQty]) || 0, Number(r[ix.directTransferQty]) || 0), q = Math.round((need - got) * 1000) / 1000;
     if (q <= 0) return;
     var m = /(\d{4})(\d\d)(\d\d)/.exec(r[ix.moNumber]) || [];
-    out.push({ part: String(r[ix.materialCode] || '').trim(), name: r[ix.materialName] || '', q: q, need: need, unit: r[ix.unit] || '', mo: r[ix.moNumber], dept: r[ix.department] || '', day: m[1] ? m[1] + '-' + m[2] + '-' + m[3] : '' });
+    out.push({ part: String(r[ix.materialCode] || '').trim(), name: r[ix.materialName] || '', q: q, need: need, unit: r[ix.unit] || '', mo: r[ix.moNumber], dept: r[ix.department] || '', oq: Number(r[ix.orderQty]) || 0, prod: r[ix.productCode] || '', prodName: r[ix.productName] || '', day: m[1] ? m[1] + '-' + m[2] + '-' + m[3] : '' });
   });
   return out;
 }

@@ -97,10 +97,10 @@ function mpTopics(w, d, ww, mv) {
       rows: kj.draft.map(function (e) { return [{ t: e.mo, h: '<div class="mp-doc">' + esc(e.mo) + '<small>' + esc(e.dept.replace(/ Production Line$/i, '')) + '</small></div>' }, mpPart(e.prod, e.prodName), mpT(e.st === 'Draft' ? 'ร่าง (Draft)' : 'ส่งแล้ว รออนุมัติ'),
         { t: e.list.map(function (r) { return r.part + ' × ' + r.q; }).join(', '), h: mpFold('kdraft|' + e.mo, e.list, 3, 'รหัส', function (L) { return L.map(function (r) { return '<div>' + esc(r.part) + ' <b>' + kdFmt(r.q) + '</b> <span class="mp-u">' + esc(r.unit) + '</span></div>'; }).join(''); }) }]; }),
       xls: function () { return [].concat.apply([], kj.draft.map(function (e) { return e.list.map(function (r) { return { 'ใบสั่งผลิต': e.mo, 'แผนก': e.dept, 'ผลิต': e.prod, 'ชื่อที่ผลิต': e.prodName, 'สถานะ': e.st, 'รหัส': r.part, 'ชื่อ': r.name, 'ต้องใช้': r.q, 'หน่วย': r.unit }; }); })); } },
-    { k: 'wmo', g: G, title: 'ใบสั่งผลิตเบิกไม่ครบ', desc: 'ใบที่อนุมัติแล้วและกำลังผลิต เฉพาะรหัสที่ยังมีของในคลังนี้ · ยอดในคลังเป็นยอดรวมของรหัส ไม่ได้กันไว้ให้ใบใดใบหนึ่ง', n: ww.mo.length, u: 'รหัส', wait: ww.moWait, cols: [['รหัส / ชื่อ'], ['ใบสั่งผลิต'], ['จ่ายแล้ว'], ['รอเบิก', 1], ['ในคลังนี้', 1], ['สถานะ'], ['ช่อง']], seg: 'mo',
+    { k: 'wmo', g: G, title: 'ใบสั่งผลิตเบิกไม่ครบ', desc: 'ใบที่อนุมัติแล้วและกำลังผลิต เฉพาะรหัสที่ยังมีของในคลังนี้ · ยอดในคลังเป็นยอดรวมของรหัส ไม่ได้กันไว้ให้ใบใดใบหนึ่ง · สั่งผลิต / Report / QC / รับเข้า = ยอดของสินค้าที่ใบนั้นผลิต (– = ยังไม่มีข้อมูล)', n: ww.mo.length, u: 'รหัส', wait: ww.moWait, cols: [['รหัส / ชื่อ'], ['ใบสั่งผลิต'], ['สั่งผลิต', 1], ['Report', 1], ['QC อนุมัติ', 1], ['รับเข้าคลัง', 1], ['จ่ายแล้ว'], ['รอเบิก', 1], ['ในคลังนี้', 1], ['ช่อง']], seg: 'mo', cls: 'mp-tight',
       rows: mpShortFirst(ww.mo).map(function (e) { return [mpPart(e.part, e.name), mpDocs('wmo', e, function (r) { var dp = esc(r.dept.replace(/ Production Line$/i, ''));
-        return e.list.length > 1 ? '<div class="mp-doc">' + esc(r.mo) + ' <span class="mp-u" title="' + dp + '">รอ ' + kdFmt(r.q) + '</span></div>' : '<div class="mp-doc">' + esc(r.mo) + '<small>' + dp + '</small></div>'; }), mpIssued(e), mpN(e.q, e.unit), mpN(e.have, e.unit), mpStatus(e), mpLocs(e.locs)]; }),
-      xls: function () { return mpXlsDocs(mpShortFirst(ww.mo), function (r) { return { 'ใบสั่งผลิต': r.mo, 'แผนก': r.dept, 'ใบนี้ต้องใช้': r.need, 'ใบนี้จ่ายแล้ว': Math.max(0, Math.round((r.need - r.q) * 1000) / 1000), 'จ่ายแล้ว %': r.need ? Math.floor((r.need - r.q) * 100 / r.need) : '', 'ใบนี้รอเบิก': r.q }; }); } },
+        return e.list.length > 1 ? '<div class="mp-doc">' + esc(r.mo) + ' <span class="mp-u" title="' + dp + '">รอ ' + kdFmt(r.q) + '</span></div>' : '<div class="mp-doc">' + esc(r.mo) + '<small>' + dp + '</small></div>'; }), mpProd(e, 'oq'), mpProd(e, 'r'), mpProd(e, 'qc'), mpProd(e, 'wh'), mpIssued(e), mpN(e.q, e.unit), { t: e.have, h: mpN(e.have, e.unit).h + '<div>' + mpStatus(e).h + '</div>', c: 'r' }, mpLocs(e.locs)]; }),
+      xls: function () { return mpXlsDocs(mpShortFirst(ww.mo), function (r) { var x = (MWW.rep.rows || {})[r.mo] || {}; return { 'ใบสั่งผลิต': r.mo, 'แผนก': r.dept, 'ผลิต': r.prod, 'ชื่อที่ผลิต': r.prodName, 'สั่งผลิต': mpOq(r), 'Report แล้ว': x.r, 'QC อนุมัติ': x.qc, 'รับเข้าคลังแล้ว': x.wh, 'ใบนี้ต้องใช้': r.need, 'ใบนี้จ่ายแล้ว': Math.max(0, Math.round((r.need - r.q) * 1000) / 1000), 'จ่ายแล้ว %': r.need ? Math.floor((r.need - r.q) * 100 / r.need) : '', 'ใบนี้รอเบิก': r.q }; }); } },
     { k: 'wresv', g: G, title: 'ถูกจองใน Kingdee', desc: 'ยอดในคลังนี้ที่ Kingdee จองไว้แล้ว (Reserved)', n: ww.resv.length, u: 'รายการ', wait: ww.resvWait, cols: [['รหัส / ชื่อ'], ['Lot'], ['จองไว้', 1], ['ยอดในช่อง', 1], ['ช่อง']],
       rows: ww.resv.map(function (e) { return [mpPart(e.part, e.name), mpT(e.lot), mpN(e.q, e.unit), mpN(e.have, e.unit), mpLocs([e.loc])]; }) },
     { k: 'wreq', g: A, title: 'ใบเบิกรอจ่าย', desc: 'ใบเบิกจากแอป Planner ที่ยังไม่จ่าย · แสดงทุกคลังที่มีรหัสนั้นอยู่', n: ww.req.length, u: 'รหัส', wait: ww.reqWait, cols: moCols('ใบเบิก'),
@@ -109,6 +109,16 @@ function mpTopics(w, d, ww, mv) {
     mvT('kmoves', G, 'kd', 'ความเคลื่อนไหวใน Kingdee', 'ยอดใน Kingdee ที่เปลี่ยน (รับเข้า / จ่ายออก / ย้าย)', 'Lot'),
     mvT('moves', A, 'app', 'ความเคลื่อนไหวในแอป', 'คนทำในแอป (บันทึก / ย้าย / เอาออก / แก้ยอด)', 'ผู้ทำ')
   ];
+}
+// ยอดผลิตของแต่ละใบ เรียงบรรทัดตรงกับช่อง "ใบสั่งผลิต" · k: oq สั่งผลิต / r Report / qc QC อนุมัติ / wh รับเข้าคลัง
+function mpOq(r) { return r.oq || ((MWW.rep.rows || {})[r.mo] || {}).oq || ''; } // ไฟล์รายการวัตถุดิบบางใบไม่มียอดสั่ง → ใช้จากไฟล์ Report
+function mpProd(e, k) {
+  var on = e.list.length <= 3 || MWP.exp['wmo|' + e.part], rep = MWW.rep.rows;
+  function val(r) { return k === 'oq' ? mpOq(r) : rep && rep[r.mo] ? rep[r.mo][k] : ''; }
+  return { t: e.list.map(val).join(', '), c: 'r', h: (on ? e.list : e.list.slice(0, 3)).map(function (r) {
+    var x = val(r), wait = k !== 'oq' && !rep;
+    return '<div class="mp-doc" title="' + esc('ผลิต ' + r.prod + ' ' + r.prodName + (x !== '' && k !== 'oq' && mpOq(r) ? ' · ' + Math.floor(x * 100 / mpOq(r)) + '% ของที่สั่ง' : '')) + '">' +
+      (x === '' ? '<span class="mp-u">' + (!wait ? '–' : MWW.rep.err ? 'โหลดไม่ได้' : '…') + '</span>' : k === 'oq' ? kdFmt(x) : '<b>' + kdFmt(x) + '</b>') + '</div>'; }).join('') };
 }
 function mpXlsDocs(L, f) {
   var out = [];
@@ -151,6 +161,7 @@ function renderMyWhPcBody() {
         return [mpPart(e.part, e.name), { t: lots.join(', '), h: esc(lots.slice(0, 3).join(', ')) + (lots.length > 3 ? ' <span class="mp-u">+' + (lots.length - 3) + '</span>' : '') }, mpN(e.kq, e.unit), mpN(e.aq, e.unit), mpLocs(e.locs)]; }) };
   }
   MWP.cur = cur;
+  if (cur.k === 'wmo') mwwLoadRep();
 
   function nav(t) {
     return '<button type="button" class="mp-nav' + (t.k === cur.k ? ' on' : '') + (t.n || t.wait ? '' : ' zero') + '" data-mpt="' + t.k + '"' + (t.k === cur.k ? ' aria-current="true"' : '') + '><span>' + (t.nav || t.title) + '</span><b>' + (t.wait ? '…' : kdFmt(t.n)) + '</b></button>';
@@ -173,7 +184,7 @@ function renderMyWhPcBody() {
     '</nav><section class="mp-card mp-panel"><div class="mp-head"><div><h2>' + esc(cur.title) + ' <span>' + (cur.wait ? '' : kdFmt(cur.n) + ' ' + cur.u) + '</span></h2><p>' + esc(cur.desc) + '</p></div>' +
       '<div class="mp-act">' + (cur.seg === 'mo' ? seg('mo', MWW.all ? 'all' : '', [['', MWW_DAYS + ' วัน'], ['all', 'ทั้งหมด']]) : cur.seg === 'range' ? seg('range', MW.range, [['today', 'วันนี้'], ['7d', '7 วัน']]) : '') +
       '<button type="button" class="btn small" id="mpXls"' + (rows.length ? '' : ' disabled') + '>Excel</button></div></div>' +
-      (rows.length ? '<div class="mp-scroll"><table class="mp-t"><thead><tr>' + cur.cols.map(function (c) { return '<th' + (c[1] ? ' class="r"' : '') + '>' + c[0] + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      (rows.length ? '<div class="mp-scroll"><table class="mp-t' + (cur.cls ? ' ' + cur.cls : '') + '"><thead><tr>' + cur.cols.map(function (c) { return '<th' + (c[1] ? ' class="r"' : '') + '>' + c[0] + '</th>'; }).join('') + '</tr></thead><tbody>' +
           show.map(function (r) { return '<tr>' + r.map(function (c) { return '<td' + (c.c ? ' class="' + c.c + '"' : '') + '>' + c.h + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' +
           (rows.length > show.length ? '<div class="mp-foot"><button type="button" class="btn small" id="mpMore">แสดงทั้งหมด (อีก ' + kdFmt(rows.length - show.length) + ' แถว)</button></div>' : '')
         : '<div class="mp-empty">' + (cur.wait ? mpWait(cur.wait) : q.length >= 2 ? 'ไม่พบในคลังนี้' : 'ไม่มีรายการ') + '</div>') +
