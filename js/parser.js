@@ -112,6 +112,7 @@ function parseQr(raw) {
 }
 
 function finish(out) {
-  if (!out.unit && out.qty !== '') out.unit = Math.floor(out.qty) === out.qty ? 'EA' : 'kg';
+  if (out.part_code && typeof kdUnitOf === 'function') out.unit = kdUnitOf(out.part_code) || out.unit; // หน่วยอิงตาม BOM
+  if (!out.unit && out.qty !== '') out.unit = Math.floor(out.qty) === out.qty ? 'EA' : 'KG';
   return out;
 }

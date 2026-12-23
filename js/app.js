@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261223-1201'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261223-1237'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -871,6 +871,7 @@ function findSavedDuplicate(qr) {
 function setDraft(d) {
   var old = S.draft;
   if (old && old !== d && old.scan_id && !findRecent(old.scan_id) && !(d && d.scan_id === old.scan_id)) discardPhotosOf(old.scan_id); // ทิ้งรายการ → ทิ้งรูปที่ถ่ายแนบไว้
+  if (d && d.part_code) d.unit = kdU(d); // หน่วยบนการ์ด = ตาม BOM
   S.draft = d; storeJson('pda_draft', d);
   renderDraft();
 }
@@ -1386,7 +1387,7 @@ function openQtyModal(opts) {
       confirmSig = sig;
       var cb = $('qConfirm');
       if (!cb) { cb = document.createElement('div'); cb.id = 'qConfirm'; cb.className = 'msg warn'; var ac = $('mOk').parentNode; ac.parentNode.insertBefore(cb, ac); }
-      var unit = rec.unit || unitFor(q, '');
+      var unit = unitFor(q, kdU(rec));
       cb.innerHTML = '⚠ ยืนยันยอด <b>' + esc(fmtQty(q, unit)) + '</b>' + (cur !== '' ? ' <span class="muted">(เดิม ' + esc(fmtQty(rec.qty, kdU(rec))) + ')</span>' : '') + ' ใช่หรือไม่?' + (formula ? '<br><span class="small">คำนวณ ' + esc(formula) + '</span>' : '');
       btn.textContent = '✔ ยืนยัน บันทึกยอด';
       return;
@@ -1572,9 +1573,17 @@ function renderLabel() {
   };
   paintLog();
 }
-// หน่วยตาม Kingdee ต่อรหัสสินค้า (ป้าย QR บางชนิดพิมพ์ EA แต่ Kingdee นับเป็น KG) → แสดง/คำนวณด้วยหน่วยของ Kingdee
+// หน่วยต่อรหัสสินค้า: อิงตาม BOM (js/bom-unit.js) → ไม่มีใน BOM ใช้หน่วยสต๊อก Kingdee · ป้าย QR ส่วนใหญ่ไม่มีหน่วย (เคยเดาว่าเลขเต็ม = EA)
+var BOM_UNIT_M = null;
+function bomUnit(part) {
+  if (!BOM_UNIT_M) { BOM_UNIT_M = {}; Object.keys(window.BOM_UNIT || {}).forEach(function (u) { window.BOM_UNIT[u].split(' ').forEach(function (c) { BOM_UNIT_M[c] = u; }); }); }
+  return BOM_UNIT_M[String(part || '').trim().toUpperCase()] || '';
+}
+// หน่วยเดียวกันไหม (ไม่สนตัวพิมพ์ · EA / Each / Item(s) / PCS = นับเป็นชิ้นเหมือนกัน)
+function unitSame(a, b) { function n(u) { u = String(u || '').trim().toUpperCase(); return /^(EA|EACH|ITEM\(S\)|PCS)$/.test(u) ? 'EA' : u; } return n(a) === n(b); }
 var KD_UNIT = { sig: '', m: {} };
 function kdUnitOf(part) {
+  var bu = bomUnit(part); if (bu) return bu;
   if (typeof KD === 'undefined' || !part) return '';
   var sig = (KD.rows || []).length + '|' + (KD.pub || []).length + '|' + (KD.pubX || []).length + '|' + (KD.other || []).length + '|' + (KD.snapshotAt || '');
   if (KD_UNIT.sig !== sig) {
@@ -1586,7 +1595,7 @@ function kdUnitOf(part) {
   return KD_UNIT.m[String(part).trim()] || '';
 }
 function kdU(o) { return (o && kdUnitOf(o.part_code || o.part)) || (o && o.unit) || ''; }
-function unitFor(q, u) { return u || (Math.floor(q) === q ? 'EA' : 'kg'); }
+function unitFor(q, u) { return u || (Math.floor(q) === q ? 'EA' : 'KG'); }
 
 function editDraftQty() {
   var d = S.draft; if (!d) return;
@@ -1611,7 +1620,7 @@ function editRecentQty(id) {
     openQtyModal({ rec: r, calc: stMode, onSave: function (q, n, f) {
       if (r.status !== 'pending') { toast('รายการนี้ส่งไปแล้ว กรุณาแก้อีกครั้ง'); return; }
       if (f && stMode) r.note = [r.note, 'นับ ' + f].filter(function (x) { return x && String(x).trim(); }).join(' · ');
-      r.qty = q; r.unit = unitFor(q, r.unit); saveActiveRecent(); kdCompute.key = null; refreshScanParts();
+      r.qty = q; r.unit = unitFor(q, kdU(r)); saveActiveRecent(); kdCompute.key = null; refreshScanParts();
     } });
     return;
   }
@@ -1952,7 +1961,7 @@ function renderMoveDraft(el, d, dup, checking) {
 function startMoveFor(id) {
   var r = findRecent(id); if (!r) { toast('ไม่พบรายการ'); return; }
   S.outMode = false; S.moveMode = true; S.msg = null;
-  S.draft = { qr_raw: r.qr_raw, part_code: r.part_code, lot_no: r.lot_no, qty: r.qty, unit: r.unit, pkg_ref: r.pkg_ref,
+  S.draft = { qr_raw: r.qr_raw, part_code: r.part_code, lot_no: r.lot_no, qty: r.qty, unit: kdU(r), pkg_ref: r.pkg_ref,
     scanned_at: new Date().toISOString(), dupChecked: false, dup: null };
   storeJson('pda_draft', S.draft);
   S.location = ''; store('pda_loc', '');
@@ -2117,7 +2126,7 @@ function openOutModal(rec, onDone, onBack) {
     var hint = function () {
       var r = readQty();
       $('oHint').textContent = r.q == null || r.q <= 0 ? 'ใส่จำนวนที่เอาออก' : r.q > Number(rec.qty) + 1e-9 ? 'เกินยอดในกล่อง (' + fmtQty(rec.qty, kdU(rec)) + ')'
-        : r.full ? 'เอาออกทั้งกล่อง — กล่องจะหายจาก Location นี้' : 'เอาออกบางส่วน — กล่องยังอยู่ เหลือ ' + fmtQty(Math.round((Number(rec.qty) - r.q) * 1000) / 1000, rec.unit);
+        : r.full ? 'เอาออกทั้งกล่อง — กล่องจะหายจาก Location นี้' : 'เอาออกบางส่วน — กล่องยังอยู่ เหลือ ' + fmtQty(Math.round((Number(rec.qty) - r.q) * 1000) / 1000, kdU(rec));
     };
     $('oQty').addEventListener('input', hint);
     $('oAll').onclick = function () { $('oQty').value = rec.qty; hint(); };
@@ -2135,7 +2144,7 @@ function openOutModal(rec, onDone, onBack) {
       // ผังโหลดใหม่เบื้องหลัง (ไม่ล้างข้อมูลเดิม กันหน้าผังกระโดดกลับไปบนสุด)
       MAP.loadedAt = 0; if (isMapView()) loadMap();
       if (!onBack) closeModal();
-      toast(res.partial ? '📤 เอาออก ' + fmtQty(r.q, rec.unit) + ' · เหลือ ' + fmtQty(res.qty, kdU(res)) : '📤 เอาออกจาก ' + res.location + ' แล้ว', 3000);
+      toast(res.partial ? '📤 เอาออก ' + fmtQty(r.q, kdU(rec)) + ' · เหลือ ' + fmtQty(res.qty, kdU(res)) : '📤 เอาออกจาก ' + res.location + ' แล้ว', 3000);
       refreshScanParts();
       // เอาออกทั้งกล่องแล้ว → ช่องเดียวกันยังมีกล่องรหัส/จำนวนเดียวกันที่น่าจะเป็นกล่องนับซ้ำ? เตือนก่อนกลับหน้าเดิม
       if (!res.partial) outDupCheck(rec, function () { if (onDone) onDone(res); }); else if (onDone) onDone(res);
@@ -2190,7 +2199,7 @@ function openUndoOutModal(rec, onDone) {
   if (!S.user) { openUserModal(); return; }
   var needPin = String(rec.out_by || '') !== String(S.user); // ของคนอื่น / เอาออกอัตโนมัติ → แอดมินเท่านั้น
   openModal('<h3>↩️ ยกเลิกการเอาออก</h3>' +
-    '<div class="card-lite"><b>' + esc(rec.part_code || rec.qr_raw) + '</b> · ' + esc(fmtQty(rec.out_qty !== '' ? rec.out_qty : rec.qty, rec.unit)) +
+    '<div class="card-lite"><b>' + esc(rec.part_code || rec.qr_raw) + '</b> · ' + esc(fmtQty(rec.out_qty !== '' ? rec.out_qty : rec.qty, kdU(rec))) +
       '<div class="small out-text">📤 ' + esc(rec.out_by) + ' · ' + esc(rec.out_at) + ' · ' + esc(rec.out_reason) + (rec.out_job ? ' · Job ' + esc(rec.out_job) : '') + '</div></div>' +
     '<p>กล่องจะกลับเข้า <span class="loc-pill">' + esc(rec.location) + '</span> ด้วยยอดเดิม · ประวัติการเอาออกยังเก็บไว้</p>' +
     (needPin ? '<p class="small warn-text">เอาออกโดย <b>' + esc(rec.out_by || '-') + '</b> — ต้องใช้รหัสแอดมิน</p><input id="uPin" class="field" type="password" inputmode="numeric" placeholder="รหัสแอดมิน">' : '') +
@@ -2597,6 +2606,7 @@ function exportExcel() {
         if ((k === 'pkg_ref' || k === 'lot_no') && !v && r.qr_raw) { var pq = parseQr(r.qr_raw); v = pq[k] || ''; } // รายการเก่าที่ไม่ได้เก็บ Lot/Pkg แยก → ดึงจาก QR
         if (k === 'work_date') v = shiftOf(r.scanned_at).date;
         if (k.indexOf('bom_') === 0) { var bi = bomInfo(r.part_code) || {}; v = bi[k.slice(4)] || ''; }
+        if (k === 'unit') v = kdU(r);
         if (k === 'shift') v = SHIFT_TEXT[shiftOf(r.scanned_at).shift] || '';
         if (k === 'kd_wh_part') v = kdPartWhText(r.part_code);
         o[c[1]] = v === undefined || v === null ? '' : v;
@@ -2613,8 +2623,8 @@ function exportExcel() {
     var sum = {};
     d.rows.forEach(function (r) {
       if (r.status === 'deleted' || r.status === 'out') return;
-      var key = r.part_code + '|' + r.unit;
-      var s = sum[key] || (sum[key] = { part: r.part_code, unit: r.unit, n: 0, qty: 0, locs: {} });
+      var u = kdU(r), key = r.part_code + '|' + u;
+      var s = sum[key] || (sum[key] = { part: r.part_code, unit: u, n: 0, qty: 0, locs: {} });
       s.n++; if (typeof r.qty === 'number') s.qty += r.qty; s.locs[r.location] = 1;
     });
     var srows = Object.keys(sum).sort().map(function (k) {
@@ -3393,7 +3403,7 @@ function setupCamTools(track) {
 
 // ======================= หน้ากรอกเอง =======================
 var manualSrc = null; // QR ที่ใช้เติมฟอร์ม (ถ้ารหัส/Lot/Pkg ไม่ถูกแก้ จะใช้ QR เดิมเพื่อกันบันทึกซ้ำ)
-var UNITS = ['EA', 'kg', 'm', 'roll', 'box', 'set'];
+var UNITS = ['EA', 'KG', 'm', 'roll', 'box', 'set'];
 var NOTE_PRESETS = ['ไม่มี QR code', 'ไม่รู้จำนวน', 'งานตัวอย่าง'];
 var NOTE_NOQTY = 'ไม่รู้จำนวน';
 function manualNotePicks() {
@@ -3491,8 +3501,16 @@ function renderManualLoc() {
 
 function setUnit(u) {
   var sel = $('mfUnit'); if (!sel || !u) return;
-  if (!Array.prototype.some.call(sel.options, function (o) { return o.value === u; })) sel.appendChild(new Option(u, u));
-  sel.value = u;
+  var hit = Array.prototype.filter.call(sel.options, function (o) { return o.value.toUpperCase() === String(u).toUpperCase(); })[0];
+  if (!hit) { hit = new Option(u, u); sel.appendChild(hit); }
+  sel.value = hit.value;
+}
+// หน้ากรอกเอง: รหัสที่รู้หน่วยจาก BOM → ใส่ให้และล็อก · ไม่รู้ → เลือกเองได้
+function manualUnitByBom(part) {
+  var sel = $('mfUnit'); if (!sel) return;
+  var u = kdUnitOf(part);
+  if (u) setUnit(u); else if (sel.disabled) setUnit('EA');
+  sel.disabled = !!u; sel.title = u ? 'หน่วยตาม BOM' : '';
 }
 
 function fillManualFromScan(raw) {
@@ -3510,7 +3528,7 @@ function fillManualFromScan(raw) {
   var p = parseQr(chk.text);
   $('mfPart').value = p.part_code; $('mfLot').value = p.lot_no; $('mfPkg').value = p.pkg_ref; updatePartInfo();
   $('mfQty').value = p.qty === '' ? '' : String(p.qty);
-  setUnit(p.unit);
+  if (!kdUnitOf(p.part_code)) setUnit(p.unit);
   manualSrc = { qr_raw: p.qr_raw, part_code: p.part_code, lot_no: p.lot_no, pkg_ref: p.pkg_ref };
   beep(true);
   setMsg('warn', 'เติมข้อมูลจาก QR แล้ว — ตรวจสอบ/แก้ไข แล้วกด <b>บันทึก</b>');
@@ -3791,6 +3809,7 @@ function pickSuggest(code) {
 function updatePartInfo() {
   var el = $('mfPartInfo'), inp = $('mfPart'); if (!el || !inp) return;
   var v = inp.value.trim().toUpperCase(), b = bomInfo(v);
+  manualUnitByBom(looksLikeScan(v) ? '' : v);
   if (!v || looksLikeScan(v)) { el.innerHTML = ''; return; }
   el.innerHTML = b ? '<span class="ok">✓ ' + esc(b.name || '') + '</span>' + (b.spec ? ' <span class="bom-spec">' + esc(b.spec) + '</span>' : '')
     : (v.length >= 6 ? '<span class="warn-text">⚠ ไม่พบรหัสนี้ใน BOM — ตรวจสอบอีกครั้ง (บันทึกได้)</span>' : '');
@@ -3803,7 +3822,7 @@ function saveManual() {
   if (locLocked(S.location)) { beep(false); toast(lockedLocMsg(S.location), 3500); S.location = ''; store('pda_loc', ''); renderManualLoc(); return; }
   if (!S.location) { beep(false); toast('กรุณาเลือก Location'); openLocationPicker(); return; }
   var part = $('mfPart').value.trim().toUpperCase(), lot = $('mfLot').value.trim(), pkg = $('mfPkg').value.trim();
-  var qty = parseQtyInput($('mfQty').value), unit = $('mfUnit').value;
+  var qty = parseQtyInput($('mfQty').value), unit = kdUnitOf(part) || $('mfUnit').value;
   if (!part) { beep(false); toast('กรุณากรอกรหัสสินค้า'); $('mfPart').focus(); return; }
   var note = manualNoteText(), noQty = manualNotePicks().indexOf(NOTE_NOQTY) >= 0;
   if (qty === null && noQty && !$('mfQty').value.trim()) qty = '';
@@ -4559,7 +4578,7 @@ function mapAllItems() {
   var seen = {};
   var out = MAP.items.map(function (r) {
     seen[r[0] + '|' + r[1] + '|' + r[2] + '|' + r[3]] = 1;
-    return { loc: r[0], part: String(r[1] || ''), lot: String(r[2] || ''), at: r[3], qty: r[4], unit: r[5], by: String(r[6] || ''), ed: String(r[7] || ''), lotKd: !!r[8] };
+    return { loc: r[0], part: String(r[1] || ''), lot: String(r[2] || ''), at: r[3], qty: r[4], unit: kdUnitOf(r[1]) || r[5], by: String(r[6] || ''), ed: String(r[7] || ''), lotKd: !!r[8] };
   });
   // รายการรอส่ง + ที่เครื่องนี้เพิ่งส่งขึ้นไปแต่ผังยังไม่ได้โหลดใหม่
   S.recent.forEach(function (r) {
@@ -4567,7 +4586,7 @@ function mapAllItems() {
     var part = String(r.part_code || r.qr_raw || ''), lot = String(r.lot_no || ''), at = bkkMin(r.scanned_at);
     if (r.status === 'saved' && seen[r.location + '|' + part + '|' + lot + '|' + at]) return;
     if (r.status === 'saved' && !MAP.items.length) return;
-    out.push({ loc: r.location, part: part, lot: lot, at: at, qty: r.qty, unit: r.unit, by: String(r.scanned_by || ''), pending: r.status === 'pending' });
+    out.push({ loc: r.location, part: part, lot: lot, at: at, qty: r.qty, unit: kdUnitOf(part) || r.unit, by: String(r.scanned_by || ''), pending: r.status === 'pending' });
   });
   return out;
 }
@@ -6556,7 +6575,7 @@ function kdBinMine(loc) {
   Object.keys(K).concat(Object.keys(A)).forEach(function (x) {
     if (keys.some(function (y) { return y.key === x; })) return;
     var ke = K[x] || null, ae = A[x] || null;
-    var unitBad = !!(ke && ae && ae.unit && ke.unit && ae.unit.toUpperCase() !== ke.unit.toUpperCase());
+    var unitBad = !!(ke && ae && ae.unit && ke.unit && !unitSame(ae.unit, ke.unit));
     var eq = !!(ke && ae && !ae.noQty && !unitBad && kdQtyEq(ke.q, ae.q)); if (!eq) nd++;
     keys.push({ key: x, part: (ke || ae).part, lot: (ke || ae).lot, k: ke, a: ae, eq: eq, unitBad: unitBad });
   });
@@ -8156,7 +8175,7 @@ function kdCompute() {
     Object.keys(k).concat(Object.keys(a)).forEach(function (x) {
       if (keys.some(function (y) { return y.key === x; })) return;
       var ke = k[x], ae = a[x];
-      var unitBad = ke && ae && ae.unit && ke.unit && ae.unit.toUpperCase() !== ke.unit.toUpperCase();
+      var unitBad = ke && ae && ae.unit && ke.unit && !unitSame(ae.unit, ke.unit);
       var eq = !!(ke && ae && !ae.noQty && !unitBad && kdQtyEq(ke.q, ae.q));
       if (!eq) nd++;
       keys.push({ key: x, part: (ke || ae).part, lot: (ke || ae).lot, k: ke || null, a: ae || null, eq: eq, unitBad: unitBad });
@@ -9564,7 +9583,7 @@ function kdXferCompute() {
     Object.keys(a).sort().forEach(function (loc) {
       var x = a[loc], at = { to: loc, at: x.at, by: x.by, boxes: x.n, pending: x.pending };
       if (x.noQty) { chk.push(Object.assign({ why: 'noqty', qty: x.q }, base, at)); return; }
-      if (kl.length && info.unit && x.unit && x.unit.toUpperCase() !== String(info.unit).toUpperCase()) {
+      if (kl.length && info.unit && x.unit && !unitSame(x.unit, info.unit)) {
         chk.push(Object.assign({ why: 'unit', qty: x.q, aunit: x.unit }, base, at)); return;
       }
       var need = x.q - (kAt[loc] || 0);
@@ -10894,7 +10913,7 @@ function stkAdjCompute() {
     var p = k.split('\u0001'), kq = K[k] || 0, aq = A[k] || 0, inf = info[p[1]] || bomInfo(p[1]) || {};
     var unitK = unitP[p[1]] || '', unitA = units[k] || '';
     // หน่วยบนป้ายไม่ตรง Kingdee (เช่น วัตถุดิบ Kingdee = KG แต่ป้ายพิมพ์ EA) → เตือนอย่างเดียว ยังเทียบตัวเลขตามปกติ
-    var unitBad = !!(unitK && unitA && unitK.toUpperCase() !== unitA.toUpperCase());
+    var unitBad = !!(unitK && unitA && !unitSame(unitK, unitA));
     var d = r3(aq - kq);
     var eq = !noQty[k] && (kdQtyEq(kq, aq) || (kq === 0 && aq === 0));
     lines.push({ loc: p[0], part: p[1], lot: p[2], wh: locWh(p[0], k), name: inf.name || '', spec: inf.spec || '',
