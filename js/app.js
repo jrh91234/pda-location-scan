@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261223-0329'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261223-1043'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -196,6 +196,7 @@ function render() {
       if (v !== S.view) { SDB.on = false; SDB.full = false; document.body.classList.remove('sdb-full-on'); } S.view = v; render(); if (S.view !== 'history' && S.view !== 'count' && S.view !== 'scrap' && S.view !== 'label' && S.view !== 'blankqr' && S.view !== 'prodreport' && S.view !== 'sale' && !isMapView()) syncRecent();
     };
   });
+  sideSplitApply();
   if (S.view === 'scan') renderScan(); else if (S.view === 'manual') renderManual(); else if (S.view === 'count') renderCount(); else if (isMapView()) renderMap(); else if (S.view === 'scrap') renderScrap(); else if (S.view === 'label') renderLabel(); else if (S.view === 'blankqr') renderBlankQr(); else if (S.view === 'prodreport') renderProdReport(); else if (S.view === 'parts') renderPartSet(); else if (S.view === 'sale') renderSale(); else renderHistory();
 }
 
@@ -8219,6 +8220,62 @@ function kdTopHtml() {
 }
 // หน้า "นับสต๊อก" (แยกจากแท็บ Kingdee): รอบนับ + ความคืบหน้า + รายการต้องตรวจ / ต้องนับซ้ำ + ผังสีตามผลนับ
 // คำอธิบายวิธีใช้ในหน้านับสต๊อก ซ่อนได้ (จำค่าไว้) — ตารางสีช่องแสดงเสมอ
+// ===== เดสก์ท็อป: ลากเส้นแบ่งปรับความกว้างแถบซ้าย / ผังขวา (หน้าผัง / Kingdee / นับสต๊อก · จำค่าแยกแต่ละหน้า) =====
+// ดับเบิลคลิกที่เส้นแบ่ง = กลับขนาดเดิม
+var SIDE_MIN = 260;
+function sideSplitKey() { return 'pda_side_w_' + (S.view === 'stock' ? 'stock' : isKdView() ? 'kd' : 'map'); }
+function sideSplitMax() { return Math.max(SIDE_MIN, Math.round(window.innerWidth * 0.65)); }
+function sideSplitApply() {
+  var main = $('main'), on = !!main && isMapView() && window.innerWidth >= 1000;
+  document.body.classList.toggle('has-side-split', on);
+  var h = $('sideSplit');
+  if (!h) {
+    h = document.createElement('div'); h.id = 'sideSplit'; h.className = 'side-split'; h.title = 'ลากเพื่อปรับความกว้าง · ดับเบิลคลิก = ขนาดเดิม';
+    document.body.appendChild(h); sideSplitBind(h);
+  }
+  if (!on) return;
+  var w = Number(store(sideSplitKey())) || 0;
+  if (w) main.style.setProperty('--side-w', Math.min(sideSplitMax(), Math.max(SIDE_MIN, w)) + 'px'); else main.style.removeProperty('--side-w');
+  sideSplitPos();
+}
+// วางเส้นแบ่งไว้กลางช่องว่างระหว่างคอลัมน์ (คำนวณจากคอลัมน์จริงของ grid)
+function sideSplitPos() {
+  var main = $('main'), h = $('sideSplit'); if (!main || !h || !document.body.classList.contains('has-side-split')) return;
+  var cs = getComputedStyle(main), r = main.getBoundingClientRect();
+  var col = parseFloat(String(cs.gridTemplateColumns).split(' ')[0]) || 0, gap = parseFloat(cs.columnGap) || 18;
+  var hd = document.querySelector('header'), top = hd ? Math.max(0, hd.getBoundingClientRect().bottom) : 0;
+  h.style.left = Math.round(r.left + (parseFloat(cs.paddingLeft) || 0) + col + gap / 2 - 7) + 'px';
+  h.style.top = top + 'px'; h.style.height = (window.innerHeight - top) + 'px';
+}
+function sideSplitBind(h) {
+  var drag = null;
+  h.addEventListener('pointerdown', function (e) {
+    var main = $('main'); if (!main) return;
+    var cs = getComputedStyle(main);
+    drag = { x: e.clientX, w: parseFloat(String(cs.gridTemplateColumns).split(' ')[0]) || 340 };
+    h.classList.add('on'); document.body.classList.add('side-dragging');
+    try { h.setPointerCapture(e.pointerId); } catch (er) {}
+    e.preventDefault();
+  });
+  h.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var w = Math.min(sideSplitMax(), Math.max(SIDE_MIN, Math.round(drag.w + e.clientX - drag.x)));
+    $('main').style.setProperty('--side-w', w + 'px'); drag.cur = w; sideSplitPos();
+  });
+  var end = function () {
+    if (!drag) return;
+    if (drag.cur) store(sideSplitKey(), String(drag.cur));
+    drag = null; h.classList.remove('on'); document.body.classList.remove('side-dragging');
+    window.dispatchEvent(new Event('resize')); // ผัง / ลูกศรความเคลื่อนไหว วาดตามขนาดใหม่
+  };
+  h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
+  h.addEventListener('dblclick', function () {
+    try { localStorage.removeItem(sideSplitKey()); } catch (er) {}
+    var m = $('main'); if (m) m.style.removeProperty('--side-w'); sideSplitPos(); window.dispatchEvent(new Event('resize'));
+  });
+  window.addEventListener('resize', function () { if (!drag) sideSplitApply(); });
+  window.addEventListener('scroll', sideSplitPos, { passive: true });
+}
 // ===== โหมด TV (หน้านับสต๊อก): จอใหญ่ดูความคืบหน้า — ตัวเลขรวม + แยกตามจำนวนครั้งที่นับ (นับ 1, 2, 3, 4+) + อันดับคนนับ =====
 function stkTvOn() { return S.view === 'stock' && store('pda_stk_tv') === '1'; }
 function stkTvApply() {
