@@ -1754,8 +1754,9 @@ span.mw-loc { cursor: default; background: none; }
 .mp-exp { display: block; margin-top: 2px; padding: 3px 0; font-size: 13px; cursor: pointer; }
 .mp-main { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 16px; align-items: start; }
 .mp-side { padding: 8px; position: sticky; top: 72px; }
-.mp-side h2 { font-size: 13px; font-weight: 600; color: #5b6675; margin: 14px 12px 4px; }
-.mp-side h2:first-child { margin-top: 6px; }
+.mp-side h2 { font-size: 16px; font-weight: 700; margin: 4px 12px 6px; padding: 0 0 5px; border-bottom: 2px solid; }
+.mp-side h2.kd { color: #1a56c4; }
+.mp-side h2.app { color: #1e7a37; margin-top: 20px; }
 .mp-nav { display: flex; justify-content: space-between; gap: 8px; width: 100%; border: 0; background: none; border-radius: 7px; padding: 9px 12px; font-size: 15px; text-align: left; color: var(--ink); }
 .mp-nav:hover { background: #f4f7fb; }
 .mp-nav b { font-variant-numeric: tabular-nums; }

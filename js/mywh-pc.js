@@ -49,7 +49,7 @@ function mpDocs(k, e, line) {
 // ของขาดขึ้นก่อน (ลำดับอื่นคงเดิม)
 function mpShortFirst(L) { function s(e) { return e.q > e.have + 0.001; } return L.filter(s).concat(L.filter(function (e) { return !s(e); })); }
 
-// หัวข้อทั้งหมด: { k, g: กลุ่มเมนู, title, desc, n, u: หน่วยนับ, wait, cols: [[หัวตาราง, ตัวเลข?]], rows: [[ช่อง…]], xls: แถว Excel แบบละเอียด }
+// หัวข้อทั้งหมด: { k, g: หมวดเมนู ('kd' = Kingdee · 'app' = แอป), task: นับเป็นงานที่ต้องทำ, nav: ชื่อในเมนู (ไม่ใส่ = title), title, desc, n, u: หน่วยนับ, wait, cols: [[หัวตาราง, ตัวเลข?]], rows: [[ช่อง…]], xls: แถว Excel แบบละเอียด }
 function mpTopics(w, d, ww, mv) {
   function locPart(o, list) {
     var out = [];
@@ -57,40 +57,45 @@ function mpTopics(w, d, ww, mv) {
     return out;
   }
   function boxes(L) { return L.map(function (it) { var q = kdNum(it.qty); return [mpLocs([it.loc]), mpPart(it.part), mpT(it.lot), q == null ? mpT('', 'r') : mpN(q, it.unit), mpT(it.by)]; }); }
-  var nOut = Object.keys(d.outside).filter(function (c) { return c !== 'Public area'; }).sort(), T = 'งานในแอป', G = 'งานใน Kingdee', R = 'รอเบิก', kj = mwkData(w, d), bin = 'ช่อง', box = 'กล่อง';
+  var nOut = Object.keys(d.outside).filter(function (c) { return c !== 'Public area'; }).sort(), A = 'app', G = 'kd', kj = mwkData(w, d), bin = 'ช่อง', box = 'กล่อง';
   var boxCols = [['ช่อง'], ['รหัส / ชื่อ'], ['Lot'], ['ยอด', 1], ['ผู้บันทึก']];
   var moCols = function (h) { return [['รหัส / ชื่อ'], [h], ['รอเบิก', 1], ['ในคลังนี้', 1], ['สถานะ'], ['ช่อง']]; };
+  function mvT(k, g, src, title, desc, last) {
+    var L = mv.filter(function (m) { return (m.src === 'kd') === (src === 'kd'); });
+    return { k: k, g: g, nav: 'ความเคลื่อนไหว', title: title, desc: desc, n: L.length, u: 'รายการ', wait: mv.loading && !L.length ? '…' : '', seg: 'range',
+      cols: [['เวลา'], ['รายการ'], ['รหัส / ชื่อ'], ['จำนวน', 1], ['ช่อง'], [last]], rows: L.map(mpMove) };
+  }
   return [
-    { k: 'kdonly', g: T, title: 'แอปยังไม่ได้สแกน', desc: 'Kingdee มีของ แต่ผังในแอปยังว่าง ควรสแกนเก็บเข้าให้ตรงกับของจริง', n: d.kdOnly.length, u: bin, cols: [['ช่อง'], ['รหัส / ชื่อ'], ['ยอด Kingdee', 1]], rows: locPart(d.K, d.kdOnly) },
-    { k: 'diff', g: T, title: 'ยอดไม่ตรง Kingdee', desc: 'ทั้งสองระบบมีของ แต่ยอดต่างกัน (เทียบระดับรหัส)', n: d.diff.length, u: bin, cols: [['ช่อง'], ['รหัส / ชื่อ'], ['Kingdee', 1], ['แอป', 1], ['แอปต่างจาก Kingdee', 1]],
+    { k: 'kdonly', g: A, task: 1, title: 'แอปยังไม่ได้สแกน', desc: 'Kingdee มีของ แต่ผังในแอปยังว่าง ควรสแกนเก็บเข้าให้ตรงกับของจริง', n: d.kdOnly.length, u: bin, cols: [['ช่อง'], ['รหัส / ชื่อ'], ['ยอด Kingdee', 1]], rows: locPart(d.K, d.kdOnly) },
+    { k: 'diff', g: A, task: 1, title: 'ยอดไม่ตรง Kingdee', desc: 'ทั้งสองระบบมีของ แต่ยอดต่างกัน (เทียบระดับรหัส)', n: d.diff.length, u: bin, cols: [['ช่อง'], ['รหัส / ชื่อ'], ['Kingdee', 1], ['แอป', 1], ['แอปต่างจาก Kingdee', 1]],
       rows: [].concat.apply([], d.diff.map(function (x) { return x.bad.map(function (b) { var df = Math.round((b.a - b.k) * 1000) / 1000; return [mpLocs([x.loc]), mpPart(b.part), mpN(b.k, b.unit), mpN(b.a, b.unit), { t: df, h: '<span class="mp-st bad">' + (df > 0 ? '+' : '−') + kdFmt(Math.abs(df)) + '</span>', c: 'r' }]; }); })) },
-    { k: 'outside', g: T, title: 'อยู่นอกช่องของคลัง', desc: 'Kingdee บอกว่าเป็นของคลังนี้ แต่วางในช่องของคลังอื่น หรือช่องที่ยังไม่กำหนดคลัง', n: nOut.length, u: bin, cols: [['ช่อง'], ['ช่องนี้เป็นของคลัง'], ['รหัส / ชื่อ'], ['Lot'], ['ยอด Kingdee', 1]],
+    { k: 'outside', g: A, task: 1, title: 'อยู่นอกช่องของคลัง', desc: 'Kingdee บอกว่าเป็นของคลังนี้ แต่วางในช่องของคลังอื่น หรือช่องที่ยังไม่กำหนดคลัง', n: nOut.length, u: bin, cols: [['ช่อง'], ['ช่องนี้เป็นของคลัง'], ['รหัส / ชื่อ'], ['Lot'], ['ยอด Kingdee', 1]],
       rows: [].concat.apply([], nOut.map(function (c) { return d.outside[c].map(function (r) { return [mpLocs([c]), mpT(whOf(c) ? kdPubWhShort(whOf(c)) : 'ยังไม่กำหนด'), mpPart(r[1], r[5]), mpT(r[2]), mpN(r[3], r[4])]; }); })) },
-    { k: 'wrong', g: T, title: 'ของผิดคลัง', desc: 'ช่องของคลังนี้ แต่มีของของคลังอื่นอยู่', n: d.wrong.length, u: bin, cols: [['ช่อง'], ['ของของคลัง'], ['รหัส']],
+    { k: 'wrong', g: A, task: 1, title: 'ของผิดคลัง', desc: 'ช่องของคลังนี้ แต่มีของของคลังอื่นอยู่', n: d.wrong.length, u: bin, cols: [['ช่อง'], ['ของของคลัง'], ['รหัส']],
       rows: [].concat.apply([], d.wrong.map(function (c) { var g = d.mis[c].got; return Object.keys(g).map(function (x) { return [mpLocs([c]), mpT(kdPubWhShort(x)), mpT(g[x].join(', '))]; }); })) },
-    { k: 'apponly', g: T, title: 'แอปมี แต่ Kingdee ไม่มี', desc: 'ของอาจออกไปแล้วแต่ยังไม่ได้กดเอาออก หรือ Kingdee ยังไม่ได้รับเข้า', n: d.appOnly.length, u: bin, cols: [['ช่อง'], ['รหัส / ชื่อ'], ['ยอดในแอป', 1]], rows: locPart(d.A, d.appOnly) },
-    { k: 'noqty', g: T, title: 'กล่องไม่มียอด', desc: 'ใส่ยอดให้ครบ ระบบถึงเทียบ / ตัดตาม Kingdee ให้ได้', n: d.noQty.length, u: box, cols: boxCols, rows: boxes(d.noQty) },
-    { k: 'nolot', g: T, title: 'กล่องไม่มี Lot', desc: 'ไม่มี Lot = ตัดตาม Lot ไม่ได้', n: d.noLot.length, u: box, cols: boxCols, rows: boxes(d.noLot) },
-    { k: 'kpub', g: G, title: 'ของยังไม่ระบุช่อง', desc: d.cells.length && !/defective|scrap/i.test(w) ? 'ของคลังนี้ที่ใน Kingdee ยังอยู่ Public area ควรโอนเข้าช่องจริงใน Kingdee' : 'คลังนี้ไม่ได้เก็บตามช่องบนผัง จึงไม่นับเป็นงาน', n: kj.pub.length, u: 'รายการ', cols: [['รหัส / ชื่อ'], ['Spec'], ['Lot'], ['ยอด Kingdee', 1]],
+    { k: 'apponly', g: A, task: 1, title: 'แอปมี แต่ Kingdee ไม่มี', desc: 'ของอาจออกไปแล้วแต่ยังไม่ได้กดเอาออก หรือ Kingdee ยังไม่ได้รับเข้า', n: d.appOnly.length, u: bin, cols: [['ช่อง'], ['รหัส / ชื่อ'], ['ยอดในแอป', 1]], rows: locPart(d.A, d.appOnly) },
+    { k: 'noqty', g: A, task: 1, title: 'กล่องไม่มียอด', desc: 'ใส่ยอดให้ครบ ระบบถึงเทียบ / ตัดตาม Kingdee ให้ได้', n: d.noQty.length, u: box, cols: boxCols, rows: boxes(d.noQty) },
+    { k: 'nolot', g: A, task: 1, title: 'กล่องไม่มี Lot', desc: 'ไม่มี Lot = ตัดตาม Lot ไม่ได้', n: d.noLot.length, u: box, cols: boxCols, rows: boxes(d.noLot) },
+    { k: 'kpub', g: G, task: 1, title: 'Public', desc: d.cells.length && !/defective|scrap/i.test(w) ? 'ของคลังนี้ที่ใน Kingdee ยังอยู่ Public area ควรโอนเข้าช่องจริงใน Kingdee' : 'คลังนี้ไม่ได้เก็บตามช่องบนผัง จึงไม่นับเป็นงาน', n: kj.pub.length, u: 'รายการ', cols: [['รหัส / ชื่อ'], ['Spec'], ['Lot'], ['ยอด Kingdee', 1]],
       rows: kj.pub.map(function (r) { return [mpPart(r[1], r[5]), mpT(r[6]), mpT(r[2]), mpN(r[3], r[4])]; }) },
-    { k: 'kpost', g: G, title: 'จ่ายแล้ว ยังไม่ตัด', desc: 'ใบเบิกที่จ่ายของแล้ว แต่ระบบตัดจ่ายใน Kingdee ไม่สำเร็จ และใบสั่งผลิตยังเบิกไม่ครบ ควรตรวจแล้วตัดใน Kingdee', n: kj.post.length, u: 'ใบ', wait: ww.reqWait || ww.moWait, cols: [['ใบเบิก'], ['ใบสั่งผลิต'], ['รหัส / ชื่อ'], ['จำนวน', 1], ['ช่องที่จ่าย'], ['สาเหตุ']],
+    { k: 'kpost', g: G, task: 1, title: 'จ่ายแล้ว ยังไม่ตัด', desc: 'ใบเบิกที่จ่ายของแล้ว แต่ระบบตัดจ่ายใน Kingdee ไม่สำเร็จ และใบสั่งผลิตยังเบิกไม่ครบ ควรตรวจแล้วตัดใน Kingdee', n: kj.post.length, u: 'ใบ', wait: ww.reqWait || ww.moWait, cols: [['ใบเบิก'], ['ใบสั่งผลิต'], ['รหัส / ชื่อ'], ['จำนวน', 1], ['ช่องที่จ่าย'], ['สาเหตุ']],
       rows: kj.post.map(function (r) { return [{ t: r.id, h: '<div class="mp-doc">' + esc(r.id) + '<small>' + [r.by, r.at ? fmtWhen(r.at) : ''].filter(String).map(esc).join(' · ') + '</small></div>' }, { t: r.mo, h: '<div class="mp-doc">' + esc(r.mo) + '</div>' }, mpPart(r.part, r.name), mpN(r.q, bomUnit(r.part) || r.unit),
         mpLocs(r.locs.map(function (l) { return l.loc; }).filter(function (l, i, a) { return a.indexOf(l) === i; })), { t: r.why, h: '<span title="' + esc(r.why) + '">' + esc(mwwWhy(r.why)) + '</span>' }]; }) },
-    { k: 'kdraft', g: G, title: 'ใบสั่งผลิตรออนุมัติ', desc: 'ใบที่กำหนดให้เบิกจากคลังนี้ แต่รายการวัตถุดิบใน Kingdee ยังไม่อนุมัติ (Draft / Submitted) จึงยังเบิกไม่ได้', n: kj.draft.length, u: 'ใบ', wait: ww.moWait, cols: [['ใบสั่งผลิต'], ['ผลิต'], ['สถานะ'], ['วัตถุดิบที่ต้องใช้']],
+    { k: 'kdraft', g: G, task: 1, title: 'ใบสั่งผลิตรออนุมัติ', desc: 'ใบที่กำหนดให้เบิกจากคลังนี้ แต่รายการวัตถุดิบใน Kingdee ยังไม่อนุมัติ (Draft / Submitted) จึงยังเบิกไม่ได้', n: kj.draft.length, u: 'ใบ', wait: ww.moWait, cols: [['ใบสั่งผลิต'], ['ผลิต'], ['สถานะ'], ['วัตถุดิบที่ต้องใช้']],
       rows: kj.draft.map(function (e) { return [{ t: e.mo, h: '<div class="mp-doc">' + esc(e.mo) + '<small>' + esc(e.dept.replace(/ Production Line$/i, '')) + '</small></div>' }, mpPart(e.prod, e.prodName), mpT(e.st === 'Draft' ? 'ร่าง (Draft)' : 'ส่งแล้ว รออนุมัติ'),
         { t: e.list.map(function (r) { return r.part + ' × ' + r.q; }).join(', '), h: mpFold('kdraft|' + e.mo, e.list, 3, 'รหัส', function (L) { return L.map(function (r) { return '<div>' + esc(r.part) + ' <b>' + kdFmt(r.q) + '</b> <span class="mp-u">' + esc(r.unit) + '</span></div>'; }).join(''); }) }]; }),
       xls: function () { return [].concat.apply([], kj.draft.map(function (e) { return e.list.map(function (r) { return { 'ใบสั่งผลิต': e.mo, 'แผนก': e.dept, 'ผลิต': e.prod, 'ชื่อที่ผลิต': e.prodName, 'สถานะ': e.st, 'รหัส': r.part, 'ชื่อ': r.name, 'ต้องใช้': r.q, 'หน่วย': r.unit }; }); })); } },
-    { k: 'wmo', g: R, title: 'ใบสั่งผลิตเบิกไม่ครบ', desc: 'ใบที่อนุมัติแล้วและกำลังผลิต เฉพาะรหัสที่ยังมีของในคลังนี้ · ยอดในคลังเป็นยอดรวมของรหัส ไม่ได้กันไว้ให้ใบใดใบหนึ่ง', n: ww.mo.length, u: 'รหัส', wait: ww.moWait, cols: moCols('ใบสั่งผลิต'), seg: 'mo',
+    { k: 'wmo', g: G, title: 'ใบสั่งผลิตเบิกไม่ครบ', desc: 'ใบที่อนุมัติแล้วและกำลังผลิต เฉพาะรหัสที่ยังมีของในคลังนี้ · ยอดในคลังเป็นยอดรวมของรหัส ไม่ได้กันไว้ให้ใบใดใบหนึ่ง', n: ww.mo.length, u: 'รหัส', wait: ww.moWait, cols: moCols('ใบสั่งผลิต'), seg: 'mo',
       rows: mpShortFirst(ww.mo).map(function (e) { return [mpPart(e.part, e.name), mpDocs('wmo', e, function (r) { var dp = esc(r.dept.replace(/ Production Line$/i, ''));
         return e.list.length > 1 ? '<div class="mp-doc">' + esc(r.mo) + ' <span class="mp-u" title="' + dp + '">รอ ' + kdFmt(r.q) + '</span></div>' : '<div class="mp-doc">' + esc(r.mo) + '<small>' + dp + '</small></div>'; }), mpN(e.q, e.unit), mpN(e.have, e.unit), mpStatus(e), mpLocs(e.locs)]; }),
       xls: function () { return mpXlsDocs(mpShortFirst(ww.mo), function (r) { return { 'ใบสั่งผลิต': r.mo, 'แผนก': r.dept, 'ใบนี้ต้องใช้': r.need, 'ใบนี้รอเบิก': r.q }; }); } },
-    { k: 'wresv', g: R, title: 'ถูกจองใน Kingdee', desc: 'ยอดในคลังนี้ที่ Kingdee จองไว้แล้ว (Reserved)', n: ww.resv.length, u: 'รายการ', wait: ww.resvWait, cols: [['รหัส / ชื่อ'], ['Lot'], ['จองไว้', 1], ['ยอดในช่อง', 1], ['ช่อง']],
+    { k: 'wresv', g: G, title: 'ถูกจองใน Kingdee', desc: 'ยอดในคลังนี้ที่ Kingdee จองไว้แล้ว (Reserved)', n: ww.resv.length, u: 'รายการ', wait: ww.resvWait, cols: [['รหัส / ชื่อ'], ['Lot'], ['จองไว้', 1], ['ยอดในช่อง', 1], ['ช่อง']],
       rows: ww.resv.map(function (e) { return [mpPart(e.part, e.name), mpT(e.lot), mpN(e.q, e.unit), mpN(e.have, e.unit), mpLocs([e.loc])]; }) },
-    { k: 'wreq', g: R, title: 'ใบเบิกรอจ่าย', desc: 'ใบเบิกจากแอป Planner ที่ยังไม่จ่าย · แสดงทุกคลังที่มีรหัสนั้นอยู่', n: ww.req.length, u: 'รหัส', wait: ww.reqWait, cols: moCols('ใบเบิก'),
+    { k: 'wreq', g: A, title: 'ใบเบิกรอจ่าย', desc: 'ใบเบิกจากแอป Planner ที่ยังไม่จ่าย · แสดงทุกคลังที่มีรหัสนั้นอยู่', n: ww.req.length, u: 'รหัส', wait: ww.reqWait, cols: moCols('ใบเบิก'),
       rows: mpShortFirst(ww.req).map(function (e) { return [mpPart(e.part, e.name), mpDocs('wreq', e, function (r) { return '<div class="mp-doc">' + esc(r.id) + '<small>' + [r.by, r.at ? fmtWhen(r.at) : '', r.mo].filter(String).map(esc).join(' · ') + '</small></div>'; }), mpN(e.q, e.unit), mpN(e.have, e.unit), mpStatus(e), mpLocs(e.locs)]; }),
       xls: function () { return mpXlsDocs(mpShortFirst(ww.req), function (r) { return { 'ใบเบิก': r.id, 'ผู้เบิก': r.by, 'เวลา': r.at, 'ใบสั่งผลิต': r.mo, 'ใบนี้รอเบิก': r.q }; }); } },
-    { k: 'moves', g: 'ประวัติ', title: 'ความเคลื่อนไหว', desc: 'Kingdee = ยอดใน Kingdee เปลี่ยน · แอป = คนทำในแอป (บันทึก / ย้าย / เอาออก / แก้ยอด)', n: mv.length, u: 'รายการ', wait: mv.loading && !mv.length ? '…' : '', seg: 'range',
-      cols: [['เวลา'], ['ทำผ่าน'], ['รายการ'], ['รหัส / ชื่อ'], ['จำนวน', 1], ['ช่อง'], ['Lot / ผู้ทำ']], rows: mv.map(mpMove) }
+    mvT('kmoves', G, 'kd', 'ความเคลื่อนไหวใน Kingdee', 'ยอดใน Kingdee ที่เปลี่ยน (รับเข้า / จ่ายออก / ย้าย)', 'Lot'),
+    mvT('moves', A, 'app', 'ความเคลื่อนไหวในแอป', 'คนทำในแอป (บันทึก / ย้าย / เอาออก / แก้ยอด)', 'ผู้ทำ')
   ];
 }
 function mpXlsDocs(L, f) {
@@ -106,7 +111,7 @@ function mpMove(m) {
   else { var v = has(m.qt) ? m.qt : has(m.qf) ? m.qf : ''; q = { t: v, h: v === '' ? '' : '<b>' + kdFmt(v) + '</b>' }; }
   q.c = 'r'; if (q.h && m.unit) q.h += ' <span class="mp-u">' + esc(m.unit) + '</span>';
   var ls = m.from && m.to && m.from !== m.to ? [m.from, m.to] : [m.to || m.from];
-  return [{ t: m.at, h: esc(fmtWhen(m.at)) + '<small>' + esc(agoText(m.at)) + '</small>' }, { t: kd ? 'Kingdee' : 'แอป', h: '<span class="mw-src ' + (kd ? 'kd">Kingdee' : 'app">แอป') + '</span>' }, mpT(t), mpPart(m.part, m.name), q,
+  return [{ t: m.at, h: esc(fmtWhen(m.at)) + '<small>' + esc(agoText(m.at)) + '</small>' }, mpT(t), mpPart(m.part, m.name), q,
     { t: ls.join(' → '), h: ls.map(mpLoc).join(' → ') }, mpT(kd ? m.lot : m.by)];
 }
 
@@ -120,8 +125,8 @@ function renderMyWhPcBody() {
   var d = mwData(w), ww = mwwData(w, d), mv = mwMoves(w, d), tp = mpTopics(w, d, ww, mv);
   var free = d.cells.length - d.used, pct = d.cells.length ? Math.floor(d.used * 100 / d.cells.length) : 0, by = {};
   tp.forEach(function (t) { by[t.k] = t; });
-  var tasks = tp.filter(function (t) { return t.g === 'งานในแอป'; }), nApp = tasks.reduce(function (s, t) { return s + t.n; }, 0);
-  var kdT = tp.filter(function (t) { return t.g === 'งานใน Kingdee'; }), nKdT = kdT.reduce(function (s, t) { return s + t.n; }, 0), kdW = kdT.some(function (t) { return t.wait; });
+  var tasks = tp.filter(function (t) { return t.g === 'app' && t.task; }), nApp = tasks.reduce(function (s, t) { return s + t.n; }, 0);
+  var kdT = tp.filter(function (t) { return t.g === 'kd' && t.task; }), nKdT = kdT.reduce(function (s, t) { return s + t.n; }, 0), kdW = kdT.some(function (t) { return t.wait; });
   var nShort = ww.mo.filter(function (e) { return e.q > e.have + 0.001; }).length, nKd = mv.filter(function (m) { return m.src === 'kd'; }).length;
   $('mpSub').textContent = (kdPubWhShort(w) !== w ? w + ' · ' : '') + 'Kingdee ' + kdFmt(d.kdRows.length) + ' รายการ · ' + kdFmt(d.nParts) + ' รหัส' + (d.nPub ? ' · Public area ' + kdFmt(d.nPub) + ' รายการ' : '');
 
@@ -136,7 +141,7 @@ function renderMyWhPcBody() {
   MWP.cur = cur;
 
   function nav(t) {
-    return '<button type="button" class="mp-nav' + (t.k === cur.k ? ' on' : '') + (t.n || t.wait ? '' : ' zero') + '" data-mpt="' + t.k + '"' + (t.k === cur.k ? ' aria-current="true"' : '') + '><span>' + t.title + '</span><b>' + (t.wait ? '…' : kdFmt(t.n)) + '</b></button>';
+    return '<button type="button" class="mp-nav' + (t.k === cur.k ? ' on' : '') + (t.n || t.wait ? '' : ' zero') + '" data-mpt="' + t.k + '"' + (t.k === cur.k ? ' aria-current="true"' : '') + '><span>' + (t.nav || t.title) + '</span><b>' + (t.wait ? '…' : kdFmt(t.n)) + '</b></button>';
   }
   function kpi(label, big, unit, sub) { return '<div class="mp-card mp-kpi"><span>' + label + '</span><b>' + big + (unit ? ' <i>' + unit + '</i>' : '') + '</b>' + sub + '</div>'; }
   var zero = tasks.filter(function (t) { return !t.n; }), showZero = MWP.zero || zero.some(function (t) { return t.k === cur.k; });
@@ -148,11 +153,11 @@ function renderMyWhPcBody() {
         : kpi('พื้นที่ใช้แล้ว', '—', '', '<p>คลังนี้ยังไม่ได้กำหนดช่องบนผัง</p>')) +
       kpi('งานที่ต้องทำ', kdFmt(nApp + nKdT) + (kdW ? '…' : ''), '', '<p>ในแอป ' + kdFmt(nApp) + ' · ใน Kingdee ' + kdFmt(nKdT) + (kdW ? '…' : '') + '</p>') +
       kpi('ใบสั่งผลิตรอเบิก (' + (MWW.all ? 'ทั้งหมด' : MWW_DAYS + ' วัน') + ')', ww.moWait ? '…' : kdFmt(ww.mo.length), 'รหัส', '<p' + (nShort ? ' class="bad"' : '') + '>' + (ww.moWait ? mpWait(ww.moWait) : nShort ? 'ของไม่พอ ' + kdFmt(nShort) + ' รหัส' : 'ของพอทุกรหัส') + '</p>') +
-      kpi('ความเคลื่อนไหว' + (MW.range === 'today' ? 'วันนี้' : ' 7 วัน'), by.moves.wait ? '…' : kdFmt(mv.length), '', '<p>Kingdee ' + kdFmt(nKd) + ' · แอป ' + kdFmt(mv.length - nKd) + '</p>') +
+      kpi('ความเคลื่อนไหว' + (MW.range === 'today' ? 'วันนี้' : ' 7 วัน'), mv.loading && !mv.length ? '…' : kdFmt(mv.length), '', '<p>Kingdee ' + kdFmt(nKd) + ' · แอป ' + kdFmt(mv.length - nKd) + '</p>') +
     '</div><div class="mp-main"><nav class="mp-card mp-side" aria-label="หัวข้อ">' +
-      '<h2>งานในแอป</h2>' + tasks.filter(function (t) { return t.n; }).map(nav).join('') +
+      '<h2 class="kd">Kingdee</h2>' + tp.filter(function (t) { return t.g === 'kd'; }).map(nav).join('') +
+      '<h2 class="app">App</h2>' + tasks.filter(function (t) { return t.n; }).map(nav).join('') + tp.filter(function (t) { return t.g === 'app' && !t.task; }).map(nav).join('') +
       (zero.length ? '<button type="button" class="mp-nav zero" id="mpZero" aria-expanded="' + showZero + '"><span>ไม่มีปัญหา ' + zero.length + ' หัวข้อ</span><b>' + (showZero ? '▴' : '▾') + '</b></button>' + (showZero ? zero.map(nav).join('') : '') : '') +
-      ['งานใน Kingdee', 'รอเบิก', 'ประวัติ'].map(function (g) { return '<h2>' + g + '</h2>' + tp.filter(function (t) { return t.g === g; }).map(nav).join(''); }).join('') +
     '</nav><section class="mp-card mp-panel"><div class="mp-head"><div><h2>' + esc(cur.title) + ' <span>' + (cur.wait ? '' : kdFmt(cur.n) + ' ' + cur.u) + '</span></h2><p>' + esc(cur.desc) + '</p></div>' +
       '<div class="mp-act">' + (cur.seg === 'mo' ? seg('mo', MWW.all ? 'all' : '', [['', MWW_DAYS + ' วัน'], ['all', 'ทั้งหมด']]) : cur.seg === 'range' ? seg('range', MW.range, [['today', 'วันนี้'], ['7d', '7 วัน']]) : '') +
       '<button type="button" class="btn small" id="mpXls"' + (rows.length ? '' : ' disabled') + '>Excel</button></div></div>' +
