@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261224-2305'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261224-2312'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7588,9 +7588,9 @@ function sdbSpecGroups(v) {
 function sdbGroupHtml(g, no) {
   var head = '<span class="kd-spec">' + (g.spec ? esc(g.spec) : 'ไม่มี Spec') + '</span> <span class="sdb-gn">' + g.parts.length + ' พาร์ท' + (g.nc < g.parts.length ? ' · นับแล้ว ' + g.nc : '') + '</span>';
   var df = g.nc ? '<b>' + (g.diff > 0 ? '+' : '') + kdFmt(g.diff) + '</b>' : '<span class="sdb-z">–</span>';
-  if (sdbCompact()) return '<tr class="sdb-grp sdbg-' + g.st + (SDB.open === 'G:' + g.key ? ' sdb-open' : '') + '" data-sdbg="' + esc(g.key) + '"><td class="sdb-no">' + (no ? '<b>' + no + '</b>' : 'Σ') + '</td><td class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td><td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td>' +
+  if (sdbCompact()) return '<tr class="sdb-grp sdbg-' + g.st + (SDB.open === 'G:' + g.key ? ' sdb-open' : '') + '" data-sdbg="' + esc(g.key) + '"><td class="sdb-no">' + (no ? '<b>' + no + '</b>' : 'Σ') + '</td><td class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td>' + sdbCmpTd(sdbCmpGrp(g), g.k) + '<td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td>' +
     '<td class="num sdb-diff">' + df + '<div class="sdb-unit">' + esc(g.unit) + ' ' + SDB_ST[g.st][0] + '</div></td></tr>';
-  return '<tr class="sdb-grp sdbg-' + g.st + (SDB.open === 'G:' + g.key ? ' sdb-open' : '') + '" data-sdbg="' + esc(g.key) + '"><td class="sdb-no">' + (no ? '<b>' + no + '</b>' : 'Σ') + '</td><td colspan="4" class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td><td colspan="3"></td>' +
+  return '<tr class="sdb-grp sdbg-' + g.st + (SDB.open === 'G:' + g.key ? ' sdb-open' : '') + '" data-sdbg="' + esc(g.key) + '"><td class="sdb-no">' + (no ? '<b>' + no + '</b>' : 'Σ') + '</td><td colspan="4" class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td>' + sdbCmpTd(sdbCmpGrp(g), g.k) + '<td colspan="3"></td>' +
     '<td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td><td class="num sdb-diff">' + df + '</td><td class="sdb-unit">' + esc(g.unit) + '</td><td colspan="2"><span class="sdb-pill sdb-pill-' + g.st + '">' + SDB_ST[g.st][1] + '</span></td></tr>';
 }
 // แตะแถวพาร์ท / หัวกลุ่ม Σ → breakdown: พาร์ท Spec เดียวกันแยกตาม Process (Material code) + ยอดของพาร์ทนี้แยกตามคลัง
@@ -7613,7 +7613,7 @@ function sdbDetailRow(e, g) {
     if (wl.length) h += '<div class="sdb-bd-h">🏭 ' + esc(e.part) + ' แยกตามคลัง</div><table class="sdb-bd-t sdb-bd-wh"><thead><tr><th>คลัง</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' +
       wl.map(function (w) { var k = e.kw[w] || 0, a = e.aw[w] || 0; return '<tr data-sdbsw="' + esc(w) + '"' + (SDB.subw === w ? ' class="sub-open"' : '') + '><td>' + esc(w) + '</td><td class="num">' + (k ? kdFmt(k) : '<span class="sdb-z">–</span>') + '</td><td class="num">' + (w in e.aw ? kdFmt(a) : '<span class="sdb-z">–</span>') + '</td><td class="num">' + dfc(a - k, e.n) + '</td></tr>' + (SDB.subw === w ? sdbLocsHtml(e, w, 4) : ''); }).join('') + '</tbody></table>';
   }
-  return '<tr class="sdb-bd-row"><td colspan="' + (sdbCompact() ? 5 : 14) + '"><div class="sdb-bd">' + h + '<div class="sdb-bd-u muted small">หน่วย ' + unit + ' · แตะ code / คลัง เพื่อดูว่าอยู่ช่องไหน · แตะแถวพาร์ทอีกครั้งเพื่อปิด</div></div></td></tr>';
+  return '<tr class="sdb-bd-row"><td colspan="' + ((sdbCompact() ? 5 : 14) + (SDB.cmp ? 1 : 0)) + '"><div class="sdb-bd">' + h + '<div class="sdb-bd-u muted small">หน่วย ' + unit + ' · แตะ code / คลัง เพื่อดูว่าอยู่ช่องไหน · แตะแถวพาร์ทอีกครั้งเพื่อปิด</div></div></td></tr>';
 }
 function sdbRowsHtml(rows) {
   var last = null, gi = 0, ci = 0, grp = SDB.sort === 'specg';
@@ -7630,7 +7630,7 @@ function stkDashRowHtml(e, i, lbl) {
   var z = function (n) { return n ? kdFmt(n) : '<span class="sdb-z">–</span>'; };
   if (sdbCompact()) return '<tr class="sdbr-' + e.st + (SDB.open === e.part ? ' sdb-open' : '') + '" data-sdbp="' + esc(e.part) + '"><td class="sdb-no' + (lbl ? ' sub' : '') + '">' + (lbl || (i + 1)) + '</td>' +
     '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + sdbNewTag(e) + sdbProcTag(e) + (e.name ? '<div class="sdb-name">' + esc(e.name) + '</div>' : '') + sdbSpecLine(e) + '</td>' +
-    '<td class="num sdb-tot">' + kdFmt(e.k) + '</td><td class="num sdb-tot">' + (e.n ? kdFmt(e.a) : '<span class="sdb-z">–</span>') + '</td>' +
+    '<td class="num sdb-tot">' + kdFmt(e.k) + '</td>' + sdbCmpTd(sdbCmpVal(e), e.k) + '<td class="num sdb-tot">' + (e.n ? kdFmt(e.a) : '<span class="sdb-z">–</span>') + '</td>' +
     '<td class="num sdb-diff">' + (e.n ? '<b>' + (e.diff > 0 ? '+' : '') + kdFmt(e.diff) + '</b>' : '<span class="sdb-z">–</span>') + '<div class="sdb-unit">' + esc(e.unit) + ' ' + SDB_ST[e.st][0] + '</div></td></tr>';
   var whs = Object.keys(e.whs), wc = whs.map(function (w) { var c = whCk(w); return c ? c[0] : kdPubWhShort(w); });
   var pct = e.k > 0 ? Math.min(100, Math.round(e.a / e.k * 100)) : (e.a ? 100 : 0);
@@ -7638,7 +7638,7 @@ function stkDashRowHtml(e, i, lbl) {
   return '<tr class="sdbr-' + e.st + (SDB.open === e.part ? ' sdb-open' : '') + '" data-sdbp="' + esc(e.part) + '"><td class="sdb-no' + (lbl ? ' sub' : '') + '">' + (lbl || (i + 1)) + '</td>' +
     '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + sdbNewTag(e) + sdbProcTag(e) + (e.name ? '<div class="sdb-name" title="' + esc(e.name) + '">' + esc(e.name) + '</div>' : '') + sdbSpecLine(e) + '</td>' +
     '<td class="sdb-wh" title="' + esc(whs.map(kdPubWhShort).join('\n')) + '">' + (sdbTvOn() ? esc(wc.join(', ')) : esc(wc.slice(0, 2).join(', ')) + (wc.length > 2 ? ' <span class="muted">+' + (wc.length - 2) + '</span>' : '')) + '</td>' +
-    '<td class="num sdb-k">' + z(e.kLoc) + '</td><td class="num sdb-k">' + z(e.kPub) + '</td><td class="num sdb-k sdb-tot">' + kdFmt(e.k) + '</td>' +
+    '<td class="num sdb-k">' + z(e.kLoc) + '</td><td class="num sdb-k">' + z(e.kPub) + '</td><td class="num sdb-k sdb-tot">' + kdFmt(e.k) + '</td>' + sdbCmpTd(sdbCmpVal(e), e.k) +
     '<td class="num sdb-a">' + (e.n ? z(e.aLoc) : '') + '</td><td class="num sdb-a">' + (e.n ? z(e.aPub) : '') + '</td><td class="num sdb-a">' + (e.n ? z(e.aTag) : '') + '</td>' +
     '<td class="num sdb-a sdb-tot">' + (e.n ? kdFmt(e.a) : '<span class="sdb-z">–</span>') + '</td>' +
     '<td class="num sdb-diff">' + (e.n ? '<b>' + (e.diff > 0 ? '+' : '') + kdFmt(e.diff) + '</b>' : '<span class="sdb-z">–</span>') + '</td>' +
@@ -7646,16 +7646,48 @@ function stkDashRowHtml(e, i, lbl) {
     '<td class="sdb-pc"><span class="sdb-bar"><i style="width:' + pct + '%"></i></span><span class="small muted">' + (e.n || nk ? nc + '/' + nk + ' ช่อง' : '') + '</span></td>' +
     '<td><span class="sdb-pill sdb-pill-' + e.st + '">' + SDB_ST[e.st][1] + '</span></td></tr>';
 }
-// เลือกรอบนับ: รอบปัจจุบัน หรือดึงยอดนับของรอบก่อน (ดูอย่างเดียว เฉพาะเครื่องนี้ · ยอด Kingdee ยังเป็นยอดล่าสุด)
+// เทียบกับรอบก่อน: เลือกรอบ → ดึงยอดนับของรอบนั้น (อ่านอย่างเดียว) มาเป็นอีกคอลัมน์ข้าง "นับได้ (รอบนี้)"
+// ยอดรอบก่อนต่อพาร์ท = ครั้งนับที่ยึด/ล่าสุดของแต่ละช่อง − ตัดออกหลังนับ (หลักเดียวกับรอบปัจจุบัน)
+function sdbCmpLabel() { var c = SDB.cmp; if (!c) return ''; return c.name || ('รอบ ' + String(c.start || '').slice(8, 10) + '/' + String(c.start || '').slice(5, 7)); }
+function sdbCmpCompute(d, r) {
+  var st = d.state || {}, ad = st.adopt || {}, maxP = {}, all = [];
+  (((d.scans || {}).items) || []).forEach(function (x) {
+    var it = { loc: x[0], part: String(x[1] || '').trim().toUpperCase(), at: String(x[3] || ''), qty: x[4], by: String(x[6] || ''), pass: Math.max(1, Number(x[10]) || 1) };
+    if (!it.part || isTestUser(it.by)) return; all.push(it); if (!maxP[it.loc] || it.pass > maxP[it.loc]) maxP[it.loc] = it.pass;
+  });
+  var m = {}, n = {}, last = {};
+  all.forEach(function (it) {
+    var a = ad[it.loc]; if (it.pass !== (a && a[0] ? a[0] : maxP[it.loc])) return;
+    if (whSkipped(whOf(it.loc))) return;
+    var q = kdNum(it.qty); if (q == null) return;
+    m[it.part] = (m[it.part] || 0) + q; n[it.part] = (n[it.part] || 0) + 1;
+    var t = it.at.slice(0, 16); if (!last[it.loc] || t > last[it.loc]) last[it.loc] = t;
+  });
+  (st.outs || []).forEach(function (o) {
+    var loc = o[1], pc = String(o[2] || '').toUpperCase();
+    if (!last[loc] || String(o[6] || '').slice(0, 16) < last[loc] || !(pc in m)) return;
+    m[pc] -= Number(o[4]) || 0;
+  });
+  Object.keys(m).forEach(function (k) { m[k] = Math.round(m[k] * 1e6) / 1e6; });
+  return { start: r.start, name: r.name || '', m: m, n: n, items: (r.items || 0) };
+}
+function sdbCmpVal(e) { var c = SDB.cmp; return c && (e.part in c.n) ? c.m[e.part] : null; }
+function sdbCmpGrp(g) { var c = SDB.cmp, has = false, t = 0; if (!c) return null; (g.rows || []).forEach(function (e) { var v = sdbCmpVal(e); if (v != null) { has = true; t += v; } }); return has ? Math.round(t * 1e6) / 1e6 : null; }
+function sdbCmpTd(v, k) {
+  if (!SDB.cmp) return '';
+  if (v == null) return '<td class="num sdb-c"><span class="sdb-z">–</span></td>';
+  var d = Math.round((v - k) * 1e6) / 1e6;
+  return '<td class="num sdb-c">' + kdFmt(v) + '<div class="sdb-cmpd ' + (kdQtyEq(d, 0) ? 'sdb-ok' : d < 0 ? 'sdb-short' : 'sdb-over') + '">' + (d > 0 ? '+' : '') + kdFmt(d) + '</div></td>';
+}
 function sdbRoundBarHtml() {
-  var cur = KD.count && KD.count.round, vr = KD.viewRound, list = SDB.rounds || [];
-  var opts = '<option value="">📅 รอบปัจจุบัน' + (vr ? '' : cur && cur.name ? ' — ' + esc(cur.name) : '') + '</option>' + list.filter(function (r) { return !r.current && r.items; }).map(function (r) {
-    return '<option value="' + esc(r.start) + '"' + (vr && vr.start === r.start ? ' selected' : '') + '>🗂 ' + esc(r.name || 'รอบเริ่ม ' + fmtWhen(r.start)) + ' · ' + r.items.toLocaleString('en-US') + ' รายการ</option>';
+  var list = (SDB.rounds || []).filter(function (r) { return !r.current && r.items; }), c = SDB.cmp;
+  var opts = '<option value="">— ไม่เทียบ (ดูแค่รอบปัจจุบัน) —</option>' + list.map(function (r) {
+    return '<option value="' + esc(r.start) + '"' + (c && c.start === r.start ? ' selected' : '') + '>🗂 ' + esc(r.name || 'รอบเริ่ม ' + fmtWhen(r.start)) + ' · ' + r.items.toLocaleString('en-US') + ' รายการ</option>';
   }).join('');
-  if (vr && !list.some(function (r) { return r.start === vr.start; })) opts += '<option value="' + esc(vr.start) + '" selected>🗂 ' + esc(vr.name || fmtWhen(vr.start)) + '</option>';
-  return '<div class="sdb-round' + (vr ? ' on' : '') + '"><label class="small">ยอดนับจากรอบ</label><select id="sdbRound" class="field">' + opts + '</select>' +
+  return '<div class="sdb-round' + (c ? ' on' : '') + '"><label class="small">⚖ เทียบกับรอบ</label><select id="sdbRound" class="field">' + opts + '</select>' +
+    (SDB.cmpBusy ? '<span class="small muted">กำลังโหลดยอดรอบ…</span>' : '') +
     (SDB.roundsErr ? '<span class="small err-text">' + esc(SDB.roundsErr) + '</span>' : SDB.rounds ? '' : '<span class="small muted">กำลังโหลดรายชื่อรอบ…</span>') +
-    (vr ? '<div class="small sdb-round-note">👁 กำลังดูยอดนับของรอบก่อน (ดูอย่างเดียว · เฉพาะเครื่องนี้) — เทียบกับยอด Kingdee ล่าสุด ' + esc(kdSnapText() || '') + '</div>' : '') + '</div>';
+    (c ? '<div class="small sdb-round-note">คอลัมน์ <b>' + esc(sdbCmpLabel()) + '</b> = ยอดนับของรอบนั้น (ตัวเล็กใต้ยอด = ต่างจาก Kingdee ล่าสุด) · <b>นับได้ (รอบนี้)</b> และ Diff = รอบปัจจุบัน</div>' : '') + '</div>';
 }
 function sdbRoundLoad(force) {
   if ((SDB.rounds && !force) || SDB.roundsBusy || !apiUrl()) return;
@@ -7667,10 +7699,13 @@ function sdbRoundWire() {
   var sel = $('sdbRound'); if (!sel) return;
   sdbRoundLoad();
   sel.onchange = function () {
-    var v = sel.value; sel.disabled = true;
-    if (!v) { exitCountRoundView(); return; }
+    var v = sel.value;
+    if (!v) { SDB.cmp = null; renderStockDash(); return; }
     var r = (SDB.rounds || []).filter(function (x) { return x.start === v; })[0] || { start: v, name: '' };
-    viewCountRound(r, sel);
+    SDB.cmpBusy = true; sel.disabled = true; renderStockDash();
+    api('getCountRoundView', r.start).then(function (d) {
+      SDB.cmpBusy = false; SDB.cmp = sdbCmpCompute(d, r); if (SDB.on) renderStockDash();
+    }, function (err) { SDB.cmpBusy = false; SDB.cmp = null; toast(err.message, 3000); if (SDB.on) renderStockDash(); });
   };
 }
 function renderStockDash() {
@@ -7708,8 +7743,8 @@ function renderStockDash() {
       '<select id="sdbSort" class="field sdb-sort">' + sdbSortOpts() + '</select>' +
       '<button type="button" class="btn small" id="sdbXlsx">⬇ Excel</button></div>' +
     '<div class="small muted">' + rows.length.toLocaleString('en-US') + ' พาร์ท · Diff = นับได้ − Kingdee</div>' +
-    (rows.length ? '<div class="sdb-scroll"><table class="sdb-t"><thead>' + (sdbCompact() ? '<tr class="sdb-h1"><th class="sdb-no">#</th><th class="sdb-part">รหัส / ชื่อ</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' :
-      '<tr class="sdb-h1"><th rowspan="2" class="sdb-no">#</th><th rowspan="2" class="sdb-part">รหัส / ชื่อ</th><th rowspan="2">คลัง</th><th colspan="3" class="sdb-k">Kingdee</th><th colspan="4" class="sdb-a">นับได้</th><th rowspan="2" class="num">Diff</th><th rowspan="2">หน่วย</th><th rowspan="2">ช่องที่นับ</th><th rowspan="2">สถานะ</th></tr>' +
+    (rows.length ? '<div class="sdb-scroll"><table class="sdb-t"><thead>' + (sdbCompact() ? '<tr class="sdb-h1"><th class="sdb-no">#</th><th class="sdb-part">รหัส / ชื่อ</th><th class="num">Kingdee</th>' + (SDB.cmp ? '<th class="num sdb-c">' + esc(sdbCmpLabel()) + '</th><th class="num">นับได้<br><span class="small">(รอบนี้)</span></th>' : '<th class="num">นับได้</th>') + '<th class="num">Diff</th></tr></thead><tbody>' :
+      '<tr class="sdb-h1"><th rowspan="2" class="sdb-no">#</th><th rowspan="2" class="sdb-part">รหัส / ชื่อ</th><th rowspan="2">คลัง</th><th colspan="3" class="sdb-k">Kingdee</th>' + (SDB.cmp ? '<th rowspan="2" class="num sdb-c">นับได้<br>' + esc(sdbCmpLabel()) + '</th>' : '') + '<th colspan="4" class="sdb-a">นับได้' + (SDB.cmp ? ' (รอบนี้)' : '') + '</th><th rowspan="2" class="num">Diff</th><th rowspan="2">หน่วย</th><th rowspan="2">ช่องที่นับ</th><th rowspan="2">สถานะ</th></tr>' +
       '<tr class="sdb-h2"><th class="num sdb-k">ในช่อง</th><th class="num sdb-k">Public</th><th class="num sdb-k sdb-tot">รวม</th><th class="num sdb-a">ในช่อง</th><th class="num sdb-a">Public</th><th class="num sdb-a">กอง</th><th class="num sdb-a sdb-tot">รวม</th></tr></thead><tbody>') +
       sdbRowsHtml(rows.slice(0, sdbTvOn() ? rows.length : SDB.n)) + '</tbody></table></div>' : '<div class="muted small center pad">ไม่มีรายการ</div>') +
     (rows.length > SDB.n && !sdbTvOn() ? '<button type="button" class="btn small" id="sdbMore">ดูเพิ่ม (เหลือ ' + (rows.length - SDB.n).toLocaleString('en-US') + ')</button>' : '') +
@@ -7760,12 +7795,14 @@ function exportStockDash(rows) {
   loadScriptOnce(XLSX_URL).then(function () {
     var wb = XLSX.utils.book_new();
     var ws = XLSX.utils.json_to_sheet(rows.map(function (e, i) {
-      return { 'ลำดับ': i + 1, 'รหัส': e.part, 'ชื่อ': e.name, 'Spec': e.spec || kdSpecOf(e.part), 'คลัง': Object.keys(e.whs).join(', '), 'หน่วย': e.unit,
+      var o = { 'ลำดับ': i + 1, 'รหัส': e.part, 'ชื่อ': e.name, 'Spec': e.spec || kdSpecOf(e.part), 'คลัง': Object.keys(e.whs).join(', '), 'หน่วย': e.unit,
         'Kingdee ในช่อง': e.kLoc, 'Kingdee Public': e.kPub, 'Kingdee รวม': e.k,
         'นับได้ ในช่อง': e.aLoc, 'นับได้ Public': e.aPub, 'นับได้ กอง': e.aTag, 'นับได้ รวม': e.n ? e.a : '',
         'Diff (นับได้−Kingdee)': e.n ? e.diff : '', 'สถานะ': SDB_ST[e.st][1], 'ช่องที่นับแล้ว': Object.keys(e.clocs).length, 'ช่องใน Kingdee': Object.keys(e.locs).length };
+      if (SDB.cmp) { var cv = sdbCmpVal(e); o['นับได้ ' + sdbCmpLabel()] = cv == null ? '' : cv; o['Diff ' + sdbCmpLabel() + ' (−Kingdee ล่าสุด)'] = cv == null ? '' : Math.round((cv - e.k) * 1e6) / 1e6; o['รอบนี้ − ' + sdbCmpLabel()] = cv == null || !e.n ? '' : Math.round((e.a - cv) * 1e6) / 1e6; }
+      return o;
     }));
-    ws['!cols'] = [6, 14, 28, 16, 30, 6, 12, 12, 12, 12, 12, 10, 12, 14, 10, 10, 10].map(function (w) { return { wch: w }; });
+    ws['!cols'] = [6, 14, 28, 16, 30, 6, 12, 12, 12, 12, 12, 10, 12, 14, 10, 10, 10, 14, 16, 14].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws, 'ยอดรวมต่อพาร์ท');
     var G = sdbSpecGroups(stkDashCompute()), gs = Object.keys(G).map(function (k) { return G[k]; }).filter(function (g) { return g.spec; })
       .sort(function (x, y) { return (x.nc ? 0 : 1) - (y.nc ? 0 : 1) || Math.abs(y.diff) - Math.abs(x.diff); });
