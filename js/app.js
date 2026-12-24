@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261224-1911'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261224-2305'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7646,6 +7646,33 @@ function stkDashRowHtml(e, i, lbl) {
     '<td class="sdb-pc"><span class="sdb-bar"><i style="width:' + pct + '%"></i></span><span class="small muted">' + (e.n || nk ? nc + '/' + nk + ' ช่อง' : '') + '</span></td>' +
     '<td><span class="sdb-pill sdb-pill-' + e.st + '">' + SDB_ST[e.st][1] + '</span></td></tr>';
 }
+// เลือกรอบนับ: รอบปัจจุบัน หรือดึงยอดนับของรอบก่อน (ดูอย่างเดียว เฉพาะเครื่องนี้ · ยอด Kingdee ยังเป็นยอดล่าสุด)
+function sdbRoundBarHtml() {
+  var cur = KD.count && KD.count.round, vr = KD.viewRound, list = SDB.rounds || [];
+  var opts = '<option value="">📅 รอบปัจจุบัน' + (vr ? '' : cur && cur.name ? ' — ' + esc(cur.name) : '') + '</option>' + list.filter(function (r) { return !r.current && r.items; }).map(function (r) {
+    return '<option value="' + esc(r.start) + '"' + (vr && vr.start === r.start ? ' selected' : '') + '>🗂 ' + esc(r.name || 'รอบเริ่ม ' + fmtWhen(r.start)) + ' · ' + r.items.toLocaleString('en-US') + ' รายการ</option>';
+  }).join('');
+  if (vr && !list.some(function (r) { return r.start === vr.start; })) opts += '<option value="' + esc(vr.start) + '" selected>🗂 ' + esc(vr.name || fmtWhen(vr.start)) + '</option>';
+  return '<div class="sdb-round' + (vr ? ' on' : '') + '"><label class="small">ยอดนับจากรอบ</label><select id="sdbRound" class="field">' + opts + '</select>' +
+    (SDB.roundsErr ? '<span class="small err-text">' + esc(SDB.roundsErr) + '</span>' : SDB.rounds ? '' : '<span class="small muted">กำลังโหลดรายชื่อรอบ…</span>') +
+    (vr ? '<div class="small sdb-round-note">👁 กำลังดูยอดนับของรอบก่อน (ดูอย่างเดียว · เฉพาะเครื่องนี้) — เทียบกับยอด Kingdee ล่าสุด ' + esc(kdSnapText() || '') + '</div>' : '') + '</div>';
+}
+function sdbRoundLoad(force) {
+  if ((SDB.rounds && !force) || SDB.roundsBusy || !apiUrl()) return;
+  SDB.roundsBusy = true; SDB.roundsErr = '';
+  api('listCountRounds').then(function (d) { SDB.roundsBusy = false; SDB.rounds = d.rounds || []; if (SDB.on) renderStockDash(); },
+    function (err) { SDB.roundsBusy = false; SDB.rounds = []; SDB.roundsErr = 'โหลดรายชื่อรอบไม่ได้: ' + err.message; if (SDB.on) renderStockDash(); });
+}
+function sdbRoundWire() {
+  var sel = $('sdbRound'); if (!sel) return;
+  sdbRoundLoad();
+  sel.onchange = function () {
+    var v = sel.value; sel.disabled = true;
+    if (!v) { exitCountRoundView(); return; }
+    var r = (SDB.rounds || []).filter(function (x) { return x.start === v; })[0] || { start: v, name: '' };
+    viewCountRound(r, sel);
+  };
+}
 function renderStockDash() {
   var main = $('main'); if (!main) return;
   var v = stkDashCompute(), rows = stkDashRows(v), c = v.cnt, done = c.all - c.todo;
@@ -7661,6 +7688,7 @@ function renderStockDash() {
         : '<button type="button" class="btn small sdb-tvbtn" id="sdbTv">📺 TV</button>') + '</div>' +
     '<details class="sdb-info"><summary>🕘 Kingdee ' + esc(kdSnapText() || '-') + (r ? ' · รอบเริ่ม ' + esc(String(r.start || '').slice(0, 16)) : ' · ยังไม่ได้เปิดรอบนับ') + ' <span class="sdb-i">ⓘ</span></summary>' +
       '<div>ยอด Kingdee รวมทุก Lot ทุกช่อง และ Public area ทุกคลัง · ยอดนับได้บวกเพิ่มทุกครั้งที่สแกน (ช่องที่นับซ้ำใช้ยอดครั้งล่าสุด)</div></details>' +
+    (SDB.tv ? '' : sdbRoundBarHtml()) +
     (SDB.tv ? '' : sdbNewBarHtml(ni, true)) +
     '<div class="sdb-cols"><div class="sdb-col">' +
     (function () { var sp = stkProgHtml(kdCompute(), { ringOut: true }); // วงแหวน % อยู่เหนือกรอบ ข้างหัวข้อ
@@ -7688,6 +7716,7 @@ function renderStockDash() {
     '</div></div>' +
     (adminOn() ? '<div class="sdb-sec sdb-setsec">⚙ ตั้งค่าการนับ <span class="sp-hint">แอดมิน</span></div><div class="sdb-set">' + noCntBoxHtml() + whSkipBoxHtml() + '</div>' : '') +
   '</section>';
+  sdbRoundWire();
   $('sdbBack').onclick = function () { SDB.on = false; SDB.full = false; document.body.classList.remove('sdb-full-on'); sdbTvApply(false); renderMap(); window.scrollTo(0, 0); };
   sdbTvApply(false);
   var nsc = main.querySelector('.sdb-scroll'); if (nsc && (keepTop || keepLeft)) { nsc.scrollTop = keepTop; nsc.scrollLeft = keepLeft; } // ข้อมูลอัปเดต → ตารางไม่เด้งกลับบนสุด
