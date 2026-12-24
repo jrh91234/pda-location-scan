@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, endCountRound: endCountRound, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getScansSync: getScansSync, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, uploadPhotos: uploadPhotos, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, deactivateTags: deactivateTags, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminSetCountNotes: adminSetCountNotes, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, setRoundPhoto: setRoundPhoto, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges, getLotFirstIn: getLotFirstIn, saveCountOut: saveCountOut, saveCountOuts: saveCountOuts, deleteCountOut: deleteCountOut, setRoundSpot: setRoundSpot,
+  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, deactivateTags: deactivateTags, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminSetCountNotes: adminSetCountNotes, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, setRoundPhoto: setRoundPhoto, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges, getLotFirstIn: getLotFirstIn, saveCountOut: saveCountOut, saveCountOuts: saveCountOuts, deleteCountOut: deleteCountOut, setRoundSpot: setRoundSpot, saveNoteCheck: saveNoteCheck,
   saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   getGeofence: getGeofence, setGeofence: setGeofence,
   getCycleTasks: getCycleTasks, saveCycleCounts: saveCycleCounts, saveCycleCause: saveCycleCause, saveCycleFound: saveCycleFound, saveCycleFoundDone: saveCycleFoundDone, getCycleKpi: getCycleKpi, getCycleSettings: getCycleSettings, adminSaveCycle: adminSaveCycle, adminVoidCycle: adminVoidCycle,
@@ -93,7 +93,7 @@ const MAP_WRITE_RE = /^(saveScans|updateQty|updateLocation|outScan|undoOut|delet
 // อ่านจากชีตจริงแค่แถวที่ต่อท้ายใหม่ + แถวที่ถูกแก้ (rd:) แทนการอ่านทั้งชีตทุกคำขอ (60 คนส่งพร้อมกัน = คอขวดหลัก)
 // คำสั่งอื่นที่อาจแก้/ลบแถว → เปลี่ยนรหัสชุด (rg:) = อ่านใหม่ทั้งหมด · แก้ในชีตด้วยมือ → เห็นภายในราว 5 นาที
 const ROWS_SHEETS = ['CountScans', 'CountMarks', 'Photos'], ROWS_TTL = 240000;
-const ROWS_SAFE_RE = /^(saveCountScans|markBinCounted|setCountAdopt|setRoundSpot|saveCountOuts?|deleteCountOut|updateCountQty|updateCountNote|deleteCountScan)$/; // แค่ต่อท้าย หรือแจ้งแถวที่แก้เอง (rowsCommit_)
+const ROWS_SAFE_RE = /^(saveCountScans|markBinCounted|setCountAdopt|setRoundSpot|saveNoteCheck|saveCountOuts?|deleteCountOut|updateCountQty|updateCountNote|deleteCountScan)$/; // แค่ต่อท้าย หรือแจ้งแถวที่แก้เอง (rowsCommit_)
 let dirtyRows_ = []; // แถวของ CountScans ที่คำขอนี้แก้แต่ยังไม่ได้แจ้ง
 function rowGen_(name) {
   const cache = CacheService.getScriptCache();
@@ -184,7 +184,7 @@ function countStateDelta_(st, baseSid) {
   if (!baseSid || !st.sid) return st;
   const old = String(baseSid) === st.sid ? st : cacheGetBig_('st:' + baseSid);
   if (!old || String((old.round || {}).start || '') !== String((st.round || {}).start || '')) return st;
-  const out = {}, big = { marks: 1, marks2: 1, adopt: 1 };
+  const out = {}, big = { marks: 1, marks2: 1, adopt: 1, nchk: 1 };
   Object.keys(st).forEach(function (k) {
     if (!big[k]) { out[k] = st[k]; return; }
     const a = old[k] || {}, b = st[k] || {}, up = {}, rm = [];
@@ -1925,7 +1925,7 @@ function countMarks_(round) {
  *  marks2 = นับซ้ำ (ช่องที่ไม่ตรงนับซ้ำได้หลายครั้งจนกว่าจะตรง) { loc: [[at, by], ...] } — ยกเลิก = ลบครั้งล่าสุด */
 function getCountState(viewRound) {
   const round = (viewRound && viewRound.view && viewRound) || countRound_(), mk = countMarks_(round), marks = mk.marks, marks2 = mk.marks2;
-  return { round: round, marks: marks, marks2: marks2, base: countBase_(), adopt: countAdopt_(round), outs: countOuts_(round), spot: countSpot_(round), now: fmt_(new Date()) };
+  return { round: round, marks: marks, marks2: marks2, base: countBase_(), adopt: countAdopt_(round), outs: countOuts_(round), spot: countSpot_(round), nchk: noteChecks_(round), now: fmt_(new Date()) };
 }
 // ===== สุ่มเช็คสต๊อก: แอดมินสุ่มช่องที่นับจบแล้ว ให้อีกคนนับซ้ำแบบ blind (ชีต SpotCheck) =====
 const SPOT_SHEET = 'SpotCheck';
@@ -1962,6 +1962,45 @@ function setRoundSpot(ch, by, pin) {
     delete cur[loc]; rows.push([String(round.start), loc, '', now, by, by, now]);
   });
   if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, SPOT_HEADERS.length).setValues(rows);
+  try { CacheService.getScriptCache().remove('cs:latest'); } catch (e) { /* แคชไม่พร้อม */ }
+  return getCountState();
+}
+// ===== ผู้ตรวจกด "ตรวจแล้ว" ที่หมายเหตุของคนนับ (ชีต CountNoteChecks) · แถวล่าสุดของ scan_id ชนะ · result ว่าง = ยกเลิก =====
+const NOTECHK_SHEET = 'CountNoteChecks';
+const NOTECHK_HEADERS = ['round', 'scan_id', 'location', 'note', 'result', 'detail', 'by', 'at'];
+/** { scan_id: [หมายเหตุตอนตรวจ, ผล, รายละเอียด, คนตรวจ, เวลา] } · หมายเหตุเปลี่ยนหลังตรวจ → หน้าเว็บถือว่ายังไม่ตรวจ */
+function noteChecks_(round) {
+  const out = {}; if (!round || !round.start) return out;
+  const sh = book_().getSheetByName(NOTECHK_SHEET); if (!sh || sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, NOTECHK_HEADERS.length).getValues().forEach(function (r) {
+    if (fmt_(r[0]) !== String(round.start)) return;
+    if (r[4]) out[String(r[1])] = [String(r[3]), String(r[4]), String(r[5]), String(r[6]), fmt_(r[7])]; else delete out[String(r[1])];
+  });
+  return out;
+}
+function saveNoteCheck(scanId, result, detail, by, pin) {
+  by = clean_(by, 60); if (!by) throw new Error('กรุณาเลือกชื่อผู้ใช้');
+  result = clean_(result, 60);
+  const admin = String(pin || '') === COUNT_ADMIN_PIN, me = by.toLowerCase(), id = String(scanId || '');
+  const round = countRound_(); if (!round || !round.start) throw new Error('ยังไม่ได้เริ่มรอบนับ');
+  const lock = LockService.getScriptLock(); lock.waitLock(15000);
+  try {
+    const row = id && countRowsSnap_(countScansSheet_(), String(round.start)).filter(function (r) { return r[0] === id; })[0];
+    if (!row || row.length < 14) throw new Error('ไม่พบรายการนับนี้');
+    const cur = noteChecks_(round)[id];
+    if (result) {
+      if (!row[13]) throw new Error('รายการนี้ไม่มีหมายเหตุแล้ว');
+      if (!admin && String(row[10]).trim().toLowerCase() === me) throw new Error('คนนับตรวจหมายเหตุของตัวเองไม่ได้ — ให้คนอื่นตรวจ');
+    } else {
+      if (!cur) return getCountState();
+      if (!admin && cur[3].trim().toLowerCase() !== me) throw new Error('ยกเลิกได้เฉพาะคนที่ตรวจ (' + cur[3] + ') หรือแอดมิน');
+    }
+    const ss = book_(); let sh = ss.getSheetByName(NOTECHK_SHEET);
+    if (!sh) { sh = ss.insertSheet(NOTECHK_SHEET); sh.getRange(1, 1, sh.getMaxRows(), NOTECHK_HEADERS.length).setNumberFormat('@'); sh.getRange(1, 1, 1, NOTECHK_HEADERS.length).setValues([NOTECHK_HEADERS]); sh.setFrozenRows(1); }
+    const n = sh.getLastRow() + 1;
+    sh.getRange(n, 1, 1, NOTECHK_HEADERS.length).setNumberFormat('@').setValues([[String(round.start), id, row[4], row[13], result, clean_(detail, 200), by, fmt_(new Date())]]);
+    SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
   try { CacheService.getScriptCache().remove('cs:latest'); } catch (e) { /* แคชไม่พร้อม */ }
   return getCountState();
 }

@@ -204,7 +204,7 @@ console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.
   const src = fs.readFileSync(path.join(__dirname, '../js/app.js'), 'utf8'), m = /function countStateMerge\(s\) \{[\s\S]*?\n\}/.exec(src)[0];
   const KD = {}, merge = new Function('KD', m + '; return countStateMerge;')(KD);
   const e = load(NOW); seed(e, 7, 900, 3000); let shown = merge(e.call('getCountSync', '', '', '').state), full = 0, small = 0;
-  const same = () => { const now = JSON.parse(JSON.stringify(e.box.getCountState())); ['marks', 'marks2', 'adopt'].forEach(k => assert.deepStrictEqual(shown[k], now[k])); };
+  const same = () => { const now = JSON.parse(JSON.stringify(e.box.getCountState())); ['marks', 'marks2', 'adopt', 'nchk'].forEach(k => assert.deepStrictEqual(shown[k], now[k])); };
   same();
   for (let i = 0; i < 12; i++) {
     const loc = 'AA-' + String(1 + i).padStart(2, '0') + '-05A';
@@ -218,6 +218,17 @@ console.log('PASS โอนยอด 25 ชุดข้อมูล' + (process.
   }
   assert.strictEqual(merge({ delta: true, base: 'zzz' }), null);
   console.log('PASS ซิงก์สถานะ · เต็ม ' + full + ' ไบต์ → เฉพาะที่เปลี่ยน ' + small + ' ไบต์');
+}
+{ // ผู้ตรวจกด "ตรวจแล้ว" ที่หมายเหตุ
+  const e = load(NOW); seed(e, 4, 20, 60); const C = e.get('COUNT_SCANS_HEADERS'), rows = e.sheets.CountScans, at = k => C.indexOf(k);
+  const r = rows.slice(1).find(x => x[at('round_start')] === RS && x[at('status')] !== 'deleted'), id = r[at('scan_id')]; r[at('note')] = 'NG · นับ 2×5'; r[at('scanned_by')] = 'สมชาย';
+  const chk = (...a) => e.call('saveNoteCheck', ...a);
+  assert.throws(() => chk(id, 'แก้ไขแล้ว', '', 'สมชาย'), /ตัวเอง/); assert.throws(() => chk('ไม่มี', 'x', '', 'ก'), /ไม่พบ/); assert.throws(() => chk(id, 'x', '', ''), /ชื่อ/);
+  const v0 = e.cache.cver, s = chk(id, 'แก้ไขแล้ว', 'คัดออก', 'หัวหน้า'); assert.deepStrictEqual(s.nchk[id].slice(0, 4), ['NG', 'แก้ไขแล้ว', 'คัดออก', 'หัวหน้า']); assert.notStrictEqual(e.cache.cver, v0);
+  assert.deepStrictEqual(e.call('getCountSync', '', '', '').state.nchk, s.nchk);
+  assert.throws(() => chk(id, '', '', 'ก'), /ยกเลิกได้เฉพาะ/); assert.deepStrictEqual(chk(id, '', '', 'หัวหน้า').nchk, {});
+  assert(chk(id, 'ไม่พบปัญหา', '', 'สมชาย', '4321').nchk[id], 'แอดมินตรวจได้'); assert.deepStrictEqual(e.call('setCountRound', { start: '2026-12-21 08:00' }, 'a').nchk, {}, 'รอบใหม่เริ่มว่าง');
+  console.log('PASS ตรวจหมายเหตุ');
 }
 { // Cycle count: แจกงาน → นับ (ไม่เห็นยอด) → นับซ้ำ → สาเหตุ → KPI
   const e = load(NOW), PIN = '4321', W1 = 'Raw Material Warehouse', W2 = 'Purchased parts warehouse';
