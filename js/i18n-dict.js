@@ -9732,4 +9732,11 @@ window.I18N_DICT = {
 "กำลังโหลดรายชื่อรอบ…": ["Loading rounds…","正在加载轮次…"],
 "โหลดรายชื่อรอบไม่ได้:": ["Could not load rounds:","无法加载轮次："],
 "👁 กำลังดูยอดนับของรอบก่อน (ดูอย่างเดียว · เฉพาะเครื่องนี้) — เทียบกับยอด Kingdee ล่าสุด": ["👁 Viewing counts from a previous round (read-only · this device only) — compared with the latest Kingdee stock","👁 正在查看上一轮的盘点数据（只读 · 仅本设备）— 与最新 Kingdee 库存对比"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"⚖ เทียบกับรอบ": ["⚖ Compare with round","⚖ 对比轮次"],
+"— ไม่เทียบ (ดูแค่รอบปัจจุบัน) —": ["— No comparison (current round only) —","— 不对比（仅当前轮次）—"],
+"กำลังโหลดยอดรอบ…": ["Loading round counts…","正在加载轮次数据…"],
+"(รอบนี้)": ["(this round)","（本轮）"],
+"= ยอดนับของรอบนั้น (ตัวเล็กใต้ยอด = ต่างจาก Kingdee ล่าสุด) ·": ["= that round's counts (small figure = difference from the latest Kingdee) ·","= 该轮盘点数（下方小字 = 与最新 Kingdee 的差异）·"],
+"และ Diff = รอบปัจจุบัน": ["and Diff = current round","和 Diff = 当前轮次"],
 };
