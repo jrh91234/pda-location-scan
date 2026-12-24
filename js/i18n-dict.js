@@ -9726,4 +9726,10 @@ window.I18N_DICT = {
 "ยกเลิกผลตรวจแล้ว": ["Check removed", "已取消检查结果"],
 "ไปที่ผัง": ["Go to map", "前往地图"],
 "ตรวจครบแล้ว": ["All checked", "全部已检查"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"ยอดนับจากรอบ": ["Counts from round","盘点数据来自轮次"],
+"📅 รอบปัจจุบัน": ["📅 Current round","📅 当前轮次"],
+"กำลังโหลดรายชื่อรอบ…": ["Loading rounds…","正在加载轮次…"],
+"โหลดรายชื่อรอบไม่ได้:": ["Could not load rounds:","无法加载轮次："],
+"👁 กำลังดูยอดนับของรอบก่อน (ดูอย่างเดียว · เฉพาะเครื่องนี้) — เทียบกับยอด Kingdee ล่าสุด": ["👁 Viewing counts from a previous round (read-only · this device only) — compared with the latest Kingdee stock","👁 正在查看上一轮的盘点数据（只读 · 仅本设备）— 与最新 Kingdee 库存对比"],
 };
