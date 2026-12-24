@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261223-1641'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261224-1650'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -11700,6 +11700,16 @@ function kdfRun(raw, jump) {
   });
   KDF.appLocs = Object.keys(app).sort();
   KDF.cnt = S.view === 'stock' ? kdfCountHits(text, partOk, lot, p.format !== 'text' && p.part_code) : null;
+  // ตัดออกหลังนับ (ขาย / เบิก) ของรายการที่ค้น — รหัส(+Lot) ตรง หรือเป็นรหัสที่เจอในรายการนับ
+  KDF.outs = null;
+  if (KDF.cnt) {
+    var cp = {}; KDF.cnt.forEach(function (e) { Object.keys(e.parts).forEach(function (k) { cp[k] = 1; }); });
+    var act = {}; stockOutsActive().forEach(function (o) { act[o.id] = 1; });
+    KDF.outs = stockOuts().filter(function (o) {
+      var pc = String(o.part || '').toUpperCase();
+      return ((parts || part || lot) && partOk(pc) && (!lot || String(o.lot || '').toUpperCase() === String(lot).toUpperCase())) || (!lot && cp[pc]);
+    }).map(function (o) { o.active = !!act[o.id]; return o; });
+  }
   if ($('kdfQ')) $('kdfQ').value = text;
   if (KDF.qr) kdfLookupPkg(KDF.qr);
   renderKdFind();
@@ -11733,14 +11743,33 @@ function kdfCountHits(text, partOk, lot, isQr) {
   list.sort(function (a, b) { return (isTagLoc(a.loc) ? 1 : 0) - (isTagLoc(b.loc) ? 1 : 0) || (a.loc < b.loc ? -1 : 1); });
   return list;
 }
+// ตัดออกหลังนับ (ขาย / เบิก) ของรายการที่ค้น: รวม · คงเหลือหลังหัก · แยกตามช่อง
+function kdfOutHtml(all) {
+  var O = KDF.outs; if (!O || !O.length || stkBlind()) return '';
+  var act = O.filter(function (o) { return o.active; }), old = O.length - act.length;
+  function qi(list, sign) { return list.map(function (o) { return { qty: sign * o.q, unit: o.unit }; }); }
+  var byLoc = {}; act.forEach(function (o) { (byLoc[o.loc] = byLoc[o.loc] || []).push(o); });
+  var locs = Object.keys(byLoc).sort();
+  return '<div class="kdf-out">' +
+    (act.length ? '<div class="find-total">📤 ตัดออกหลังนับ (ขาย / เบิก) รวม <b>' + esc(findQtyText(qi(act, 1))) + '</b> <span class="small muted">· ' + act.length + ' รายการ · ' + locs.length + ' ที่</span></div>' +
+      '<div class="find-total kdf-net">✅ คงเหลือหลังหัก <b>' + esc(findQtyText((all || []).concat(qi(act, -1)))) + '</b></div>' +
+      '<details class="kdm-apponly"><summary>ดูรายการตัดออก ' + act.length + ' รายการ</summary><div class="find-list">' + locs.map(function (l) {
+        var list = byLoc[l];
+        return '<button type="button" class="find-item" data-kdfn="' + esc(l) + '"><span class="kd-ico">📤</span><span class="find-main"><span class="find-top"><span class="loc-pill">' + esc(isTagLoc(l) ? virtName(l) : l) + '</span> <b>-' + esc(findQtyText(qi(list, 1))) + '</b> <span class="small muted">· ' + list.length + ' รายการ</span></span>' +
+          '<span class="find-sub">' + list.map(function (o) { return esc(String(o.at || '').slice(5, 16)) + ' ' + esc(o.part) + (o.lot ? ' Lot ' + esc(o.lot) : '') + ' -' + esc(String(o.q)) + (o.note ? ' · ' + esc(o.note) : '') + (o.by ? ' (' + esc(o.by) + ')' : ''); }).join('<br>') + '</span></span></button>';
+      }).join('') + '</div></details>' : '') +
+    (old ? '<div class="small muted">' + (act.length ? '' : '📤 ') + 'ตัดออกก่อนนับซ้ำ ' + old + ' รายการ (ไม่หัก เพราะช่องนั้นนับใหม่หลังตัดออกแล้ว)</div>' : '') +
+    '</div>';
+}
 function kdfCountHtml() {
   var L = KDF.cnt; if (!L) return '';
-  if (!L.length) return '<div class="kdf-cnt small muted">🧮 ยังไม่มีการนับรายการนี้ในรอบนี้ (ทั้งในช่องและในกอง/พาเลท)</div>';
+  if (!L.length) return '<div class="kdf-cnt small muted">🧮 ยังไม่มีการนับรายการนี้ในรอบนี้ (ทั้งในช่องและในกอง/พาเลท)</div>' + kdfOutHtml([]);
   var all = [], bins = 0, tags = 0, parts = {};
   L.forEach(function (e) { all = all.concat(e.items); if (isTagLoc(e.loc)) tags++; else bins++; Object.keys(e.parts).forEach(function (k) { parts[k] = 1; }); });
   var pk = Object.keys(parts), multi = pk.length > 1, lim = KDF.cntAll ? 999 : 12;
   return '<div class="kdf-cnt"><div class="find-total">🧮 ' + (stkBlind() ? 'คุณนับแล้ว (ครั้งปัจจุบัน)' : 'นับแล้วรอบนี้') + ' รวม <b>' + esc(findQtyText(all)) + '</b></div>' +
     '<div class="small muted">' + all.length + ' รายการ · ' + (bins ? 'ในคลัง ' + bins + ' ช่อง' : '') + (bins && tags ? ' · ' : '') + (tags ? 'กอง/พาเลท ' + tags + ' กอง' : '') + (multi ? ' · ' + pk.length + ' รหัส' : '') + ' (ใช้ยอดการนับครั้งล่าสุด/ที่ยึดของแต่ละช่อง)</div>' +
+    kdfOutHtml(all) +
     '<div class="find-list">' + L.slice(0, lim).map(function (e) {
       var tag = isTagLoc(e.loc), lots = {};
       e.items.forEach(function (it) { var l = it.lot || '-'; lots[l] = 1; });

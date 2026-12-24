@@ -9708,4 +9708,10 @@ window.I18N_DICT = {
 "เลือกคลังให้คนแรกแล้วระบบเปิดนับให้เลย · มีหลายคน ระบบสลับให้คลังละ 1 คนต่อวัน": ["Counting turns on when a warehouse gets its first person. With several people, one per warehouse per day in turn", "仓库有第一位负责人时自动开启盘点 · 多人时每仓库每天轮流 1 人"],
 "วันละ 1 คน": ["1 person per day", "每天 1 人"],
 "คิวถัดไป": ["Next turn", "下一位"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"📤 ตัดออกหลังนับ (ขาย / เบิก) รวม": ["📤 Removed after count (sale / issue) total","📤 盘点后扣除（销售 / 领用）合计"],
+"✅ คงเหลือหลังหัก": ["✅ Remaining after deduction","✅ 扣除后剩余"],
+"ดูรายการตัดออก": ["View removals","查看扣除记录"],
+"ตัดออกก่อนนับซ้ำ": ["Removed before recount","重盘前已扣除"],
+"(ไม่หัก เพราะช่องนั้นนับใหม่หลังตัดออกแล้ว)": ["(not deducted — the location was recounted after the removal)","（不扣除——该库位在扣除后已重新盘点）"],
 };
