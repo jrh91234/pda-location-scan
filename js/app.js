@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1851'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-2021'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7017,6 +7017,8 @@ function tagGridHtml(tags, open) {
   var dKeys = Object.keys(dCnt).sort();
   if (dF) list = list.filter(function (l) { return dF === '-' ? !dmap[l] : dF === '!' ? noDeptHasPart(l) : deptKey(dmap[l]) === dF; });
   var notes = noteIndex();
+  // กอง/พาเลทว่าง (ยังไม่แปะ ไม่มีการนับ) ไม่ต้องแสดงในผัง · แสดงเมื่อกด "แสดงกองว่าง" หรือตอนเลือกกอง (กำหนดแผนก)
+  var showEmpty = store('pda_tag_empty') === '1' || !!sel, nHid = 0;
   var tiles = list.map(function (l) {
     var t = tags[l], n = t ? t.n : 0, mk = marks[l], m2 = marks2[l], rd = mk ? 1 + (Array.isArray(m2) ? m2.length : 0) : 0, mp = 0;
     if (t) t.items.forEach(function (it) { if (it.pass > mp) mp = it.pass; });
@@ -7029,7 +7031,7 @@ function tagGridHtml(tags, open) {
       else { cls = 'kd-rd' + Math.min(rd, 4); txt = 'ครั้ง ' + rd; tip = (rd === 1 ? 'นับครั้งที่ 1 แล้ว — ต้องให้อีกคนนับซ้ำ' : 'ครั้งที่ ' + rd + ' ยังไม่ตรง — ต้องนับซ้ำอีก (ครั้งที่ ' + (rd + 1) + ')'); bad++; }
     } else if (n) { cls = 'kd-prog'; txt = 'ครั้ง ' + Math.max(mp, rd + 1); tip = 'กำลังนับ ครั้งที่ ' + Math.max(mp, rd + 1); prog++; }
     else if (act[l]) { cls = 'kd-act'; txt = '🏷'; tip = 'แปะป้ายแล้ว (Active โดย ' + (act[l][1] || '-') + ')' + (act[l][2] ? ' 📷' : '') + (act[l][3] ? ' · ' + act[l][3] : '') + ' · ยังไม่นับ'; nAct++; }
-    else { cls = 'kd-stk-todo'; txt = '·'; tip = 'ยังไม่นับ'; none++; }
+    else { cls = 'kd-stk-todo'; txt = '·'; tip = 'ยังไม่นับ'; none++; if (!showEmpty) { nHid++; return ''; } }
     var dp = dmap[l] || '', wn = noDeptHasPart(l);
     return '<button type="button" class="tag-t ' + cls + (wn ? ' tag-nodept' : '') + (sel && sel[l] ? ' tag-sel' : '') + '" data-tagno="' + esc(l) + '" title="' + esc(virtName(l) + ' · ' + tip + (dp ? ' · แผนก ' + dp : wn ? ' · ⚠ มีพาร์ทแล้วแต่ยังไม่ได้กำหนดแผนก' : '') + noteTitle(notes[l])) + '">' + noteCap(notes[l]) + '<b>' + esc(tagNo(l)) + '</b><span>' + txt + '</span>' + (dp ? '<i class="tag-dp">' + esc(dp) + '</i>' : wn ? '<i class="tag-dp tag-dpw">⚠ แผนก?</i>' : '') + '</button>';
   }).join('');
@@ -7041,7 +7043,7 @@ function tagGridHtml(tags, open) {
     (nNoD ? '<button type="button" class="tag-chip' + (dF === '-' ? ' on' : '') + '" data-tdf="-">ไม่ระบุ (' + nNoD + ')</button>' : '') +
     ' <button type="button" class="tag-chip tag-dbig' + (big ? ' on' : '') + '" id="tagDBig" title="รวมแผนกที่ชื่อเดียวกัน (ตัดรหัสหน้าชื่อ) เป็นแผนกใหญ่">🗂 ' + (big ? 'แยกแผนกย่อย' : 'รวมเป็นแผนกใหญ่') + '</button>' +
     (!KD.viewRound ? ' <button type="button" class="tag-chip" id="tagDGrp" title="แอดมินเลือกเองว่าแผนกไหนอยู่กลุ่มใหญ่ไหน">✏️ ตั้งกลุ่มแผนก</button>' : '') + '</div>' : '';
-  return '<div class="small tag-sum">ผังกอง/พาเลท · 🟢 ตรง(จบ) <b>' + done + '</b> · 🔁 ต้องนับซ้ำ <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · 🏷 แปะแล้วยังไม่นับ <b>' + nAct + '</b> · ⬜ ยังไม่แปะ <b>' + none + '</b>' + (open ? ' <span class="muted">(สีเหมือนผังช่อง: เขียว = ตรงกัน · น้ำเงิน/ส้ม/แดง/ม่วง = นับครั้งที่ 1/2/3/4+ ยังไม่ตรง ต้องนับซ้ำ · ตัวเลข = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ · กด 🏢 เลือกกอง แล้วกดค้างลาก = เลือกหลายกองเพื่อกำหนดแผนก)</span>' : '') + '</div>' + wBar + dBar + (open ? '<div class="tag-grid' + (sel ? ' tag-selmode' : '') + '" id="tagGrid">' + tiles + '</div>' : '');
+  return '<div class="small tag-sum">ผังกอง/พาเลท · 🟢 ตรง(จบ) <b>' + done + '</b> · 🔁 ต้องนับซ้ำ <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · 🏷 แปะแล้วยังไม่นับ <b>' + nAct + '</b> · ⬜ ยังไม่แปะ <b>' + none + '</b>' + (none && !sel ? ' <button type="button" class="tag-chip' + (showEmpty ? ' on' : '') + '" id="tagEmptyT">' + (showEmpty ? 'ซ่อนกองว่าง' : 'แสดงกองว่าง (' + nHid + ')') + '</button>' : '') + (open ? ' <span class="muted">(สีเหมือนผังช่อง: เขียว = ตรงกัน · น้ำเงิน/ส้ม/แดง/ม่วง = นับครั้งที่ 1/2/3/4+ ยังไม่ตรง ต้องนับซ้ำ · ตัวเลข = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ · กด 🏢 เลือกกอง แล้วกดค้างลาก = เลือกหลายกองเพื่อกำหนดแผนก)</span>' : '') + '</div>' + wBar + dBar + (open ? '<div class="tag-grid' + (sel ? ' tag-selmode' : '') + '" id="tagGrid">' + tiles + '</div>' : '');
 }
 // ✏️ แก้รูปก่อนแนบ: วงด้วยนิ้ว / ขีดเส้น (แดง เหลือง น้ำเงิน) + ข้อความบนรูป → คืน Promise<{file, text}|null> (null = ยกเลิก)
 function annotatePhoto(file) {
@@ -7307,6 +7309,7 @@ function renderStockTags0() {
   if ($('tagPrevTgl')) $('tagPrevTgl').onclick = function () { tagPrevToggle(this.getAttribute('data-on') === '1'); };
   Array.prototype.forEach.call(el.querySelectorAll('[data-tdf]'), function (b) { b.onclick = function () { KD.tagDeptF = b.getAttribute('data-tdf'); renderStockTags(); }; });
   if ($('tagDGrp')) $('tagDGrp').onclick = deptGrpEdit;
+  if ($('tagEmptyT')) $('tagEmptyT').onclick = function () { store('pda_tag_empty', store('pda_tag_empty') === '1' ? '' : '1'); renderStockTags(); };
   if ($('tagDBig')) $('tagDBig').onclick = function () { store('pda_tag_dbig', deptBigOn() ? '' : '1'); KD.tagDeptF = ''; renderStockTags(); try { kdRefreshViews(); } catch (e) { /* ไม่อยู่หน้านี้ */ } };
   if (open && !KD.viewRound && $('tagGrid')) tagSelWire(el); else Array.prototype.forEach.call(el.querySelectorAll('[data-tagno]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-tagno')); }; });
   if (!open || KD.viewRound) return;
@@ -7478,7 +7481,7 @@ function tagSelWire(card) {
   function paint() { var st = S0(); tiles().forEach(function (b) { b.classList.toggle('tag-sel', !!(st.on && st.set[b.getAttribute('data-tagno')])); }); grid.classList.toggle('tag-selmode', st.on); drawBar(); }
   function drawBar() {
     var st = S0();
-    if (!st.on) { bar.innerHTML = '<button type="button" class="btn small" id="tsOn">🏢 เลือกกอง → กำหนดแผนก' + (adminOn() ? ' / หมายเหตุ / ทำเป็นป้ายว่าง' : '') + '</button>'; $('tsOn').onclick = function () { st.on = true; st.set = {}; paint(); }; return; }
+    if (!st.on) { bar.innerHTML = '<button type="button" class="btn small" id="tsOn">🏢 เลือกกอง → กำหนดแผนก' + (adminOn() ? ' / หมายเหตุ / ทำเป็นป้ายว่าง' : '') + '</button>'; $('tsOn').onclick = function () { st.on = true; st.set = {}; if (store('pda_tag_empty') !== '1') { renderStockTags(); return; } paint(); }; return; }
     bar.innerHTML = '<div class="tag-selbox"><div class="small"><b>เลือกแล้ว ' + nSel() + ' กอง</b> <span class="muted">· แตะเพื่อเลือก/เอาออก · กดค้างแล้วลากเพื่อเลือกต่อกัน</span></div>' +
       '<div class="tag-selbtns"><span class="tag-seg"><button type="button" class="tag-chip' + (!st.row ? ' on' : '') + '" id="tsOne">ทีละกอง</button><button type="button" class="tag-chip' + (st.row ? ' on' : '') + '" id="tsRow">ทั้งแถว</button></span>' +
       '<button type="button" class="btn small" id="tsAll">เลือกทั้งหมด</button><button type="button" class="btn small" id="tsClr">ล้าง</button>' +
@@ -7490,7 +7493,7 @@ function tagSelWire(card) {
     $('tsRow').onclick = function () { st.row = true; drawBar(); };
     $('tsAll').onclick = function () { tiles().forEach(function (b) { st.set[b.getAttribute('data-tagno')] = 1; }); paint(); };
     $('tsClr').onclick = function () { st.set = {}; paint(); };
-    $('tsOff').onclick = function () { st.on = false; st.set = {}; paint(); };
+    $('tsOff').onclick = function () { st.on = false; st.set = {}; if (store('pda_tag_empty') !== '1') { renderStockTags(); return; } paint(); };
     $('tsDept').onclick = function () { tagDeptPick(Object.keys(st.set)); };
     if ($('tsNote')) $('tsNote').onclick = function () { tagNotePick(Object.keys(st.set)); };
     if ($('tsVoid')) $('tsVoid').onclick = function () { tagSelVoid(Object.keys(st.set)); };
