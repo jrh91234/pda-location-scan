@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1725'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1735'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -663,6 +663,7 @@ function handleScan(raw) {
   var chk = checkScan(raw);
   var text = chk.text;
   var tg = String(text || raw || '').replace(/\s+/g, '').toUpperCase();
+  if (/^TAG-[A-Z0-9][A-Z0-9_-]{0,24}$/.test(tg) && tagImpWanted(tg)) { tagImpStart(tg); return; } // อยู่ในกองปัจจุบัน แล้วสแกนป้ายกองเก่า → ถามดึงยอดนับรอบก่อน
   if (/^TAG-[A-Z0-9][A-Z0-9_-]{0,24}$/.test(tg)) { // ป้ายกอง/พาเลท → เข้านับกองนั้น (เช็คว่าเป็นป้ายของรอบนี้)
     tagCode.err = ''; var tc = tagCode(tg);
     if (!tc) { beep(false); setMsg('err', '❌ ' + esc(tagCode.err || 'ป้ายกองไม่ถูกต้อง')); return; }
@@ -10335,6 +10336,75 @@ function kdTableHtml(b, compact) {
   }
 }
 // หน้านับสต๊อก: แตะช่อง / สแกน QR ช่อง / เลือกจากผลค้นหา → เข้าโหมดสแกนนับช่องนั้นทันที (ไม่ผ่านหน้าต่างกลางทาง)
+// ===== 📥 ดึงยอดนับจากกองของรอบก่อน: อยู่ในกองปัจจุบัน → สแกนป้ายกองเดิม (ชุดป้ายเก่ากว่า) → ยืนยัน → คัดลอกรายการมาเป็นรายการนับของกองนี้ =====
+var TAGIMP = { rounds: null, views: {} };
+function tagImpWanted(tg) {
+  if (!isStockScan() || !S.location || !isTagLoc(S.location) || tg === S.location || KD.viewRound) return false;
+  var ok = tagKeyOf(tg), ck = tagKeyOf(S.location) || tagRoundKey();
+  return !!ok && !!ck && ok < ck; // ป้ายชุดเก่ากว่ากองที่เปิดอยู่
+}
+function tagImpRounds() {
+  if (TAGIMP.rounds) return Promise.resolve(TAGIMP.rounds);
+  return api('listCountRounds').then(function (d) { TAGIMP.rounds = d.rounds || []; return TAGIMP.rounds; });
+}
+function tagImpView(start) {
+  if (TAGIMP.views[start]) return Promise.resolve(TAGIMP.views[start]);
+  return api('getCountRoundView', start).then(function (d) { TAGIMP.views[start] = d; return d; });
+}
+// หากองนี้ในรอบก่อน ๆ (ใหม่ → เก่า สูงสุด 3 รอบ) → { round, pass, items }
+function tagImpFind(tg) {
+  var cur = (KD.count && KD.count.round && KD.count.round.start) || '';
+  return tagImpRounds().then(function (rs) {
+    var list = rs.filter(function (r) { return r.start && r.start < cur; }).sort(function (a, b) { return a.start < b.start ? 1 : -1; }).slice(0, 3);
+    function next(i) {
+      if (i >= list.length) return null;
+      return tagImpView(list[i].start).then(function (d) {
+        var its = ((d.scans && d.scans.items) || []).filter(function (r) { return String(r[0]).toUpperCase() === tg && !isTestUser(r[6]); });
+        if (!its.length) return next(i + 1);
+        var ad = ((d.state && d.state.adopt) || {})[tg], mp = 0;
+        its.forEach(function (r) { mp = Math.max(mp, Math.max(1, Number(r[10]) || 1)); });
+        var pass = ad && ad[0] ? Number(ad[0]) : mp;
+        return { round: list[i], pass: pass, items: its.filter(function (r) { return Math.max(1, Number(r[10]) || 1) === pass; }) };
+      });
+    }
+    return next(0);
+  });
+}
+function tagImpStart(tg) {
+  if (!S.user) { openUserModal(); return; }
+  var dest = S.location;
+  if (kdSameCounter(dest)) { beep(false); toast('ครั้งนี้ต้องให้คนอื่นนับ (คนละคนกับครั้งก่อน)', 3500); return; }
+  beep(true); setMsg('warn', '⏳ กำลังหายอดนับของ <b>' + esc(virtName(tg)) + '</b> จากรอบก่อน…');
+  tagImpFind(tg).then(function (f) {
+    if (S.location !== dest) return;
+    if (!f || !f.items.length) { beep(false); setMsg('err', '❌ ไม่พบยอดนับของ <b>' + esc(virtName(tg)) + '</b> ในรอบก่อน (ค้น 3 รอบล่าสุด)'); return; }
+    var tot = {};
+    f.items.forEach(function (r) { var k = r[1] + (r[2] ? ' · Lot ' + r[2] : ''), q = kdNum(r[4]); var t = tot[k] || (tot[k] = { q: 0, u: r[5], n: 0, noq: 0 }); t.n++; if (q == null) t.noq++; else t.q += q; });
+    var rn = f.round.name || f.round.start;
+    setMsg('', '');
+    openModal('<h3>📥 ดึงยอดนับจากรอบก่อน?</h3>' +
+      '<div class="msg">จาก <b>' + esc(virtName(tg)) + '</b> · รอบ ' + esc(rn) + ' · ครั้งที่ ' + f.pass + ' (' + f.items.length + ' รายการ)<br>→ ใส่เป็นยอดนับของ <span class="loc-pill">' + esc(virtName(dest)) + '</span> ครั้งที่ ' + kdCurrentPass(dest) + '</div>' +
+      '<div class="tagimp-list">' + Object.keys(tot).map(function (k) { var t = tot[k]; return '<div class="small">' + esc(k) + ' — <b>' + (t.noq === t.n ? 'ไม่มียอด' : esc(fmtQty(t.q, t.u))) + '</b>' + (t.n > 1 ? ' <span class="muted">(' + t.n + ' รายการ)</span>' : '') + '</div>'; }).join('') + '</div>' +
+      '<p class="small muted">รายการจะถูกบันทึกเป็นของคุณ (' + esc(S.user) + ') ในกองนี้ · ตรวจของจริงให้ตรงก่อนยืนยัน</p>' +
+      '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="tiOk">📥 ยืนยันดึงข้อมูล</button></div>');
+    $('mCancel').onclick = closeModal;
+    $('tiOk').onclick = function () {
+      if (S.location !== dest) { closeModal(); return; }
+      var rs = (KD.count && KD.count.round) || {}, pass = kdCurrentPass(dest), now = Date.now(), note = 'ดึงจากนับรอบก่อน ' + virtName(tg) + ' (' + rn + ' ครั้งที่ ' + f.pass + ')';
+      f.items.slice().reverse().forEach(function (r, i) {
+        S.countRecent.unshift({
+          scan_id: uid(), photos: [], round_start: rs.start || '', round_name: rs.name || '', count_pass: pass,
+          scanned_at: new Date(now + i).toISOString(), location: dest,
+          qr_raw: String(r[9] || '') || 'IMPORT|' + tg + '|' + (r[8] || i), part_code: String(r[1] || ''), lot_no: String(r[2] || ''), qty: r[4] === '' || r[4] == null ? '' : Number(r[4]), unit: String(r[5] || ''), pkg_ref: itPkg({ qr: String(r[9] || '') }) || '',
+          scanned_by: S.user, device: S.device, status: 'pending', gps: (countGpsStart(), countGpsText()), gpsNeed: countGpsText() ? '' : 1, note: note
+        });
+      });
+      saveCountRecent(); closeModal(); kdCompute.key = null;
+      beep(true); setMsg('ok', '📥 ดึงยอด ' + f.items.length + ' รายการจาก <b>' + esc(virtName(tg)) + '</b> มาที่ <b>' + esc(virtName(dest)) + '</b> แล้ว');
+      refreshScanParts(); flushCount(); focusScan();
+    };
+  }, function (err) { beep(false); setMsg('err', '❌ ดึงข้อมูลรอบก่อนไม่ได้: ' + esc(err.message)); });
+}
 function startCountCell(code) {
   countGpsStart(); // เริ่มหาตำแหน่งตั้งแต่กดเข้ากอง/ช่อง → ตอนกดบันทึกมีพิกัดพร้อม
   var ended = kdRoundEnded(); // จบรอบแล้ว: ยังเข้าไปดูรายการ / รูปในช่องได้ แต่บันทึก / กดนับเสร็จไม่ได้
