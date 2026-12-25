@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-0828'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-0857'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -1129,6 +1129,21 @@ function saveDraft() {
   if (oc) { beep(false); setMsg('err', kdPkgOtherMsg(oc, d)); return; }
   var dup = draftDup(d);
   if (dup) { beep(false); setMsg('err', dupMsg(dup)); return; }
+  if (stMode && !d.sameOk) {
+    var same = stkSameFor(S.location, d);
+    if (same.length) {
+      beep(false); setMsg('warn', '⚠ เช็คหน่อย — ช่องนี้มีการบันทึกซ้ำ (รหัส / Lot / Pkg / ยอด เหมือนกัน ' + same.length + ' รายการ)');
+      confirmModal('⚠ เช็คหน่อย — ช่องนี้มีการบันทึกซ้ำ',
+        'ใน <b>' + esc(S.location) + '</b> (' + esc(kdPassText(kdCurrentPass(S.location))) + ') มีรายการที่ <b>รหัส / Lot / Pkg / ยอด</b> เหมือนกันบันทึกไว้แล้ว:<br>' +
+        same.map(function (it) { return '• ' + stkSameLine(it) + ' <span class="muted">— ' + esc(it.by || '-') + ' ' + esc(String(it.at || '').slice(11, 16)) + (it.pending ? ' (รอส่ง)' : '') + '</span>'; }).join('<br>') +
+        '<br><br>ถ้าเป็น <b>กล่องเดียวกัน</b> ที่สแกนซ้ำ กด <b>ยกเลิก</b> · ถ้าเป็น <b>คนละกล่อง</b> จริง กดบันทึกต่อ',
+        'คนละกล่อง — บันทึกต่อ', function () {
+          if (S.draft !== d) return;
+          d.sameOk = 1; d.sameNote = 'ยืนยันคนละกล่อง (รหัส/Lot/Pkg/ยอดซ้ำในช่อง)'; saveDraft();
+        });
+      return;
+    }
+  }
   if (!stMode && !d.pkgChoice && draftSamePkg(d).length) { beep(false); setMsg('err', pkgDupMsg(draftSamePkg(d))); renderDraft(); return; }
   if (!stMode && !d.lotPkgChoice) {
     var loc0 = S.location;
@@ -1149,7 +1164,7 @@ function saveDraft() {
     scan_id: d.scan_id || uid(), photos: (d.photos || []).slice(), round_start: roundStart, round_name: roundName, count_pass: countPass,
     scanned_at: d.scanned_at || new Date().toISOString(), location: S.location,
     qr_raw: d.qr_raw, part_code: d.part_code, lot_no: d.lot_no, qty: d.qty, unit: d.unit, pkg_ref: d.pkg_ref,
-    scanned_by: S.user, device: S.device, status: 'pending', allow_dup: d.dupOk ? 1 : '', gps: stMode ? (countGpsStart(), countGpsText()) : '', gpsNeed: stMode && !countGpsText() ? 1 : '', note: [remark, d.pkgNote, d.dupOk ? d.dupNote : '', d.calcNote, stMode ? '' : draftUserNote(d)].filter(function (x) { return x && String(x).trim(); }).join(' · ')
+    scanned_by: S.user, device: S.device, status: 'pending', allow_dup: d.dupOk ? 1 : '', gps: stMode ? (countGpsStart(), countGpsText()) : '', gpsNeed: stMode && !countGpsText() ? 1 : '', note: [remark, d.pkgNote, d.dupOk ? d.dupNote : '', d.sameOk ? d.sameNote : '', d.calcNote, stMode ? '' : draftUserNote(d)].filter(function (x) { return x && String(x).trim(); }).join(' · ')
   };
   if (stMode) {
     S.countRecent.unshift(item);
@@ -6639,6 +6654,33 @@ function stkBlindToggle(off) {
 function stkBlindLoc(loc) { return stkBlind() && !kdLocDone(loc); }
 var BLIND_LOCK = '<span class="small muted blind-lock">🔒 ซ่อนยอด</span>';
 function stkMine(it) { return !!S.user && String(it.by || '').trim().toLowerCase() === String(S.user).trim().toLowerCase(); }
+// ===== บันทึกซ้ำในช่องเดียวกัน: รหัส (Spec ตามรหัส) + Lot + Pkg + ยอด เหมือนกันทุกอย่าง ในครั้งนับเดียวกัน =====
+// โหมดซ่อนยอด → เทียบเฉพาะรายการของตัวเอง (ไม่เผยยอดของคนอื่น)
+function stkSameKey(part, lot, pkg, qty) { return [String(part || '').trim().toUpperCase(), String(lot || '').trim().toUpperCase(), String(pkg || '').trim().toUpperCase(), qty === '' || qty == null ? '' : String(Number(qty))].join('|'); }
+function stkSameItems(loc) {
+  var p = kdCurrentPass(loc), blind = stkBlindLoc(loc);
+  return stockAllRawItems().filter(function (it) { return it.loc === loc && (it.pass || 1) === p && !isTestUser(it.by) && (!blind || stkMine(it)); });
+}
+function stkSameFor(loc, d) {
+  var k = stkSameKey(d.part_code || d.qr_raw, d.lot_no, d.pkg_ref || (d.qr_raw ? parseQr(d.qr_raw).pkg_ref : ''), d.qty);
+  return stkSameItems(loc).filter(function (it) { return it.id !== d.scan_id && stkSameKey(it.part, it.lot, itPkg(it), it.qty) === k; });
+}
+function stkSameGroups(loc) {
+  var g = {};
+  stkSameItems(loc).forEach(function (it) { var k = stkSameKey(it.part, it.lot, itPkg(it), it.qty); (g[k] || (g[k] = [])).push(it); });
+  return Object.keys(g).filter(function (k) { return g[k].length > 1; }).map(function (k) { return g[k]; });
+}
+function stkSameLine(it) { return esc(it.part) + (it.lot ? ' · Lot ' + esc(it.lot) : '') + (itPkg(it) ? ' · Pkg ' + esc(itPkg(it)) : '') + ' · ' + esc(fmtQty(it.qty, it.unit)); }
+function stkSameNoteApply() {
+  var el = $('kdLoc'); if (!el || !el.parentNode) return;
+  var n = $('kdSameNote'), groups = isStockScan() && S.location ? stkSameGroups(S.location) : [];
+  if (groups.length && !n) { n = document.createElement('div'); n.id = 'kdSameNote'; n.className = 'msg warn kd-same-note'; el.parentNode.insertBefore(n, el); }
+  if (!n) return;
+  n.style.display = groups.length ? '' : 'none';
+  if (groups.length) n.innerHTML = '⚠ <b>เช็คหน่อย — ช่องนี้มีการบันทึกซ้ำ</b> (รหัส / Lot / Pkg / ยอด เหมือนกัน)<br>' +
+    groups.map(function (g) { return '<span class="small">• ' + stkSameLine(g[0]) + ' — <b>' + g.length + ' ครั้ง</b> (' + esc(g.map(function (it) { return (it.by || '-') + ' ' + String(it.at || '').slice(11, 16); }).join(', ')) + ')</span>'; }).join('<br>') +
+    '<br><span class="small muted">ถ้าเป็นกล่องเดียวกันที่สแกนซ้ำ ให้ลบรายการที่เกินออก · ถ้าคนละกล่องจริงไม่ต้องทำอะไร</span>';
+}
 function stkMineItems(loc) { var p = kdCurrentPass(loc); return stockAllRawItems().filter(function (it) { return it.loc === loc && (it.pass || 1) === p && stkMine(it) && !isTestUser(it.by); }); }
 var BLIND_NOTE = '<div class="msg small blind-note">🙈 <b>Blind count</b> — เห็นยอด <b>Kingdee</b> ได้ แต่<b>ไม่เห็นยอดที่คนอื่นนับ</b> · คอลัมน์ "นับได้" = เฉพาะที่<b>คุณ</b>นับ (ช่องที่จบงานแล้วจะเปิดยอดทั้งหมด · แอดมินเห็นทั้งหมด)</div>';
 // กอง / งาน Public แบบ blind: รายการของฉันในครั้งปัจจุบัน (รูปแบบเดียวกับ tagCompute / pubCompute)
@@ -10845,6 +10887,7 @@ function kdConfirmEmpty(loc, pass, go) {
 function renderKdLoc() {
   renderKdLoc0();
   kdDoneApply();
+  stkSameNoteApply();
   var el = $('kdLoc'); if (el && el.parentNode) noteLocBar(el, isStockScan() ? S.location : '');
 }
 // ตรงแล้วจบงาน: แสดงป้ายเขียว + ซ่อนปุ่ม "นับเสร็จครั้งถัดไป / ช่องว่าง / Active" (ไม่ต้องนับเพิ่ม)
