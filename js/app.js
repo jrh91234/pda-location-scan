@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-2127'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-2133'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7952,9 +7952,9 @@ function sdbGroupHtml(g, no) {
   var head = '<span class="kd-spec">' + (g.spec ? esc(g.spec) : 'ไม่มี Spec') + '</span> <span class="sdb-gn">' + g.parts.length + ' พาร์ท' + (g.nc < g.parts.length ? ' · นับแล้ว ' + g.nc : '') + '</span>';
   var df = g.nc ? '<b>' + (g.diff > 0 ? '+' : '') + kdFmt(g.diff) + '</b>' : '<span class="sdb-z">–</span>';
   if (sdbCompact()) return '<tr class="sdb-grp sdbg-' + g.st + (SDB.open === 'G:' + g.key ? ' sdb-open' : '') + '" data-sdbg="' + esc(g.key) + '"><td class="sdb-no">' + (no ? '<b>' + no + '</b>' : 'Σ') + '</td><td class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td>' + sdbSealTd(g.parts) + sdbCmpTd(sdbCmpGrp(g), g.k) + '<td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td>' +
-    '<td class="num sdb-diff">' + df + '<div class="sdb-unit">' + esc(g.unit) + ' ' + SDB_ST[g.st][0] + '</div></td></tr>';
+    '<td class="num sdb-diff">' + df + '<div class="sdb-unit">' + esc(g.unit) + ' ' + SDB_ST[g.st][0] + '</div></td>' + sdbSealDiffTd(g.rows) + '</tr>';
   return '<tr class="sdb-grp sdbg-' + g.st + (SDB.open === 'G:' + g.key ? ' sdb-open' : '') + '" data-sdbg="' + esc(g.key) + '"><td class="sdb-no">' + (no ? '<b>' + no + '</b>' : 'Σ') + '</td><td colspan="4" class="sdb-part">' + head + '</td><td class="num sdb-tot">' + kdFmt(g.k) + '</td>' + sdbSealTd(g.parts) + sdbCmpTd(sdbCmpGrp(g), g.k) + '<td colspan="3"></td>' +
-    '<td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td><td class="num sdb-diff">' + df + '</td><td class="sdb-unit">' + esc(g.unit) + '</td><td colspan="2"><span class="sdb-pill sdb-pill-' + g.st + '">' + SDB_ST[g.st][1] + '</span></td></tr>';
+    '<td class="num sdb-tot">' + (g.nc ? kdFmt(g.a) : '<span class="sdb-z">–</span>') + '</td><td class="num sdb-diff">' + df + '</td>' + sdbSealDiffTd(g.rows) + '<td class="sdb-unit">' + esc(g.unit) + '</td><td colspan="2"><span class="sdb-pill sdb-pill-' + g.st + '">' + SDB_ST[g.st][1] + '</span></td></tr>';
 }
 // แตะแถวพาร์ท / หัวกลุ่ม Σ → breakdown: พาร์ท Spec เดียวกันแยกตาม Process (Material code) + ยอดของพาร์ทนี้แยกตามคลัง
 function sdbProcOf(e) { var p = bomProc(e.part); return [p[0], p[1] || kdPubWhShort(Object.keys(e.whs)[0] || '') || '—']; }
@@ -7976,7 +7976,7 @@ function sdbDetailRow(e, g) {
     if (wl.length) h += '<div class="sdb-bd-h">🏭 ' + esc(e.part) + ' แยกตามคลัง</div><table class="sdb-bd-t sdb-bd-wh"><thead><tr><th>คลัง</th><th class="num">Kingdee</th><th class="num">นับได้</th><th class="num">Diff</th></tr></thead><tbody>' +
       wl.map(function (w) { var k = e.kw[w] || 0, a = e.aw[w] || 0; return '<tr data-sdbsw="' + esc(w) + '"' + (SDB.subw === w ? ' class="sub-open"' : '') + '><td>' + esc(w) + '</td><td class="num">' + (k ? kdFmt(k) : '<span class="sdb-z">–</span>') + '</td><td class="num">' + (w in e.aw ? kdFmt(a) : '<span class="sdb-z">–</span>') + '</td><td class="num">' + dfc(a - k, e.n) + '</td></tr>' + (SDB.subw === w ? sdbLocsHtml(e, w, 4) : ''); }).join('') + '</tbody></table>';
   }
-  return '<tr class="sdb-bd-row"><td colspan="' + ((sdbCompact() ? 6 : 15) + (SDB.cmp ? 1 : 0)) + '"><div class="sdb-bd">' + h + '<div class="sdb-bd-u muted small">หน่วย ' + unit + ' · แตะ code / คลัง เพื่อดูว่าอยู่ช่องไหน · แตะแถวพาร์ทอีกครั้งเพื่อปิด</div></div></td></tr>';
+  return '<tr class="sdb-bd-row"><td colspan="' + ((sdbCompact() ? 7 : 16) + (SDB.cmp ? 1 : 0)) + '"><div class="sdb-bd">' + h + '<div class="sdb-bd-u muted small">หน่วย ' + unit + ' · แตะ code / คลัง เพื่อดูว่าอยู่ช่องไหน · แตะแถวพาร์ทอีกครั้งเพื่อปิด</div></div></td></tr>';
 }
 function sdbRowsHtml(rows) {
   var last = null, gi = 0, ci = 0, grp = SDB.sort === 'specg';
@@ -7994,7 +7994,7 @@ function stkDashRowHtml(e, i, lbl) {
   if (sdbCompact()) return '<tr class="sdbr-' + e.st + (SDB.open === e.part ? ' sdb-open' : '') + '" data-sdbp="' + esc(e.part) + '"><td class="sdb-no' + (lbl ? ' sub' : '') + '">' + (lbl || (i + 1)) + '</td>' +
     '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + sdbNewTag(e) + sdbProcTag(e) + (e.name ? '<div class="sdb-name">' + esc(e.name) + '</div>' : '') + sdbSpecLine(e) + '</td>' +
     '<td class="num sdb-tot">' + kdFmt(e.k) + '</td>' + sdbSealTd([e.part]) + sdbCmpTd(sdbCmpVal(e), e.k) + '<td class="num sdb-tot">' + (e.n ? kdFmt(e.a) : '<span class="sdb-z">–</span>') + '</td>' +
-    '<td class="num sdb-diff">' + (e.n ? '<b>' + (e.diff > 0 ? '+' : '') + kdFmt(e.diff) + '</b>' : '<span class="sdb-z">–</span>') + '<div class="sdb-unit">' + esc(e.unit) + ' ' + SDB_ST[e.st][0] + '</div></td></tr>';
+    '<td class="num sdb-diff">' + (e.n ? '<b>' + (e.diff > 0 ? '+' : '') + kdFmt(e.diff) + '</b>' : '<span class="sdb-z">–</span>') + '<div class="sdb-unit">' + esc(e.unit) + ' ' + SDB_ST[e.st][0] + '</div></td>' + sdbSealDiffTd([e]) + '</tr>';
   var whs = Object.keys(e.whs), wc = whs.map(function (w) { var c = whCk(w); return c ? c[0] : kdPubWhShort(w); });
   var pct = e.k > 0 ? Math.min(100, Math.round(e.a / e.k * 100)) : (e.a ? 100 : 0);
   var nk = Object.keys(e.locs).length, nc = Object.keys(e.clocs).length;
@@ -8004,7 +8004,7 @@ function stkDashRowHtml(e, i, lbl) {
     '<td class="num sdb-k">' + z(e.kLoc) + '</td><td class="num sdb-k">' + z(e.kPub) + '</td><td class="num sdb-k sdb-tot">' + kdFmt(e.k) + '</td>' + sdbSealTd([e.part]) + sdbCmpTd(sdbCmpVal(e), e.k) +
     '<td class="num sdb-a">' + (e.n ? z(e.aLoc) : '') + '</td><td class="num sdb-a">' + (e.n ? z(e.aPub) : '') + '</td><td class="num sdb-a">' + (e.n ? z(e.aTag) : '') + '</td>' +
     '<td class="num sdb-a sdb-tot">' + (e.n ? kdFmt(e.a) : '<span class="sdb-z">–</span>') + '</td>' +
-    '<td class="num sdb-diff">' + (e.n ? '<b>' + (e.diff > 0 ? '+' : '') + kdFmt(e.diff) + '</b>' : '<span class="sdb-z">–</span>') + '</td>' +
+    '<td class="num sdb-diff">' + (e.n ? '<b>' + (e.diff > 0 ? '+' : '') + kdFmt(e.diff) + '</b>' : '<span class="sdb-z">–</span>') + '</td>' + sdbSealDiffTd([e]) +
     '<td class="sdb-unit">' + esc(e.unit) + '</td>' +
     '<td class="sdb-pc"><span class="sdb-bar"><i style="width:' + pct + '%"></i></span><span class="small muted">' + (e.n || nk ? nc + '/' + nk + ' ช่อง' : '') + '</span></td>' +
     '<td><span class="sdb-pill sdb-pill-' + e.st + '">' + SDB_ST[e.st][1] + '</span></td></tr>';
@@ -8049,6 +8049,20 @@ function sdbSealOf(parts) { var m = sdbSealMap(), t = 0, w = {}; parts.forEach(f
 function sdbSealTd(parts) {
   var o = sdbSealOf(parts);
   return '<td class="num sdb-seal"' + (o.q ? ' title="' + esc(Object.keys(o.w).map(function (x) { return x + ': ' + kdFmt(o.w[x]); }).join('\n')) + '"' : '') + '>' + (o.q ? kdFmt(o.q) : '<span class="sdb-z">–</span>') + '</td>';
+}
+// Diff (+Seal) = นับได้ − (Kingdee + คลัง Seal) · ยอด Seal ที่อยู่ใน Kingdee รวมแล้ว (เช่น Public area ของคลัง Seal) ไม่บวกซ้ำ
+function sdbSealDiff(list) {
+  var has = false, d = 0;
+  list.forEach(function (e) {
+    var inK = 0; Object.keys(e.kw || {}).forEach(function (w) { if (/seal/i.test(w)) inK += e.kw[w] || 0; });
+    var sx = Math.max(0, sdbSealOf([e.part]).q - inK);
+    d += e.a - e.k - sx; if (e.n) has = true;
+  });
+  return { d: Math.round(d * 1e6) / 1e6, has: has };
+}
+function sdbSealDiffTd(list) {
+  var o = sdbSealDiff(list);
+  return '<td class="num sdb-sdiff">' + (o.has ? '<b class="' + (kdQtyEq(o.d, 0) ? 'sdb-ok' : o.d < 0 ? 'sdb-short' : 'sdb-over') + '">' + (o.d > 0 ? '+' : '') + kdFmt(o.d) + '</b>' : '<span class="sdb-z">–</span>') + '</td>';
 }
 function sdbCmpTd(v, k) {
   if (!SDB.cmp) return '';
@@ -8120,8 +8134,8 @@ function renderStockDash() {
       '<select id="sdbSort" class="field sdb-sort">' + sdbSortOpts() + '</select>' +
       '<button type="button" class="btn small" id="sdbXlsx">⬇ Excel</button></div>' +
     '<div class="small muted">' + rows.length.toLocaleString('en-US') + ' พาร์ท · Diff = นับได้ − Kingdee</div>' +
-    (rows.length ? '<div class="sdb-scroll"><table class="sdb-t"><thead>' + (sdbCompact() ? '<tr class="sdb-h1"><th class="sdb-no">#</th><th class="sdb-part">รหัส / ชื่อ</th><th class="num">Kingdee</th><th class="num sdb-seal" title="ยอด Kingdee ในคลัง Seal (ข้อมูล ไม่รวมใน Diff)">Seal</th>' + (SDB.cmp ? '<th class="num sdb-c">' + esc(sdbCmpLabel()) + '</th><th class="num">นับได้<br><span class="small">(รอบนี้)</span></th>' : '<th class="num">นับได้</th>') + '<th class="num">Diff</th></tr></thead><tbody>' :
-      '<tr class="sdb-h1"><th rowspan="2" class="sdb-no">#</th><th rowspan="2" class="sdb-part">รหัส / ชื่อ</th><th rowspan="2">คลัง</th><th colspan="3" class="sdb-k">Kingdee</th><th rowspan="2" class="num sdb-seal" title="ยอด Kingdee ในคลัง Seal (ข้อมูล ไม่รวมใน Diff)">คลัง Seal</th>' + (SDB.cmp ? '<th rowspan="2" class="num sdb-c">นับได้<br>' + esc(sdbCmpLabel()) + '</th>' : '') + '<th colspan="4" class="sdb-a">นับได้' + (SDB.cmp ? ' (รอบนี้)' : '') + '</th><th rowspan="2" class="num">Diff</th><th rowspan="2">หน่วย</th><th rowspan="2">ช่องที่นับ</th><th rowspan="2">สถานะ</th></tr>' +
+    (rows.length ? '<div class="sdb-scroll"><table class="sdb-t"><thead>' + (sdbCompact() ? '<tr class="sdb-h1"><th class="sdb-no">#</th><th class="sdb-part">รหัส / ชื่อ</th><th class="num">Kingdee</th><th class="num sdb-seal" title="ยอด Kingdee ในคลัง Seal (ข้อมูล ไม่รวมใน Diff)">Seal</th>' + (SDB.cmp ? '<th class="num sdb-c">' + esc(sdbCmpLabel()) + '</th><th class="num">นับได้<br><span class="small">(รอบนี้)</span></th>' : '<th class="num">นับได้</th>') + '<th class="num">Diff</th><th class="num sdb-sdiff" title="นับได้ − (Kingdee + คลัง Seal)">Diff<br><span class="small">(+Seal)</span></th></tr></thead><tbody>' :
+      '<tr class="sdb-h1"><th rowspan="2" class="sdb-no">#</th><th rowspan="2" class="sdb-part">รหัส / ชื่อ</th><th rowspan="2">คลัง</th><th colspan="3" class="sdb-k">Kingdee</th><th rowspan="2" class="num sdb-seal" title="ยอด Kingdee ในคลัง Seal (ข้อมูล ไม่รวมใน Diff)">คลัง Seal</th>' + (SDB.cmp ? '<th rowspan="2" class="num sdb-c">นับได้<br>' + esc(sdbCmpLabel()) + '</th>' : '') + '<th colspan="4" class="sdb-a">นับได้' + (SDB.cmp ? ' (รอบนี้)' : '') + '</th><th rowspan="2" class="num">Diff</th><th rowspan="2" class="num sdb-sdiff" title="นับได้ − (Kingdee + คลัง Seal)">Diff<br><span class="small">(+Seal)</span></th><th rowspan="2">หน่วย</th><th rowspan="2">ช่องที่นับ</th><th rowspan="2">สถานะ</th></tr>' +
       '<tr class="sdb-h2"><th class="num sdb-k">ในช่อง</th><th class="num sdb-k">Public</th><th class="num sdb-k sdb-tot">รวม</th><th class="num sdb-a">ในช่อง</th><th class="num sdb-a">Public</th><th class="num sdb-a">กอง</th><th class="num sdb-a sdb-tot">รวม</th></tr></thead><tbody>') +
       sdbRowsHtml(rows.slice(0, sdbTvOn() ? rows.length : SDB.n)) + '</tbody></table></div>' : '<div class="muted small center pad">ไม่มีรายการ</div>') +
     (rows.length > SDB.n && !sdbTvOn() ? '<button type="button" class="btn small" id="sdbMore">ดูเพิ่ม (เหลือ ' + (rows.length - SDB.n).toLocaleString('en-US') + ')</button>' : '') +
@@ -8175,18 +8189,18 @@ function exportStockDash(rows) {
       var o = { 'ลำดับ': i + 1, 'รหัส': e.part, 'ชื่อ': e.name, 'Spec': e.spec || kdSpecOf(e.part), 'คลัง': Object.keys(e.whs).join(', '), 'หน่วย': e.unit,
         'Kingdee ในช่อง': e.kLoc, 'Kingdee Public': e.kPub, 'Kingdee รวม': e.k, 'คลัง Seal (Kingdee)': sdbSealOf([e.part]).q || '',
         'นับได้ ในช่อง': e.aLoc, 'นับได้ Public': e.aPub, 'นับได้ กอง': e.aTag, 'นับได้ รวม': e.n ? e.a : '',
-        'Diff (นับได้−Kingdee)': e.n ? e.diff : '', 'สถานะ': SDB_ST[e.st][1], 'ช่องที่นับแล้ว': Object.keys(e.clocs).length, 'ช่องใน Kingdee': Object.keys(e.locs).length };
+        'Diff (นับได้−Kingdee)': e.n ? e.diff : '', 'Diff (+Seal) นับได้−(Kingdee+Seal)': e.n ? sdbSealDiff([e]).d : '', 'สถานะ': SDB_ST[e.st][1], 'ช่องที่นับแล้ว': Object.keys(e.clocs).length, 'ช่องใน Kingdee': Object.keys(e.locs).length };
       if (SDB.cmp) { var cv = sdbCmpVal(e); o['นับได้ ' + sdbCmpLabel()] = cv == null ? '' : cv; o['Diff ' + sdbCmpLabel() + ' (−Kingdee ล่าสุด)'] = cv == null ? '' : Math.round((cv - e.k) * 1e6) / 1e6; o['รอบนี้ − ' + sdbCmpLabel()] = cv == null || !e.n ? '' : Math.round((e.a - cv) * 1e6) / 1e6; }
       return o;
     }));
-    ws['!cols'] = [6, 14, 28, 16, 30, 6, 12, 12, 12, 14, 12, 12, 10, 12, 14, 10, 10, 10, 14, 16, 14].map(function (w) { return { wch: w }; });
+    ws['!cols'] = [6, 14, 28, 16, 30, 6, 12, 12, 12, 14, 12, 12, 10, 12, 14, 16, 10, 10, 10, 14, 16, 14].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws, 'ยอดรวมต่อพาร์ท');
     var G = sdbSpecGroups(stkDashCompute()), gs = Object.keys(G).map(function (k) { return G[k]; }).filter(function (g) { return g.spec; })
       .sort(function (x, y) { return (x.nc ? 0 : 1) - (y.nc ? 0 : 1) || Math.abs(y.diff) - Math.abs(x.diff); });
     var ws2 = XLSX.utils.json_to_sheet(gs.map(function (g, i) {
-      return { 'ลำดับ': i + 1, 'Spec': g.spec, 'หน่วย': g.unit, 'จำนวนพาร์ท': g.parts.length, 'นับแล้ว (พาร์ท)': g.nc, 'Kingdee รวม': g.k, 'คลัง Seal (Kingdee)': sdbSealOf(g.parts).q || '', 'นับได้ รวม': g.nc ? g.a : '', 'Diff (นับได้−Kingdee)': g.nc ? g.diff : '', 'สถานะ': SDB_ST[g.st][1], 'รหัสพาร์ท': g.parts.join(', ') };
+      return { 'ลำดับ': i + 1, 'Spec': g.spec, 'หน่วย': g.unit, 'จำนวนพาร์ท': g.parts.length, 'นับแล้ว (พาร์ท)': g.nc, 'Kingdee รวม': g.k, 'คลัง Seal (Kingdee)': sdbSealOf(g.parts).q || '', 'นับได้ รวม': g.nc ? g.a : '', 'Diff (นับได้−Kingdee)': g.nc ? g.diff : '', 'Diff (+Seal) นับได้−(Kingdee+Seal)': g.nc ? sdbSealDiff(g.rows).d : '', 'สถานะ': SDB_ST[g.st][1], 'รหัสพาร์ท': g.parts.join(', ') };
     }));
-    ws2['!cols'] = [6, 22, 6, 10, 10, 12, 14, 12, 14, 10, 60].map(function (w) { return { wch: w }; });
+    ws2['!cols'] = [6, 22, 6, 10, 10, 12, 14, 12, 14, 16, 10, 60].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws2, 'รวมตาม Spec');
     XLSX.writeFile(wb, 'StockDashboard_' + workDay() + '.xlsx');
   }, function () { toast('โหลดตัวสร้าง Excel ไม่ได้ (ต้องต่ออินเทอร์เน็ต)', 3000); });
