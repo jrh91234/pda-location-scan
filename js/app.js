@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1051'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1058'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -12674,9 +12674,9 @@ function openGpsMap(focus, kind) {
   var ov = $('gpsMapOv');
   if (!ov) { ov = document.createElement('div'); ov.id = 'gpsMapOv'; ov.className = 'gmap-ov'; document.body.appendChild(ov); }
   ov.innerHTML = '<div class="gmap-head"><button type="button" class="btn small" id="gmapX">← กลับ</button><b>🗺 แผนที่พิกัด (นับสต๊อก)</b>' +
-      '<button type="button" class="btn small" id="gmapBase">' + (GMAP.base === 'sat' ? '🗺 แผนที่ถนน' : '🛰 ดาวเทียม') + '</button></div>' +
+      '<button type="button" class="btn small" id="gmapMe" title="ตำแหน่งปัจจุบันของฉัน">🧍 ฉัน</button><button type="button" class="btn small" id="gmapBase">' + (GMAP.base === 'sat' ? '🗺 แผนที่ถนน' : '🛰 ดาวเทียม') + '</button></div>' +
     '<div class="gmap-bar"><div class="kdp-chips" id="gmapChips"></div><input id="gmapQ" class="field" placeholder="ค้นหา ช่อง / เลขกอง / รหัส" value="' + esc(GMAP.q) + '" autocomplete="off"></div>' +
-    '<div class="gmap-info small muted" id="gmapInfo">กำลังโหลดแผนที่…</div><div id="gmapMap" class="gmap-map"></div>';
+    '<div class="gmap-info small muted" id="gmapInfo">กำลังโหลดแผนที่…</div><div class="gmap-info small" id="gmapMeInfo"></div><div id="gmapMap" class="gmap-map"></div>';
   document.body.classList.add('gmap-on');
   $('gmapX').onclick = closeGpsMap;
   $('gmapBase').onclick = function () { GMAP.base = GMAP.base === 'sat' ? 'osm' : 'sat'; store('pda_gmap_base', GMAP.base); this.textContent = GMAP.base === 'sat' ? '🗺 แผนที่ถนน' : '🛰 ดาวเทียม'; gpsBaseLayer(); };
@@ -12687,9 +12687,49 @@ function openGpsMap(focus, kind) {
     GMAP.map = L.map('gmapMap', { zoomControl: true, maxZoom: 21 }); GMAP.tiles = null; gpsBaseLayer();
     GMAP.map.setView([13.75, 100.5], 6);
     gpsDraw(focus, true);
+    gpsMeStart();
   }, function () { var i = $('gmapInfo'); if (i) i.innerHTML = '<span class="err-text">โหลดแผนที่ไม่ได้ (ต้องต่ออินเทอร์เน็ต)</span>'; });
 }
-function closeGpsMap() { var ov = $('gpsMapOv'); if (GMAP.map) { try { GMAP.map.remove(); } catch (e) { /* ปิดแล้ว */ } GMAP.map = null; } if (ov) ov.remove(); document.body.classList.remove('gmap-on'); }
+// 🧍 ตำแหน่งปัจจุบัน: จุดน้ำเงิน + วงความแม่นยำ อัปเดตตามที่เดิน · แสดงระยะห่างถึงจุดที่ค้นหา
+function gpsMeStart() {
+  gpsMeStop();
+  if ($('gmapMe')) $('gmapMe').onclick = function () {
+    if (GMAP.meFix) { GMAP.map.setView([GMAP.meFix.lat, GMAP.meFix.lng], Math.max(GMAP.map.getZoom(), 19)); }
+    else toast(GMAP.meErr === 'denied' ? '📍 ไม่ได้อนุญาตตำแหน่ง — เปิดสิทธิ์ตำแหน่งให้เบราว์เซอร์ก่อน' : '📍 กำลังหาตำแหน่งปัจจุบัน… (ออกไปที่โล่งจะเร็วขึ้น)', 3500);
+  };
+  if (!navigator.geolocation) { GMAP.meErr = 'nogps'; return; }
+  var f0 = (typeof CGPS !== 'undefined' && CGPS.fix && Date.now() - CGPS.fix.t < 60000) ? CGPS.fix : null;
+  if (f0) gpsMeSet(f0.lat, f0.lng, f0.acc);
+  try {
+    GMAP.meWatch = navigator.geolocation.watchPosition(function (p) { GMAP.meErr = ''; gpsMeSet(p.coords.latitude, p.coords.longitude, Math.round(p.coords.accuracy || 0)); },
+      function (e) { GMAP.meErr = e && e.code === 1 ? 'denied' : 'nofix'; gpsMeInfo(); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 60000 });
+  } catch (e) { GMAP.meErr = 'nofix'; }
+}
+function gpsMeStop() {
+  if (GMAP.meWatch != null && navigator.geolocation) { try { navigator.geolocation.clearWatch(GMAP.meWatch); } catch (e) { /* ปิดแล้ว */ } }
+  GMAP.meWatch = null; GMAP.meFix = null; GMAP.meLayer = null; GMAP.meErr = '';
+}
+function gpsMeSet(lat, lng, acc) {
+  if (!GMAP.map) return;
+  GMAP.meFix = { lat: lat, lng: lng, acc: acc };
+  if (!GMAP.meLayer) {
+    GMAP.meLayer = {
+      ring: L.circle([lat, lng], { radius: Math.max(acc, 3), color: '#2563eb', weight: 1, fillColor: '#3b82f6', fillOpacity: 0.12, interactive: false }).addTo(GMAP.map),
+      dot: L.circleMarker([lat, lng], { radius: 8, color: '#fff', weight: 3, fillColor: '#1d4ed8', fillOpacity: 1, className: 'gmap-me' }).bindTooltip('🧍 ฉันอยู่ที่นี่', { direction: 'bottom', offset: [0, 8] }).addTo(GMAP.map)
+    };
+  } else { GMAP.meLayer.ring.setLatLng([lat, lng]).setRadius(Math.max(acc, 3)); GMAP.meLayer.dot.setLatLng([lat, lng]); }
+  GMAP.meLayer.dot.bringToFront();
+  gpsMeInfo();
+}
+function gpsMeInfo() {
+  var el = $('gmapMeInfo'); if (!el) return;
+  var f = GMAP.meFix;
+  if (!f) { el.innerHTML = GMAP.meErr === 'denied' ? '🧍 <span class="err-text">ไม่ได้อนุญาตตำแหน่ง</span>' : GMAP.meErr === 'nogps' ? '' : '🧍 กำลังหาตำแหน่งของฉัน…'; return; }
+  var t = '🧍 ฉัน ±' + f.acc + ' ม.', fp = GMAP.focus && GMAP.marks[GMAP.focus];
+  if (fp) { var d = GMAP.map.distance([f.lat, f.lng], fp.getLatLng()); t += ' · ห่างจาก ' + esc(gpsLocName(GMAP.focus)) + ' <b>' + (d < 1000 ? Math.round(d) + ' ม.' : (d / 1000).toFixed(1) + ' กม.') + '</b>'; }
+  el.innerHTML = t;
+}
+function closeGpsMap() { gpsMeStop(); var ov = $('gpsMapOv'); if (GMAP.map) { try { GMAP.map.remove(); } catch (e) { /* ปิดแล้ว */ } GMAP.map = null; } if (ov) ov.remove(); document.body.classList.remove('gmap-on'); }
 function gpsBaseLayer() {
   if (!GMAP.map) return;
   if (GMAP.tiles) GMAP.map.removeLayer(GMAP.tiles);
@@ -12733,12 +12773,14 @@ function gpsDraw(focus, fit) {
       ' <button type="button" class="btn small" id="gmapAll">🗺 แสดงทั้งหมด</button>';
     $('gmapAll').onclick = function () { GMAP.focus = ''; gpsDraw(null, true); };
     if (!(nf && nf.g)) toast('📍 ' + gpsLocName(GMAP.focus) + ' ยังไม่มีพิกัด GPS — แสดงจุดข้างเคียงแทน', 4000);
+    gpsMeInfo();
     if (fit && shown.length) {
       if (nf && nf.g && shown.length === 1) GMAP.map.setView([nf.g.lat, nf.g.lng], 20);
       else GMAP.map.fitBounds(L.latLngBounds(shown.map(function (e) { return [e.g.lat, e.g.lng]; })).pad(0.3), { maxZoom: 20 });
     }
     return;
   }
+  gpsMeInfo();
   $('gmapInfo').innerHTML = 'แสดง <b>' + shown.length + '</b> ที่' + (miss ? ' · ยังไม่มีพิกัด ' + miss + ' ที่ (นับก่อนเปิดบันทึก GPS / เครื่องไม่มี GPS)' : '') +
     ' · <span style="color:' + GPS_KC.tag[0] + '">●</span> กอง/พาเลท <span style="color:' + GPS_KC.bin[0] + '">●</span> ช่อง <span style="color:' + GPS_KC.pub[0] + '">●</span> งาน Public';
   if (focus) {

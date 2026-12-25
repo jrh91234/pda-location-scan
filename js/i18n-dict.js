@@ -9786,4 +9786,13 @@ window.I18N_DICT = {
 "แผนก</span>": ["depts</span>","个部门</span>"],
 "รวมแผนกที่ชื่อเดียวกัน (ตัดรหัสหน้าชื่อ) เป็นแผนกใหญ่": ["Group departments with the same name (code prefix removed) into a main department","将同名部门（去掉前缀编码）合并为大部门"],
 "🏢 แยกตามแผนกใหญ่": ["🏢 By main department","🏢 按大部门"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"🧍 ฉัน": ["🧍 Me","🧍 我"],
+"ตำแหน่งปัจจุบันของฉัน": ["My current location","我的当前位置"],
+"🧍 ฉันอยู่ที่นี่": ["🧍 You are here","🧍 我在这里"],
+"🧍 กำลังหาตำแหน่งของฉัน…": ["🧍 Finding my location…","🧍 正在定位…"],
+"ไม่ได้อนุญาตตำแหน่ง": ["Location not allowed","未允许定位"],
+"ห่างจาก": ["distance to","距离"],
+"📍 ไม่ได้อนุญาตตำแหน่ง — เปิดสิทธิ์ตำแหน่งให้เบราว์เซอร์ก่อน": ["📍 Location not allowed — allow location for the browser first","📍 未允许定位 — 请先允许浏览器定位"],
+"📍 กำลังหาตำแหน่งปัจจุบัน… (ออกไปที่โล่งจะเร็วขึ้น)": ["📍 Finding your location… (faster in the open)","📍 正在定位…（空旷处更快）"],
 };
