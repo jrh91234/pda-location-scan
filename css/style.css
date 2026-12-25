@@ -1597,7 +1597,7 @@ body.sdb-tv .sdb-tvtools .sdb-sort { height: auto; padding: 4px 8px; font-size: 
 .sp-chip { font-weight: 600; } .sp-chip.sp-mine { opacity: .5; }
 .adj-note { color:#8a5a00; }
 /* Dashboard: วงแหวน % คลัง อยู่เหนือกรอบ ข้างหัวข้อ "ความคืบหน้าต่อช่อง" */
-.sdb .sdb-sec.sdb-sec-ring { display: flex; align-items: center; gap: 16px; }
+.sdb .sdb-sec.sdb-sec-ring { display: flex; align-items: center; justify-content: center; gap: 16px; }
 .sp-rings { display: flex; gap: 14px; align-items: flex-start; }
 .sp-rwrap { display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .sp-rcap { font-size: 12px; font-weight: 400; color: var(--muted); } .sp-rcap b { color: var(--ink); }
