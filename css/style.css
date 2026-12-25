@@ -1919,3 +1919,8 @@ body.gmap-on { overflow: hidden; }
 .adm-edit-row .admQty { width: 100%; }
 .adm-edit-row .admPart.adm-changed { border-color: #f59e0b; background: #fffbeb; }
 .adm-edit-row .ac-list { position: static; max-height: 200px; margin-top: 2px; }
+/* แผนที่พิกัด: จุดที่ค้นหากะพริบ + ชื่อจุดข้างเคียง */
+.gmap-blink { animation: gmapBlink 1s ease-in-out infinite; }
+@keyframes gmapBlink { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
+.leaflet-tooltip.gmap-tip { padding: 1px 5px; font-size: 11px; font-weight: 600; }
+.leaflet-tooltip.gmap-tip-me { padding: 2px 7px; font-size: 13px; font-weight: 700; background: #facc15; border-color: #ca8a04; color: #111; }

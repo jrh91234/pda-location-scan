@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-0944'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1035'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -12640,7 +12640,22 @@ function gpsLoadLeaflet() {
   if (!document.getElementById('leafletCss')) { var l = document.createElement('link'); l.id = 'leafletCss'; l.rel = 'stylesheet'; l.href = LEAFLET_CSS; document.head.appendChild(l); }
   return loadScriptOnce(LEAFLET_JS);
 }
+// เปิดจากกอง / ช่อง → แสดงเฉพาะจุดนั้น + ข้างเคียง ±GPS_NEAR ตามลำดับเลข (กองชนิดเดียวกัน) · จุดที่ค้นหากะพริบ
+var GPS_NEAR = 3;
+function gpsSortKey(loc) {
+  var n = isTagLoc(loc) ? tagNo(loc) : String(loc);
+  return n.toUpperCase().replace(/\d+/g, function (d) { return ('0000000000' + d).slice(-10); });
+}
+function gpsNearSet(focus, P) {
+  var k = gpsKind(focus), locs = Object.keys(P).filter(function (l) { return gpsKind(l) === k && (P[l].g || l === focus); });
+  if (locs.indexOf(focus) < 0) locs.push(focus);
+  locs.sort(function (a, b) { var x = gpsSortKey(a), y = gpsSortKey(b); return x < y ? -1 : x > y ? 1 : 0; });
+  var i = locs.indexOf(focus), out = {};
+  locs.slice(Math.max(0, i - GPS_NEAR), i + GPS_NEAR + 1).forEach(function (l) { out[l] = 1; });
+  return out;
+}
 function openGpsMap(focus, kind) {
+  GMAP.focus = focus || '';
   if (focus) { GMAP.f = 'all'; GMAP.q = ''; } else if (kind) GMAP.f = kind;
   var ov = $('gpsMapOv');
   if (!ov) { ov = document.createElement('div'); ov.id = 'gpsMapOv'; ov.className = 'gmap-ov'; document.body.appendChild(ov); }
@@ -12651,7 +12666,7 @@ function openGpsMap(focus, kind) {
   document.body.classList.add('gmap-on');
   $('gmapX').onclick = closeGpsMap;
   $('gmapBase').onclick = function () { GMAP.base = GMAP.base === 'sat' ? 'osm' : 'sat'; store('pda_gmap_base', GMAP.base); this.textContent = GMAP.base === 'sat' ? '🗺 แผนที่ถนน' : '🛰 ดาวเทียม'; gpsBaseLayer(); };
-  var qt = 0; $('gmapQ').oninput = function () { var v = this.value; clearTimeout(qt); qt = setTimeout(function () { GMAP.q = v.trim(); gpsDraw(); }, 200); };
+  var qt = 0; $('gmapQ').oninput = function () { var v = this.value; clearTimeout(qt); qt = setTimeout(function () { GMAP.q = v.trim(); GMAP.focus = ''; gpsDraw(null, true); }, 200); };
   gpsLoadLeaflet().then(function () {
     if (!$('gmapMap')) return;
     if (GMAP.map) { try { GMAP.map.remove(); } catch (e) { /* แผนที่เก่า */ } }
@@ -12676,8 +12691,10 @@ function gpsDraw(focus, fit) {
   all.forEach(function (e) { var k = gpsKind(e.loc); if (e.g) { cnt.all++; cnt[k]++; } else { noG.all++; noG[k]++; } });
   $('gmapChips').innerHTML = [['all', 'ทั้งหมด'], ['tag', '🏷 กอง/พาเลท'], ['bin', '📦 ช่องในคลัง'], ['pub', '📋 งาน Public']].filter(function (x) { return x[0] === 'all' || cnt[x[0]] || noG[x[0]]; })
     .map(function (x) { return '<button type="button" class="kda-chip' + (GMAP.f === x[0] ? ' on' : '') + '" data-gmf="' + x[0] + '">' + x[1] + ' ' + cnt[x[0]] + '</button>'; }).join('');
-  Array.prototype.forEach.call($('gmapChips').querySelectorAll('[data-gmf]'), function (b) { b.onclick = function () { GMAP.f = b.getAttribute('data-gmf'); gpsDraw(null, true); }; });
+  Array.prototype.forEach.call($('gmapChips').querySelectorAll('[data-gmf]'), function (b) { b.onclick = function () { GMAP.f = b.getAttribute('data-gmf'); GMAP.focus = ''; gpsDraw(null, true); }; });
+  var near = GMAP.focus ? gpsNearSet(GMAP.focus, P) : null;
   var list = all.filter(function (e) {
+    if (near) return !!near[e.loc];
     if (GMAP.f !== 'all' && gpsKind(e.loc) !== GMAP.f) return false;
     if (q && (e.loc + ' ' + gpsLocName(e.loc) + ' ' + e.items.map(function (it) { return it.part; }).join(' ')).toUpperCase().indexOf(q) < 0) return false;
     return true;
@@ -12686,14 +12703,28 @@ function gpsDraw(focus, fit) {
   if (GMAP.layer) GMAP.map.removeLayer(GMAP.layer);
   GMAP.layer = L.layerGroup().addTo(GMAP.map); GMAP.marks = {};
   shown.forEach(function (e) {
-    var k = gpsKind(e.loc), c = GPS_KC[k][0];
-    var m = L.circleMarker([e.g.lat, e.g.lng], { radius: k === 'tag' ? 9 : 7, color: '#fff', weight: 2, fillColor: c, fillOpacity: 0.9 })
-      .bindTooltip(esc(gpsLocName(e.loc)), { direction: 'top', offset: [0, -6] })
+    var k = gpsKind(e.loc), c = GPS_KC[k][0], me = near && e.loc === GMAP.focus;
+    if (me) L.circleMarker([e.g.lat, e.g.lng], { radius: 20, color: '#facc15', weight: 4, fill: false, interactive: false, className: 'gmap-blink' }).addTo(GMAP.layer);
+    var m = L.circleMarker([e.g.lat, e.g.lng], { radius: me ? 12 : k === 'tag' ? 9 : 7, color: me ? '#facc15' : '#fff', weight: me ? 3 : 2, fillColor: c, fillOpacity: 0.9, className: me ? 'gmap-blink' : '' })
+      .bindTooltip(esc(gpsLocName(e.loc)), near ? { permanent: true, direction: me ? 'top' : 'right', offset: me ? [0, -14] : [8, 0], className: me ? 'gmap-tip-me' : 'gmap-tip' } : { direction: 'top', offset: [0, -6] })
       .bindPopup(function () { return gpsPopupHtml(e); }, { minWidth: 220 });
-    if (e.g.acc < 9999 && e.g.acc > 15) L.circle([e.g.lat, e.g.lng], { radius: Math.min(e.g.acc, 150), color: c, weight: 1, fillOpacity: 0.06, interactive: false }).addTo(GMAP.layer);
+    if (e.g.acc < 9999 && e.g.acc > 15 && (!near || me)) L.circle([e.g.lat, e.g.lng], { radius: Math.min(e.g.acc, 150), color: c, weight: 1, fillOpacity: 0.06, interactive: false }).addTo(GMAP.layer);
     m.addTo(GMAP.layer); GMAP.marks[e.loc] = m;
   });
   var miss = list.length - shown.length;
+  if (near) {
+    var nf = P[GMAP.focus];
+    $('gmapInfo').innerHTML = '📍 <b>' + esc(gpsLocName(GMAP.focus)) + '</b>' + (nf && nf.g ? ' (กะพริบ)' : '') + ' + ข้างเคียง ±' + GPS_NEAR + ' · แสดง <b>' + shown.length + '</b> ที่' +
+      (nf && nf.g ? '' : ' · <span class="err-text">จุดนี้ยังไม่มีพิกัด</span>') + (miss > (nf && nf.g ? 0 : 1) ? ' · ข้างเคียงยังไม่มีพิกัด ' + (miss - (nf && nf.g ? 0 : 1)) + ' ที่' : '') +
+      ' <button type="button" class="btn small" id="gmapAll">🗺 แสดงทั้งหมด</button>';
+    $('gmapAll').onclick = function () { GMAP.focus = ''; gpsDraw(null, true); };
+    if (!(nf && nf.g)) toast('📍 ' + gpsLocName(GMAP.focus) + ' ยังไม่มีพิกัด GPS — แสดงจุดข้างเคียงแทน', 4000);
+    if (fit && shown.length) {
+      if (nf && nf.g && shown.length === 1) GMAP.map.setView([nf.g.lat, nf.g.lng], 20);
+      else GMAP.map.fitBounds(L.latLngBounds(shown.map(function (e) { return [e.g.lat, e.g.lng]; })).pad(0.3), { maxZoom: 20 });
+    }
+    return;
+  }
   $('gmapInfo').innerHTML = 'แสดง <b>' + shown.length + '</b> ที่' + (miss ? ' · ยังไม่มีพิกัด ' + miss + ' ที่ (นับก่อนเปิดบันทึก GPS / เครื่องไม่มี GPS)' : '') +
     ' · <span style="color:' + GPS_KC.tag[0] + '">●</span> กอง/พาเลท <span style="color:' + GPS_KC.bin[0] + '">●</span> ช่อง <span style="color:' + GPS_KC.pub[0] + '">●</span> งาน Public';
   if (focus) {
