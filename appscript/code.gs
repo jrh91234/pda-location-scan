@@ -22,7 +22,7 @@ const MAX_BATCH = 50;
 const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, endCountRound: endCountRound, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getScansSync: getScansSync, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, uploadPhotos: uploadPhotos, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
   getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, deactivateTags: deactivateTags, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminSetCountNotes: adminSetCountNotes, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, setRoundPhoto: setRoundPhoto, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges, getLotFirstIn: getLotFirstIn, saveCountOut: saveCountOut, saveCountOuts: saveCountOuts, deleteCountOut: deleteCountOut, setRoundSpot: setRoundSpot, saveNoteCheck: saveNoteCheck,
-  saveCountScans: saveCountScans, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
+  saveCountScans: saveCountScans, setCountGps: setCountGps, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   getGeofence: getGeofence, setGeofence: setGeofence,
   getCycleTasks: getCycleTasks, saveCycleCounts: saveCycleCounts, saveCycleCause: saveCycleCause, saveCycleFound: saveCycleFound, saveCycleFoundDone: saveCycleFoundDone, getCycleKpi: getCycleKpi, getCycleSettings: getCycleSettings, adminSaveCycle: adminSaveCycle, adminVoidCycle: adminVoidCycle,
   getUserList: getUserList, userLogin: userLogin, adminListUsers: adminListUsers, adminSaveUser: adminSaveUser, adminDeleteUser: adminDeleteUser, adminSetUsersRequired: adminSetUsersRequired, adminImportUsers: adminImportUsers, adminUserStats: adminUserStats,
@@ -93,7 +93,7 @@ const MAP_WRITE_RE = /^(saveScans|updateQty|updateLocation|outScan|undoOut|delet
 // อ่านจากชีตจริงแค่แถวที่ต่อท้ายใหม่ + แถวที่ถูกแก้ (rd:) แทนการอ่านทั้งชีตทุกคำขอ (60 คนส่งพร้อมกัน = คอขวดหลัก)
 // คำสั่งอื่นที่อาจแก้/ลบแถว → เปลี่ยนรหัสชุด (rg:) = อ่านใหม่ทั้งหมด · แก้ในชีตด้วยมือ → เห็นภายในราว 5 นาที
 const ROWS_SHEETS = ['CountScans', 'CountMarks', 'Photos'], ROWS_TTL = 240000;
-const ROWS_SAFE_RE = /^(saveCountScans|markBinCounted|setCountAdopt|setRoundSpot|saveNoteCheck|saveCountOuts?|deleteCountOut|updateCountQty|updateCountNote|deleteCountScan)$/; // แค่ต่อท้าย หรือแจ้งแถวที่แก้เอง (rowsCommit_)
+const ROWS_SAFE_RE = /^(saveCountScans|markBinCounted|setCountAdopt|setRoundSpot|saveNoteCheck|saveCountOuts?|deleteCountOut|updateCountQty|updateCountNote|deleteCountScan|setCountGps)$/; // แค่ต่อท้าย หรือแจ้งแถวที่แก้เอง (rowsCommit_)
 let dirtyRows_ = []; // แถวของ CountScans ที่คำขอนี้แก้แต่ยังไม่ได้แจ้ง
 function rowGen_(name) {
   const cache = CacheService.getScriptCache();
@@ -2302,6 +2302,29 @@ function countGps_(v) {
   const m = String(v || '').match(/^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)(?:\s*,\s*±?(\d+(?:\.\d+)?))?\s*$/);
   if (!m || Math.abs(Number(m[1])) > 90 || Math.abs(Number(m[2])) > 180) return '';
   return Number(m[1]).toFixed(6) + ',' + Number(m[2]).toFixed(6) + (m[3] ? ',±' + Math.round(Number(m[3])) : '');
+}
+/** เติมพิกัดให้รายการที่บันทึกไปก่อนเครื่องหาตำแหน่งได้ · list = [{id, gps}] · เขียนเฉพาะช่อง gps ที่ยังว่าง */
+function setCountGps(list) {
+  list = (Array.isArray(list) ? list : []).slice(0, 200).map(function (x) { return { id: clean_(x && x.id, 60), gps: countGps_(x && x.gps) }; })
+    .filter(function (x) { return x.id && x.gps; });
+  if (!list.length) return { n: 0 };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = countScansSheet_(), last = sh.getLastRow(); if (last < 2) return { n: 0 };
+    const cId = COUNT_SCANS_HEADERS.indexOf('scan_id') + 1, cG = COUNT_SCANS_HEADERS.indexOf('gps') + 1, idCol = sh.getRange(2, cId, last - 1, 1);
+    let n = 0;
+    list.forEach(function (x) {
+      const f = idCol.createTextFinder(x.id).matchEntireCell(true).findNext(); if (!f) return;
+      const r = f.getRow(), cell = sh.getRange(r, cG);
+      if (String(cell.getValue() || '')) return;
+      cell.setValue(x.gps); dirtyRows_.push(r); n++;
+    });
+    rowsCommit_();
+    return { n: n };
+  } finally {
+    lock.releaseLock();
+  }
 }
 function saveCountScans(items, roundStart, roundName) {
   if (!Array.isArray(items) || !items.length) return [];

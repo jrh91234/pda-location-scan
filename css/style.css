@@ -1906,3 +1906,7 @@ body.gmap-on { overflow: hidden; }
 .gmap-pop { font-family: inherit; line-height: 1.45; }
 .gmap-act { display: flex; gap: 6px; margin-top: 6px; }
 .gmap-act a.btn { text-decoration: none; }
+.gps-chip { margin-top: 6px; font-size: 12px; padding: 3px 8px; border-radius: 8px; border: 1px solid; }
+.gps-chip.ok { background: #ecfdf3; border-color: #86efac; color: #166534; }
+.gps-chip.wait { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
+.gps-chip.bad { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }

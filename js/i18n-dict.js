@@ -9760,4 +9760,8 @@ window.I18N_DICT = {
 "📋 งาน Public": ["📋 Public jobs","📋 Public 任务"],
 "พิกัด GPS": ["GPS coordinates","GPS 坐标"],
 "แผนที่ (GPS)": ["Map (GPS)","地图（GPS）"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"⚠ เครื่องนี้ไม่มี GPS — บันทึกได้แต่ไม่มีพิกัด": ["⚠ No GPS on this device — saving works without coordinates","⚠ 此设备无 GPS — 可保存但无坐标"],
+"⚠ ไม่ได้อนุญาตตำแหน่ง — เปิดที่ ตั้งค่า › Safari/Chrome › ตำแหน่ง แล้วรีเฟรช": ["⚠ Location not allowed — enable it in Settings › Safari/Chrome › Location, then refresh","⚠ 未允许定位 — 请在 设置 › Safari/Chrome › 位置 中开启后刷新"],
+"⏳ กำลังหาตำแหน่ง GPS… (ออกไปใกล้ประตู/หน้าต่างจะเร็วขึ้น)": ["⏳ Getting GPS position… (faster near a door/window)","⏳ 正在获取 GPS 位置…（靠近门窗会更快）"],
 };
