@@ -9845,4 +9845,7 @@ window.I18N_DICT = {
 "📥 ดึงยอดรอบเก่า": ["📥 Import old round","📥 导入旧轮次"],
 // ---- audit: whole-phrase entries for leftover UI strings ----
 "ซ่อนกองว่าง": ["Hide empty piles","隐藏空堆"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"คลัง Seal": ["Seal WH","封存仓"],
+"คลัง Seal (Kingdee)": ["Seal WH (Kingdee)","封存仓 (Kingdee)"],
 };
