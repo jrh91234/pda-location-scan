@@ -1888,11 +1888,11 @@ function markSheet_() {
 /** ตัวเทียบนับสต๊อก: 'kingdee' = เทียบยอด Kingdee (ค่าเริ่มต้น) · 'kdlive' = Kingdee จริง (ยึดยอดไม่ปิดช่องให้เอง) · 'first' = ยึดยอดรอบแรกเป็นหลัก (นับซ้ำต้องตรงรอบแรก) */
 function countBase_() {
   const b = PropertiesService.getScriptProperties().getProperty('COUNT_BASE');
-  return b === 'first' || b === 'kdlive' ? b : 'kingdee';
+  return b === 'first' || b === 'mixed' || b === 'kdlive' ? b : 'kingdee';
 }
 function setCountBase(base, by, pin) {
   if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
-  PropertiesService.getScriptProperties().setProperty('COUNT_BASE', base === 'first' || base === 'kdlive' ? base : 'kingdee');
+  PropertiesService.getScriptProperties().setProperty('COUNT_BASE', base === 'first' || base === 'mixed' || base === 'kdlive' ? base : 'kingdee');
   return getCountState();
 }
 function countRound_() {
