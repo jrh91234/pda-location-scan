@@ -9841,4 +9841,6 @@ window.I18N_DICT = {
 "✏️ แก้หมายเหตุ (แอดมิน)": ["✏️ Edit remark (admin)","✏️ 编辑备注（管理员）"],
 "หมายเหตุ (เลือกได้หลายข้อ · ไม่เลือก = ไม่มีหมายเหตุ)": ["Remarks (pick any · none = no remark)","备注（可多选 · 不选 = 无备注）"],
 "ข้อความอื่นที่ติดมากับรายการ (แก้/ลบได้)": ["Other text on this record (editable)","记录上的其他文字（可编辑）"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"📥 ดึงยอดรอบเก่า": ["📥 Import old round","📥 导入旧轮次"],
 };
