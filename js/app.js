@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-0823'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-0828'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2302,8 +2302,14 @@ function deleteRecent(id) {
 
 var DELETE_REASONS = ['สแกนผิด Location', 'สแกนซ้ำ', 'สแกนผิดสินค้า', 'อื่นๆ'];
 
+// รายการที่ลบไปแล้ว (ในเครื่องรู้ หรือเซิร์ฟเวอร์ตอบว่าเคยลบ) → แจ้งว่าใครลบ เมื่อไร เหตุผล
+function alreadyDeletedMsg(rec, res) {
+  var by = (res && res.deleted_by) || (rec && rec.deleted_by) || '', at = (res && res.deleted_at) || (rec && rec.deleted_at) || '', why = (res && res.delete_reason) || (rec && rec.delete_reason) || '';
+  return '⚠ รายการนี้ถูกลบไปแล้ว' + (by ? ' โดย ' + by : '') + (at ? ' เมื่อ ' + String(at).replace('T', ' ').slice(0, 16) : '') + (why ? ' (' + why + ')' : '') + ' — ไม่ต้องลบซ้ำ';
+}
 function openDeleteModal(rec, onDone, isCount) {
   if (!S.user) { openUserModal(); return; }
+  if (rec && (rec.status === 'deleted' || (isCount && KD.delIds && KD.delIds[String(rec.scan_id || '')]))) { beep(false); toast(alreadyDeletedMsg(rec), 4500); return; }
   openModal(
     '<h3>ลบรายการที่บันทึกแล้ว</h3>' +
     '<div class="card-lite"><b>' + esc(rec.part_code || rec.qr_raw) + '</b><br>' +
@@ -2325,6 +2331,11 @@ function openDeleteModal(rec, onDone, isCount) {
     var btn = $('mOk'); btn.disabled = true; btn.textContent = 'กำลังลบ…';
     api(isCount ? 'deleteCountScan' : 'deleteScan', rec.scan_id, S.user, reason).then(function (res) {
       closeModal();
+      if (res && res.already) { // มีคนลบไปก่อนแล้ว (อีกเครื่อง / กดซ้ำ) → แจ้ง แล้วเอาออกจากจอเหมือนลบ
+        beep(false); toast(alreadyDeletedMsg(rec, res), 5000);
+        if (isCount) countMarkDeleted([rec.scan_id]);
+        onDone && onDone(); return;
+      }
       if (isCount) countMarkDeleted([rec.scan_id]); // หายจากผัง/รายการทันที ไม่ต้องรอซิงก์
       if (isCount && res && res.countState) { setKdCount(res.countState); kdRefreshViews(); }
       toast(isCount && res && res.reopened ? 'ลบแล้ว · เปิด ' + kdPassText(res.reopened) + ' ของช่อง ' + rec.location + ' กลับเป็นยังไม่ปิด (ต้องกดนับเสร็จใหม่)' : 'ลบแล้ว', isCount && res && res.reopened ? 4500 : undefined);
@@ -10335,7 +10346,7 @@ function kdAdminDelete(loc, pass) {
     api('adminDeleteCountScans', ids, S.user, pin, note).then(function (res) {
       closeModal(); if (res && res.countState) setKdCount(res.countState);
       countMarkDeleted(ids); loadCountScans(true); kdRefreshViews(); try { renderStockTags(); renderKdLoc(); } catch (e) { /* ไม่อยู่หน้านี้ */ }
-      toast('แอดมินลบแล้ว ' + ((res && res.deleted) || ids.length) + ' รายการ', 3500);
+      toast('แอดมินลบแล้ว ' + (res && res.deleted != null ? res.deleted : ids.length) + ' รายการ' + (res && res.already ? ' · ⚠ อีก ' + res.already + ' รายการเคยลบไปแล้ว (ไม่ลบซ้ำ)' : ''), 4500);
     }, function (err) { b.disabled = false; b.textContent = '🗑 ยืนยันลบ'; beep(false); toast(err.message, 3500); $('admPin').value = ''; });
   };
 }
