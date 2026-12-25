@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1040'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1051'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -11937,6 +11937,8 @@ function kdPartSearch(q, max) {
   out.sort(function (a, b) { return a.score - b.score || (a.zero ? 1 : 0) - (b.zero ? 1 : 0) || b.n - a.n || (a.part < b.part ? -1 : 1); });
   return max ? out.slice(0, max) : out;
 }
+// เรียงโลเคชันแบบตัวเลขธรรมชาติ (CO-2 ก่อน CO-10)
+function locNatCmp(a, b) { var f = function (x) { return String(x || '').toUpperCase().replace(/\d+/g, function (d) { return ('0000000000' + d).slice(-10); }); }; var x = f(a), y = f(b); return x < y ? -1 : x > y ? 1 : 0; }
 function kdfRun(raw, jump) {
   var chk = checkScan(raw), text = (chk.text || String(raw || '')).trim();
   if (!text) { kdfClear(); return; }
@@ -11980,7 +11982,7 @@ function kdfRun(raw, jump) {
   });
   KDF.hits = hits;
   KDF.pub = parts || part || lot ? KD.pub.filter(function (r) { return partOk(r[1]) && (!lot || r[2].toUpperCase() === lot.toUpperCase()); }) : [];
-  KDF.list = Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return (a.kind === 'lot' ? 0 : 1) - (b.kind === 'lot' ? 0 : 1) || (a.loc < b.loc ? -1 : 1); });
+  KDF.list = Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return (a.kind === 'lot' ? 0 : 1) - (b.kind === 'lot' ? 0 : 1) || locNatCmp(a.loc, b.loc); });
   // แอปสแกนไว้ที่ไหน (ของชิ้นเดียวกัน) — เทียบกับที่ Kingdee บอก
   var app = {};
   (S.view === 'stock' ? stockAllItems() : mapAllItems()).forEach(function (it) {
@@ -12003,12 +12005,17 @@ function kdfRun(raw, jump) {
   if (KDF.qr) kdfLookupPkg(KDF.qr);
   renderKdFind();
   if (MAP.data) renderMapGrid();
-  var first = KDF.list.filter(function (e) { return e.kind === 'lot'; })[0] || KDF.list[0];
-  KDF.jump = jump !== false;
-  if (KDF.jump) {
-    if (KDF.pkgRec && !kdOnly()) { beep(true); mapGotoCell(KDF.pkgRec.location); KDF.jump = false; }
-    else if (first) { beep(true); mapGotoCell(first.loc); } else beep(false);
-  }
+  // ค้นหาแล้วไม่กระโดดไปที่ผัง (เดิมเลื่อนไปช่องแรก → หารายการไม่เจอ) · เลื่อนไปที่รายการผลค้นหาซึ่งเรียงตามโลเคชัน
+  // ช่องที่เจอยังกะพริบแดงบนผัง · แตะรายการเพื่อไปที่ช่องนั้น
+  KDF.jump = false;
+  if (jump !== false) { beep(!!(KDF.list.length || KDF.pkgRec || (KDF.cnt && KDF.cnt.length))); kdfShowResults(); }
+}
+function kdfShowResults() {
+  setTimeout(function () {
+    var el = $('kdFind'); if (!el || !el.firstChild) return;
+    var r = el.getBoundingClientRect();
+    if (r.top < 100 || r.top > window.innerHeight * 0.6) el.scrollIntoView({ behavior: 'smooth', block: 'start' });   // scroll-margin-top กันแถบหัวบังกับ
+  }, 60);
 }
 // หน้านับสต๊อก: ของที่นับไว้แล้วในรอบนี้ (ช่องในคลัง + กอง/พาเลท) ที่ตรงคำค้น — รหัส / ชื่อ / Spec / Lot (ไม่ต้องมีใน Kingdee)
 function kdfCountHits(text, partOk, lot, isQr) {
@@ -12029,7 +12036,7 @@ function kdfCountHits(text, partOk, lot, isQr) {
     e.items.push(it); e.parts[String(it.part).toUpperCase()] = 1;
   });
   var list = Object.keys(by).map(function (k) { return by[k]; });
-  list.sort(function (a, b) { return (isTagLoc(a.loc) ? 1 : 0) - (isTagLoc(b.loc) ? 1 : 0) || (a.loc < b.loc ? -1 : 1); });
+  list.sort(function (a, b) { return (isTagLoc(a.loc) ? 1 : 0) - (isTagLoc(b.loc) ? 1 : 0) || locNatCmp(isTagLoc(a.loc) ? tagNo(a.loc) : a.loc, isTagLoc(b.loc) ? tagNo(b.loc) : b.loc); });
   return list;
 }
 // ตัดออกหลังนับ (ขาย / เบิก) ของรายการที่ค้น: รวม · คงเหลือหลังหัก · แยกตามช่อง
@@ -12094,7 +12101,7 @@ function kdfLookupPkg(qr) {
     kdfSetPkg(pend.concat(list || []));
     KDF.pkgState = KDF.pkgRec ? 'found' : 'none';
     renderKdFind(); if (MAP.data) renderMapGrid();
-    if (KDF.pkgRec && !kdOnly() && (KDF.jump || had !== KDF.pkgRec.location)) { KDF.jump = false; mapGotoCell(KDF.pkgRec.location); }
+    KDF.jump = false; void had;   // ไม่กระโดดไปผังเอง — ช่องของกล่องนี้อยู่ในรายการผลค้นหาแล้ว (แตะเพื่อไป)
   }, function () { if (KDF.qr !== qr) return; if (!KDF.pkgRec) KDF.pkgState = 'offline'; renderKdFind(); });
 }
 function kdfPkgHtml() {
