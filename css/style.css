@@ -1910,3 +1910,12 @@ body.gmap-on { overflow: hidden; }
 .gps-chip.ok { background: #ecfdf3; border-color: #86efac; color: #166534; }
 .gps-chip.wait { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
 .gps-chip.bad { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
+/* แอดมินแก้ยอด / รหัส: ชื่อรายการบรรทัดบน · ช่องรหัส + จำนวนบรรทัดล่าง */
+.adm-edit-row { flex-wrap: wrap; }
+.adm-edit-row > div:first-child { flex: 1 1 100%; }
+.adm-edit-row > .adm-edit-f { flex: 1 1 160px; word-break: normal; }
+.adm-edit-row > .adm-edit-f:last-child { flex: 0 0 120px; }
+.adm-edit-row .adm-edit-f .field { margin: 2px 0 0; width: 100%; }
+.adm-edit-row .admQty { width: 100%; }
+.adm-edit-row .admPart.adm-changed { border-color: #f59e0b; background: #fffbeb; }
+.adm-edit-row .ac-list { position: static; max-height: 200px; margin-top: 2px; }

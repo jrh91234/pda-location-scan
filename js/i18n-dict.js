@@ -9768,4 +9768,9 @@ window.I18N_DICT = {
 "⚠ เช็คหน่อย — ช่องนี้มีการบันทึกซ้ำ": ["⚠ Please check — duplicate record in this location","⚠ 请检查 — 此库位有重复记录"],
 "คนละกล่อง — บันทึกต่อ": ["Different box — save anyway","不同箱 — 继续保存"],
 "ถ้าเป็นกล่องเดียวกันที่สแกนซ้ำ ให้ลบรายการที่เกินออก · ถ้าคนละกล่องจริงไม่ต้องทำอะไร": ["If it is the same box scanned twice, delete the extra entry · if they are really different boxes, nothing to do","如果是同一箱重复扫描，请删除多余记录 · 如确为不同箱则无需处理"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"✏️ แอดมินแก้ยอด / รหัส": ["✏️ Admin edit qty / code","✏️ 管理员修改数量 / 编码"],
+"รหัส Material": ["Material code","物料编码"],
+"แก้ตัวเลข หรือเลือกรหัส Material ใหม่ (ค่าเดิมยังเก็บในชีต ตรวจย้อนหลังได้)": ["Edit the qty or pick a new Material code (old values stay in the sheet for audit)","修改数量或选择新的物料编码（原值保留在表中可追溯）"],
+"⚠ ไม่พบรหัสนี้ใน BOM / Kingdee": ["⚠ Code not found in BOM / Kingdee","⚠ BOM / Kingdee 中找不到此编码"],
 };

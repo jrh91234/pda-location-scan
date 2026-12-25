@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-0926'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-0938'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -1050,7 +1050,14 @@ function draftSuggestHtml(d) {
 }
 
 // ---------- หมายเหตุตอนนับสต๊อก (dropdown + อื่นๆ พิมพ์เอง) ----------
-var COUNT_REMARKS = ['ไม่มี QR code', 'Pilot run (งานทดลอง)', 'NG', 'อื่นๆ'];
+var COUNT_REMARKS = ['ไม่มี QR code', 'ไม่มี Lot', 'Pilot run (งานทดลอง)', 'NG', 'อื่นๆ'];
+// ไม่มีเลข Lot → ติ๊กหมายเหตุ "ไม่มี Lot" ให้เองครั้งแรก (ผู้นับกดเอาออกได้ ไม่ใส่กลับซ้ำ)
+function draftAutoRemarks(d) {
+  if (!d || d.noLotAuto || String(d.lot_no || '').trim()) return;
+  d.remark = remarkList(d.remark);
+  if (d.remark.indexOf('ไม่มี Lot') < 0) { d.remark.push('ไม่มี Lot'); d.remark.sort(function (a, c) { return COUNT_REMARKS.indexOf(a) - COUNT_REMARKS.indexOf(c); }); }
+  d.noLotAuto = 1;
+}
 // เลือกได้หลายข้อ (แตะเพื่อเลือก/เอาออก) · d.remark = array (ของเดิมเป็นข้อความเดียว → แปลงให้)
 function remarkList(v) { return (Array.isArray(v) ? v : v ? [v] : []).filter(function (x) { return COUNT_REMARKS.indexOf(x) >= 0; }); }
 function remarkChipsHtml(sel, other, idp) {
@@ -1091,6 +1098,7 @@ function remarkSplit(txt) {
   return { sel: sel, other: other.join(', ') };
 }
 function draftRemarkHtml(d) {
+  if (isStockScan()) draftAutoRemarks(d);
   return '<div class="draft-remark"><label>📝 หมายเหตุ <span class="small muted">(เลือกได้หลายข้อ)</span></label>' + remarkChipsHtml(remarkList(d.remark), d.remarkText, 'dRemark') + '</div>';
 }
 function bindDraftRemark() {
@@ -1119,6 +1127,7 @@ function saveDraft() {
     var cb = $('dCam'); if (cb) { cb.classList.add('warn'); cb.focus(); }
     return;
   }
+  if (stMode) draftAutoRemarks(d);
   var remark = stMode ? draftRemarkText(d) : '';
   if (remark === null) {
     beep(false); setMsg('err', '📝 เลือกหมายเหตุ "อื่นๆ" แล้ว — กรุณาพิมพ์หมายเหตุก่อนบันทึก');
@@ -10415,33 +10424,65 @@ function kdAdminEdit(loc, pass) {
   if (!S.user) { openUserModal(); return; }
   var ok = stockAllRawItems().filter(function (it) { return it.loc === loc && it.pass === pass && !isTestUser(it.by) && it.id && !it.pending; });
   if (!ok.length) { toast('ไม่มีรายการที่บันทึกในระบบให้แก้ (รายการรอส่งให้แก้จากเครื่องผู้นับ)', 3500); return; }
-  openModal('<h3>✏️ แอดมินแก้ยอด</h3>' +
-    '<p>' + esc(virtName(loc)) + ' · <b>' + esc(kdPassText(pass)) + '</b><br><span class="small muted">แก้ตัวเลขในช่องที่ต้องการ (ยอดเดิมยังเก็บในชีต ตรวจย้อนหลังได้)</span></p>' +
+  openModal('<h3>✏️ แอดมินแก้ยอด / รหัส</h3>' +
+    '<p>' + esc(virtName(loc)) + ' · <b>' + esc(kdPassText(pass)) + '</b><br><span class="small muted">แก้ตัวเลข หรือเลือกรหัส Material ใหม่ (ค่าเดิมยังเก็บในชีต ตรวจย้อนหลังได้)</span></p>' +
     '<div class="adm-del-list">' + ok.map(function (it) {
-      return '<div class="adm-edit-row"><div><b>' + esc(it.part) + '</b>' + (it.lot ? ' · ' + esc(it.lot) : '') + ' <span class="small muted">👤 ' + esc(it.by) + ' · ตอนนี้ ' + kdFmt(kdNum(it.qty)) + ' ' + esc(it.unit || '') + '</span></div>' +
-        '<input class="field admQty" type="number" inputmode="decimal" min="0" step="any" data-id="' + esc(it.id) + '" data-old="' + esc(String(kdNum(it.qty))) + '" value="' + esc(String(kdNum(it.qty))) + '"></div>';
+      var bi = bomInfo(it.part) || {};
+      return '<div class="adm-edit-row"><div><b>' + esc(it.part) + '</b>' + (bi.spec ? ' <span class="small">' + esc(bi.spec) + '</span>' : '') + (it.lot ? ' · ' + esc(it.lot) : '') + ' <span class="small muted">👤 ' + esc(it.by) + ' · ตอนนี้ ' + kdFmt(kdNum(it.qty)) + ' ' + esc(it.unit || '') + '</span></div>' +
+        '<div class="adm-edit-f"><label class="small">รหัส Material</label><div class="ac-wrap"><input class="field admPart" autocomplete="off" autocapitalize="characters" spellcheck="false" data-id="' + esc(it.id) + '" data-old="' + esc(it.part) + '" value="' + esc(it.part) + '">' +
+          '<div class="ac-list hidden admPartSug"></div></div><div class="small muted admPartInfo"></div></div>' +
+        '<div class="adm-edit-f"><label class="small">จำนวน</label><input class="field admQty" type="number" inputmode="decimal" min="0" step="any" data-id="' + esc(it.id) + '" data-old="' + esc(String(kdNum(it.qty))) + '" value="' + esc(String(kdNum(it.qty))) + '"></div></div>';
     }).join('') + '</div>' +
     '<label>📝 หมายเหตุ (จำเป็น)</label><input id="aeNote" class="field" maxlength="150" placeholder="เช่น ตรวจนับซ้ำแล้ว ยอดจริง / กรอกผิด">' +
     '<label>🔒 รหัสแอดมิน</label><input id="aePin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
     '<div class="actions"><button class="btn primary" id="aeOk">✔ บันทึกยอดใหม่</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
   $('mCancel').onclick = closeModal;
+  // ช่องรหัส Material: พิมพ์บางส่วน / Spec / ชื่อ → เลือกจากรายการ (BOM / Kingdee / Planner)
+  Array.prototype.forEach.call(document.querySelectorAll('.admPart'), function (inp) {
+    var box = inp.parentNode.querySelector('.admPartSug'), info = inp.parentNode.parentNode.querySelector('.admPartInfo');
+    function showInfo() {
+      var v = inp.value.trim().toUpperCase(), bi = bomInfo(v) || {}, ch = v !== String(inp.getAttribute('data-old')).toUpperCase();
+      info.innerHTML = !v ? '<span class="err-text">ใส่รหัส</span>' : !ch ? '' : (partKnown(v) ? '✅ ' + esc([bi.name, bi.spec].filter(String).join(' · ') || 'มีในระบบ') : '<span class="err-text">⚠ ไม่พบรหัสนี้ใน BOM / Kingdee</span>') + ' · เดิม ' + esc(inp.getAttribute('data-old'));
+      inp.classList.toggle('adm-changed', ch);
+    }
+    function sug() {
+      var list = suggestParts(inp.value, 8);
+      if (!list.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+      box.innerHTML = list.map(function (c) { var bi = bomInfo(c) || {}; return '<button type="button" class="ac-item" data-pc="' + esc(c) + '"><b>' + esc(c) + '</b>' + (bi.spec || bi.name ? ' <span class="small muted">' + esc(bi.spec || bi.name) + '</span>' : '') + '</button>'; }).join('');
+      box.classList.remove('hidden');
+      Array.prototype.forEach.call(box.querySelectorAll('[data-pc]'), function (b) {
+        b.onmousedown = function (e) { e.preventDefault(); };
+        b.onclick = function () { inp.value = b.getAttribute('data-pc'); box.classList.add('hidden'); showInfo(); };
+      });
+    }
+    inp.oninput = function () { sug(); showInfo(); };
+    inp.onfocus = function () { if (inp.value.trim() !== inp.getAttribute('data-old')) sug(); };
+    inp.onblur = function () { setTimeout(function () { box.classList.add('hidden'); }, 150); inp.value = inp.value.trim().toUpperCase(); showInfo(); };
+  });
   $('aeOk').onclick = function () {
-    var edits = [], bad = false;
+    var edits = [], bad = false, byId = {}, unknown = [];
+    function ed(id) { if (!byId[id]) { byId[id] = { id: id }; edits.push(byId[id]); } return byId[id]; }
     Array.prototype.forEach.call(document.querySelectorAll('.admQty'), function (x) {
       var v = x.value.trim(), q = Number(v);
       if (v === '' || !isFinite(q) || q < 0) { bad = true; x.focus(); return; }
-      if (q !== Number(x.getAttribute('data-old'))) edits.push({ id: x.getAttribute('data-id'), qty: q });
+      if (q !== Number(x.getAttribute('data-old'))) ed(x.getAttribute('data-id')).qty = q;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.admPart'), function (x) {
+      var v = x.value.trim().toUpperCase();
+      if (!v) { bad = true; x.focus(); return; }
+      if (v !== String(x.getAttribute('data-old')).toUpperCase()) { ed(x.getAttribute('data-id')).part = v; if (!partKnown(v)) unknown.push(v); }
     });
     var note = $('aeNote').value.trim(), pin = $('aePin').value.trim();
-    if (bad) { toast('จำนวนไม่ถูกต้อง'); return; }
-    if (!edits.length) { toast('ยังไม่ได้แก้ยอดรายการไหน'); return; }
+    if (bad) { toast('จำนวน / รหัสไม่ถูกต้อง'); return; }
+    if (!edits.length) { toast('ยังไม่ได้แก้รายการไหน'); return; }
+    if (unknown.length && !this.getAttribute('data-sure')) { this.setAttribute('data-sure', '1'); beep(false); toast('⚠ ไม่พบรหัส ' + unknown.join(', ') + ' ใน BOM / Kingdee — กดบันทึกอีกครั้งถ้ายืนยัน', 5000); return; }
     if (!note) { toast('กรุณาใส่หมายเหตุ'); $('aeNote').focus(); return; }
     if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); $('aePin').focus(); return; }
     var b = this; b.disabled = true; b.textContent = 'กำลังบันทึก…';
     api('adminEditCountScans', edits, S.user, pin, note).then(function (res) {
       closeModal();
       loadCountScans(true); kdRefreshViews(); try { renderStockTags(); renderKdLoc(); } catch (e) { /* ไม่อยู่หน้านี้ */ }
-      toast('แอดมินแก้ยอดแล้ว ' + ((res && res.edited) || edits.length) + ' รายการ', 3500);
+      toast('แอดมินแก้แล้ว ' + ((res && res.edited) || edits.length) + ' รายการ', 3500);
     }, function (err) { b.disabled = false; b.textContent = '✔ บันทึกยอดใหม่'; beep(false); toast(err.message, 3500); $('aePin').value = ''; });
   };
 }
