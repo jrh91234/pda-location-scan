@@ -502,7 +502,7 @@ function adminUserStats(from, to, pin) {
       o = S(r[H('out_by')]); if (o && (t = inR(r[H('out_at')]))) { o.out++; if (t > o.last) o.last = t; }
     });
   }
-  const cs = book_().getSheetByName(COUNT_SCANS_SHEET);
+  const cs = countScansEnsureCols_(book_().getSheetByName(COUNT_SCANS_SHEET));
   if (cs && cs.getLastRow() > 1) {
     const b = COUNT_SCANS_HEADERS.indexOf('scanned_by'), a = COUNT_SCANS_HEADERS.indexOf('scanned_at');
     cs.getRange(2, 1, cs.getLastRow() - 1, COUNT_SCANS_HEADERS.length).getValues().forEach(function (r) {
@@ -2170,9 +2170,23 @@ const COUNT_SCANS_HEADERS = [
   'scan_id', 'round_start', 'round_name', 'count_pass', 'scanned_at', 'saved_at', 'location', 'qr_raw',
   'part_code', 'lot_no', 'qty', 'unit', 'pkg_ref', 'scanned_by', 'device',
   'status', 'deleted_by', 'deleted_at', 'delete_reason',
-  'qty_original', 'edited_by', 'edited_at', 'edit_note', 'note'
+  'qty_original', 'edited_by', 'edited_at', 'edit_note', 'note', 'gps'
 ];
-const COUNT_TEXT_COLS = ['scan_id', 'round_start', 'round_name', 'location', 'qr_raw', 'part_code', 'lot_no', 'pkg_ref', 'scanned_by', 'device'];
+// ชีตเดิมยังไม่มีคอลัมน์ที่เพิ่มทีหลัง (เช่น gps) → เพิ่มคอลัมน์ + หัวตารางก่อนอ่าน/เขียน (ครั้งเดียวต่อการเรียก)
+let countColsOk_ = false;
+function countScansEnsureCols_(sh) {
+  if (countColsOk_ || !sh) return sh;
+  const n = COUNT_SCANS_HEADERS.length;
+  if (sh.getMaxColumns() < n) sh.insertColumnsAfter(sh.getMaxColumns(), n - sh.getMaxColumns());
+  if (sh.getLastRow() > 0 && sh.getLastColumn() < n) {
+    const have = sh.getRange(1, 1, 1, n).getValues()[0];
+    COUNT_SCANS_HEADERS.forEach(function (h, i) { if (!have[i]) sh.getRange(1, i + 1).setValue(h); });
+    sh.getRange(1, COUNT_SCANS_HEADERS.indexOf('gps') + 1, sh.getMaxRows(), 1).setNumberFormat('@');
+  }
+  countColsOk_ = true;
+  return sh;
+}
+const COUNT_TEXT_COLS = ['scan_id', 'round_start', 'round_name', 'location', 'qr_raw', 'part_code', 'lot_no', 'pkg_ref', 'scanned_by', 'device', 'gps'];
 
 function countScansSheet_() {
   const ss = book_();
@@ -2186,10 +2200,11 @@ function countScansSheet_() {
       if (col > 0) sh.getRange(1, col, sh.getMaxRows(), 1).setNumberFormat('@');
     });
   }
-  return sh;
+  return countScansEnsureCols_(sh);
 }
 
 function readCountScans_(sh) {
+  countScansEnsureCols_(sh);
   const last = sh.getLastRow();
   if (last < 2) return [];
   const vals = sh.getRange(2, 1, last - 1, COUNT_SCANS_HEADERS.length).getValues();
@@ -2204,6 +2219,7 @@ function readCountScans_(sh) {
 /** แถวของ CountScans แบบย่อ (จากแคช) สำหรับรอบ rs · รอบอื่นเก็บแค่ scan_id
  *  [scan_id, count_pass, qr_raw, deleted, loc, part, lot, at, qty, unit, by, ed, สูตร, หมายเหตุ] */
 function countRowsSnap_(sh, rs) {
+  countScansEnsureCols_(sh);
   return rowSnap_(COUNT_SCANS_SHEET, sh, rs, COUNT_SCANS_HEADERS.length, function (v) {
     const r = {}; COUNT_SCANS_HEADERS.forEach(function (h, i) { r[h] = v[i]; });
     const id = String(r.scan_id || '');
@@ -2214,7 +2230,8 @@ function countRowsSnap_(sh, rs) {
     return [id, pass, qr, 0, String(r.location || ''), String(r.part_code || r.qr_raw || ''), String(r.lot_no || ''), at ? at.slice(0, 16) : '',
       r.qty === '' || r.qty == null ? '' : Number(r.qty), String(r.unit || ''), String(r.scanned_by || ''), fmt_(r.edited_at || r.saved_at) || '',
       countFormula_(r), // สูตรที่พิมพ์เอง เช่น "14×1000+964" (จากหมายเหตุ "นับ …")
-      countNoteText_(r)]; // หมายเหตุที่คนนับเขียน (ไม่รวมสูตร) → ผังขึ้นสามเหลี่ยมแดงมุมช่อง
+      countNoteText_(r), // หมายเหตุที่คนนับเขียน (ไม่รวมสูตร) → ผังขึ้นสามเหลี่ยมแดงมุมช่อง
+      String(r.gps || '')]; // พิกัด GPS ตอนบันทึก (lat,lng,±acc)
   }, function (v) { return String(v[0]); });
 }
 function readCountKeys_(sh) {
@@ -2232,6 +2249,7 @@ function readCountKeys_(sh) {
 }
 // ต่อคีย์ที่อ่านไว้ก่อนล็อกด้วยแถวใหม่ท้ายชีต · แถวสุดท้ายที่เคยอ่านไม่ตรงเดิม (มีการลบแถว) → อ่านใหม่ทั้งหมด
 function countKeysCatchUp_(sh, rows) {
+  countScansEnsureCols_(sh);
   const last = sh.getLastRow(), n = rows.length;
   if (!n || last < n + 1) return readCountKeys_(sh);
   const nc = COUNT_SCANS_HEADERS.length, vals = sh.getRange(n + 1, 1, last - n, nc).getValues();
@@ -2244,6 +2262,7 @@ function countKeysCatchUp_(sh, rows) {
   return rows;
 }
 function countRowFull_(sh, r) {
+  countScansEnsureCols_(sh);
   const row = sh.getRange(r, 1, 1, COUNT_SCANS_HEADERS.length).getValues()[0], o = { _row: r };
   COUNT_SCANS_HEADERS.forEach(function (h, i) { o[h] = row[i]; });
   return o;
@@ -2278,6 +2297,12 @@ function toCountClient_(o) {
 }
 
 /** บันทึกการสแกนนับสต๊อกลงชีต CountScans แยกตาม round_start และ count_pass (ไม่ยุ่งกับชีต Scans หลัก) */
+// พิกัดที่เครื่องส่งมา "lat,lng,acc" → ตรวจรูปแบบ (ไม่ถูก = ว่าง)
+function countGps_(v) {
+  const m = String(v || '').match(/^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)(?:\s*,\s*±?(\d+(?:\.\d+)?))?\s*$/);
+  if (!m || Math.abs(Number(m[1])) > 90 || Math.abs(Number(m[2])) > 180) return '';
+  return Number(m[1]).toFixed(6) + ',' + Number(m[2]).toFixed(6) + (m[3] ? ',±' + Math.round(Number(m[3])) : '');
+}
 function saveCountScans(items, roundStart, roundName) {
   if (!Array.isArray(items) || !items.length) return [];
   if (items.length > MAX_BATCH) throw new Error('ส่งได้ครั้งละไม่เกิน ' + MAX_BATCH + ' รายการ');
@@ -2348,7 +2373,7 @@ function saveCountScans(items, roundStart, roundName) {
         qty: qty, unit: clean_(it.unit, 10), pkg_ref: clean_(it.pkg_ref, 80),
         scanned_by: clean_(it.scanned_by, 60), device: clean_(it.device, 60),
         status: 'active', deleted_by: '', deleted_at: '', delete_reason: '',
-        qty_original: '', edited_by: '', edited_at: '', edit_note: '', note: clean_(it.note, 200)
+        qty_original: '', edited_by: '', edited_at: '', edit_note: '', note: clean_(it.note, 200), gps: countGps_(it.gps)
       };
       toAppend.push(COUNT_SCANS_HEADERS.map(function (h) { return rec[h]; }));
       byId[id] = rec;
@@ -2413,7 +2438,7 @@ function getCountScans(roundStart, knownSig) {
   rows.forEach(function (r) {
     if (r.length < 5) return; // รอบอื่น / ลบแล้ว
     if (r[11] > maxAt) maxAt = r[11];
-    items.push([r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11].slice(0, 16), r[0], r[2], r[1], nPhoto[r[0]] || 0, r[12], r[13]]);
+    items.push([r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11].slice(0, 16), r[0], r[2], r[1], nPhoto[r[0]] || 0, r[12], r[13], r[14] || '']);
   });
   const sig = items.length + ':' + maxAt + ':p' + pTotal;
   if (knownSig && String(knownSig) === sig) return { same: true, roundStart: rs, sig: sig }; // ไม่มีอะไรเปลี่ยน → ไม่ต้องส่งรายการทั้งหมดกลับ (เบาเน็ตมือถือ)
