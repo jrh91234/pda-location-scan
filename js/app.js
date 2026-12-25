@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-0919'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-0926'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7062,7 +7062,25 @@ function tagRegLoad(after) {
       .then(function () { return api('getTagActive', rk0).then(function (d) { KD.tagActive = { rk: rk0, map: tagActMerge(rk0, d && d.active) }; KD.tagDepts = { rk: rk0, map: (d && d.depts) || {} }; }, function () { /* เซิร์ฟเวอร์ยังเป็นรุ่นเก่า */ }); })
       .then(function () { renderStockTags.loading = false; if (after) after(); });
 }
-function renderStockTags() {
+// วาดการ์ดใหม่ (ซิงก์ทุกไม่กี่วินาที) โดยไม่ให้หน้าจอเด้ง: คงค่าที่พิมพ์ค้าง / ช่องที่กำลังพิมพ์ (คีย์บอร์ดไม่ปิด) / ตำแหน่งเลื่อนในกล่อง / ตำแหน่งหน้าจอ
+function keepUi(el, fn) {
+  if (!el) return fn();
+  var act = document.activeElement, actId = act && el.contains(act) && act.id ? act.id : '', sel = null;
+  try { if (actId && act.selectionStart != null) sel = [act.selectionStart, act.selectionEnd]; } catch (e) { /* ช่องชนิดนี้ไม่มี selection */ }
+  var vals = {}; Array.prototype.forEach.call(el.querySelectorAll('input[id], textarea[id], select[id]'), function (x) { if (x.type !== 'checkbox' && x.type !== 'radio' && x.type !== 'file') vals[x.id] = x.value; });
+  var sc = Array.prototype.map.call(el.querySelectorAll('*'), function (x) { return x.scrollTop || x.scrollLeft ? [x.id || x.className, x.scrollTop, x.scrollLeft] : null; }).filter(Boolean);
+  var y = window.scrollY;
+  fn();
+  Object.keys(vals).forEach(function (id) { var x = document.getElementById(id); if (x && el.contains(x) && !x.value && vals[id]) x.value = vals[id]; });
+  sc.forEach(function (v) {
+    var x = v[0] && (document.getElementById(v[0]) || el.querySelector('.' + String(v[0]).trim().split(/\s+/).join('.')));
+    if (x && el.contains(x)) { x.scrollTop = v[1]; x.scrollLeft = v[2]; }
+  });
+  if (actId) { var a2 = document.getElementById(actId); if (a2 && el.contains(a2)) { try { a2.focus({ preventScroll: true }); if (sel) a2.setSelectionRange(sel[0], sel[1]); } catch (e) { /* โฟกัสไม่ได้ */ } } }
+  if (Math.abs(window.scrollY - y) > 2) window.scrollTo(0, y);
+}
+function renderStockTags() { var el = $('stkTagCard'); keepUi(el, renderStockTags0); }
+function renderStockTags0() {
   var el = $('stkTagCard'); if (!el) return;
   var rk0 = tagRoundBase();
   if (rk0 && (!KD.tagRanges || KD.tagRanges.rk !== rk0) && !renderStockTags.loading) tagRegLoad(renderStockTags);   // โหลดทะเบียนป้ายที่ออกในรอบนี้ครั้งเดียว แล้ววาดผังใหม่
