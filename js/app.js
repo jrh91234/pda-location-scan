@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-2133'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-2144'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7915,6 +7915,11 @@ function stkDashRows(v) {
     });
   }
   function byTxt(f) { return function (a, b) { var x = String(a[f] || ''), y = String(b[f] || ''); return (x ? 0 : 1) - (y ? 0 : 1) || x.localeCompare(y, 'th', { numeric: true, sensitivity: 'base' }) || (a.part < b.part ? -1 : 1); }; } // ว่างไว้ท้าย
+  if (/^(dv|sd)[+-]$/.test(SDB.sort)) { // ค่าจริงมีเครื่องหมาย · ยังไม่นับไว้ท้ายเสมอ
+    var sk = SDB.sort.slice(0, 2), dir = SDB.sort.slice(2) === '-' ? -1 : 1;
+    rows.forEach(function (e) { e._sv = sk === 'sd' ? sdbSealDiff([e]).d : e.diff; });
+    return rows.sort(function (a, b) { return (a.n ? 0 : 1) - (b.n ? 0 : 1) || (a.n ? dir * (a._sv - b._sv) : b.k - a.k) || (a.part < b.part ? -1 : 1); });
+  }
   return rows.sort(SDB.sort === 'part' ? function (a, b) { return a.part < b.part ? -1 : 1; }
     : SDB.sort === 'name' ? byTxt('name') : SDB.sort === 'spec' ? byTxt('spec')
     : SDB.sort === 'proc' ? function (a, b) { return a.proc[0] - b.proc[0] || byTxt('name')(a, b); }
@@ -7933,7 +7938,12 @@ function bomProc(code) {
 }
 function sdbNewTag(e) { var o = SDB.newPer && SDB.newPer[e.part]; return o ? ' <span class="sdb-newb" title="นับเพิ่มล่าสุด ' + esc(o.last) + '">🆕 ' + (o.q >= 0 ? '+' : '') + kdFmt(o.q) + '</span>' : ''; }
 function sdbProcTag(e) { return SDB.sort === 'proc' && e.proc && e.proc[1] ? ' <span class="sdb-proc">' + esc(e.proc[1]) + '</span>' : ''; }
-function sdbSortOpts() { return '<option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option><option value="name"' + (SDB.sort === 'name' ? ' selected' : '') + '>เรียง: ชื่อพาร์ท</option><option value="spec"' + (SDB.sort === 'spec' ? ' selected' : '') + '>เรียง: Spec</option><option value="proc"' + (SDB.sort === 'proc' ? ' selected' : '') + '>เรียง: ขั้นตอน (BOM)</option><option value="specg"' + (SDB.sort === 'specg' ? ' selected' : '') + '>จัดกลุ่ม: Spec เดียวกัน (ผลรวม)</option>'; }
+// หัวคอลัมน์ Diff / Diff (+Seal) แตะเพื่อเรียง: ครั้งแรก มาก→น้อย (บวกมากสุดก่อน) · แตะซ้ำ น้อย→มาก (ติดลบมากสุดก่อน)
+function sdbSortTh(k, cls, attr, label, tip) {
+  var on = SDB.sort === k + '-' ? '▼' : SDB.sort === k + '+' ? '▲' : '';
+  return '<th' + attr + ' class="' + cls + ' sdb-sortable' + (on ? ' on' : '') + '" data-sdbsort="' + k + '" title="' + esc(tip) + ' · แตะเพื่อเรียง">' + label + ' <span class="sdb-arw">' + (on || '⇅') + '</span></th>';
+}
+function sdbSortOpts() { return '<option value="dv-"' + (SDB.sort === 'dv-' ? ' selected' : '') + '>เรียง: Diff มาก→น้อย</option><option value="dv+"' + (SDB.sort === 'dv+' ? ' selected' : '') + '>เรียง: Diff น้อย→มาก</option><option value="sd-"' + (SDB.sort === 'sd-' ? ' selected' : '') + '>เรียง: Diff (+Seal) มาก→น้อย</option><option value="sd+"' + (SDB.sort === 'sd+' ? ' selected' : '') + '>เรียง: Diff (+Seal) น้อย→มาก</option>' + '<option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option><option value="name"' + (SDB.sort === 'name' ? ' selected' : '') + '>เรียง: ชื่อพาร์ท</option><option value="spec"' + (SDB.sort === 'spec' ? ' selected' : '') + '>เรียง: Spec</option><option value="proc"' + (SDB.sort === 'proc' ? ' selected' : '') + '>เรียง: ขั้นตอน (BOM)</option><option value="specg"' + (SDB.sort === 'specg' ? ' selected' : '') + '>จัดกลุ่ม: Spec เดียวกัน (ผลรวม)</option>'; }
 function sdbCompact() { return !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches); }
 // ===== ผลรวมตาม Spec (พาร์ทต่างรหัสแต่ Spec เดียวกัน) =====
 function sdbSpecOf(e) { return String(e.spec || kdSpecOf(e.part) || '').trim(); }
@@ -8134,8 +8144,8 @@ function renderStockDash() {
       '<select id="sdbSort" class="field sdb-sort">' + sdbSortOpts() + '</select>' +
       '<button type="button" class="btn small" id="sdbXlsx">⬇ Excel</button></div>' +
     '<div class="small muted">' + rows.length.toLocaleString('en-US') + ' พาร์ท · Diff = นับได้ − Kingdee</div>' +
-    (rows.length ? '<div class="sdb-scroll"><table class="sdb-t"><thead>' + (sdbCompact() ? '<tr class="sdb-h1"><th class="sdb-no">#</th><th class="sdb-part">รหัส / ชื่อ</th><th class="num">Kingdee</th><th class="num sdb-seal" title="ยอด Kingdee ในคลัง Seal (ข้อมูล ไม่รวมใน Diff)">Seal</th>' + (SDB.cmp ? '<th class="num sdb-c">' + esc(sdbCmpLabel()) + '</th><th class="num">นับได้<br><span class="small">(รอบนี้)</span></th>' : '<th class="num">นับได้</th>') + '<th class="num">Diff</th><th class="num sdb-sdiff" title="นับได้ − (Kingdee + คลัง Seal)">Diff<br><span class="small">(+Seal)</span></th></tr></thead><tbody>' :
-      '<tr class="sdb-h1"><th rowspan="2" class="sdb-no">#</th><th rowspan="2" class="sdb-part">รหัส / ชื่อ</th><th rowspan="2">คลัง</th><th colspan="3" class="sdb-k">Kingdee</th><th rowspan="2" class="num sdb-seal" title="ยอด Kingdee ในคลัง Seal (ข้อมูล ไม่รวมใน Diff)">คลัง Seal</th>' + (SDB.cmp ? '<th rowspan="2" class="num sdb-c">นับได้<br>' + esc(sdbCmpLabel()) + '</th>' : '') + '<th colspan="4" class="sdb-a">นับได้' + (SDB.cmp ? ' (รอบนี้)' : '') + '</th><th rowspan="2" class="num">Diff</th><th rowspan="2" class="num sdb-sdiff" title="นับได้ − (Kingdee + คลัง Seal)">Diff<br><span class="small">(+Seal)</span></th><th rowspan="2">หน่วย</th><th rowspan="2">ช่องที่นับ</th><th rowspan="2">สถานะ</th></tr>' +
+    (rows.length ? '<div class="sdb-scroll"><table class="sdb-t"><thead>' + (sdbCompact() ? '<tr class="sdb-h1"><th class="sdb-no">#</th><th class="sdb-part">รหัส / ชื่อ</th><th class="num">Kingdee</th><th class="num sdb-seal" title="ยอด Kingdee ในคลัง Seal (ข้อมูล ไม่รวมใน Diff)">Seal</th>' + (SDB.cmp ? '<th class="num sdb-c">' + esc(sdbCmpLabel()) + '</th><th class="num">นับได้<br><span class="small">(รอบนี้)</span></th>' : '<th class="num">นับได้</th>') + '' + sdbSortTh('dv', 'num', '', 'Diff', 'นับได้ − Kingdee') + sdbSortTh('sd', 'num sdb-sdiff', '', 'Diff<br><span class="small">(+Seal)</span>', 'นับได้ − (Kingdee + คลัง Seal)') + '</tr></thead><tbody>' :
+      '<tr class="sdb-h1"><th rowspan="2" class="sdb-no">#</th><th rowspan="2" class="sdb-part">รหัส / ชื่อ</th><th rowspan="2">คลัง</th><th colspan="3" class="sdb-k">Kingdee</th><th rowspan="2" class="num sdb-seal" title="ยอด Kingdee ในคลัง Seal (ข้อมูล ไม่รวมใน Diff)">คลัง Seal</th>' + (SDB.cmp ? '<th rowspan="2" class="num sdb-c">นับได้<br>' + esc(sdbCmpLabel()) + '</th>' : '') + '<th colspan="4" class="sdb-a">นับได้' + (SDB.cmp ? ' (รอบนี้)' : '') + '</th>' + sdbSortTh('dv', 'num', ' rowspan="2"', 'Diff', 'นับได้ − Kingdee') + sdbSortTh('sd', 'num sdb-sdiff', ' rowspan="2"', 'Diff<br><span class="small">(+Seal)</span>', 'นับได้ − (Kingdee + คลัง Seal)') + '<th rowspan="2">หน่วย</th><th rowspan="2">ช่องที่นับ</th><th rowspan="2">สถานะ</th></tr>' +
       '<tr class="sdb-h2"><th class="num sdb-k">ในช่อง</th><th class="num sdb-k">Public</th><th class="num sdb-k sdb-tot">รวม</th><th class="num sdb-a">ในช่อง</th><th class="num sdb-a">Public</th><th class="num sdb-a">กอง</th><th class="num sdb-a sdb-tot">รวม</th></tr></thead><tbody>') +
       sdbRowsHtml(rows.slice(0, sdbTvOn() ? rows.length : SDB.n)) + '</tbody></table></div>' : '<div class="muted small center pad">ไม่มีรายการ</div>') +
     (rows.length > SDB.n && !sdbTvOn() ? '<button type="button" class="btn small" id="sdbMore">ดูเพิ่ม (เหลือ ' + (rows.length - SDB.n).toLocaleString('en-US') + ')</button>' : '') +
@@ -8154,6 +8164,9 @@ function renderStockDash() {
   Array.prototype.forEach.call(main.querySelectorAll('[data-sdbf]'), function (b) { b.onclick = function () { SDB.f = b.getAttribute('data-sdbf'); store('pda_sdb_f', SDB.f); SDB.n = 60; renderStockDash(); }; });
   if ($('sdbSortTv')) $('sdbSortTv').onchange = function () { SDB.sort = this.value; store('pda_sdb_sort', SDB.sort); renderStockDash(); };
   $('sdbSort').onchange = function () { SDB.sort = this.value; store('pda_sdb_sort', SDB.sort); SDB.n = 60; renderStockDash(); };
+  document.querySelectorAll('.sdb-t [data-sdbsort]').forEach(function (th) {
+    th.onclick = function (ev) { ev.stopPropagation(); var k = th.getAttribute('data-sdbsort'); SDB.sort = SDB.sort === k + '-' ? k + '+' : k + '-'; store('pda_sdb_sort', SDB.sort); SDB.n = 60; renderStockDash(); };
+  });
   if ($('sdbMore')) $('sdbMore').onclick = function () { SDB.n += 200; renderStockDash(); };
   document.body.classList.toggle('sdb-full-on', !!SDB.full);
   Array.prototype.forEach.call(main.querySelectorAll('[data-sdbnew]'), function (b) {
