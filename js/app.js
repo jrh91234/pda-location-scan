@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1759'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1815'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -663,7 +663,7 @@ function handleScan(raw) {
   var chk = checkScan(raw);
   var text = chk.text;
   var tg = String(text || raw || '').replace(/\s+/g, '').toUpperCase();
-  if (/^TAG-[A-Z0-9][A-Z0-9_-]{0,24}$/.test(tg) && tagImpWanted(tg)) { tagImpStart(tg); return; } // อยู่ในกองปัจจุบัน แล้วสแกนป้ายกองเก่า → ถามดึงยอดนับรอบก่อน
+  if (/^TAG-[A-Z0-9][A-Z0-9_-]{0,24}$/.test(tg) && tagImpWanted(tg)) { if (document.querySelector('.tagimp-wait')) { toast('กำลังหายอดอยู่ รอสักครู่'); return; } tagImpStart(tg); return; } // อยู่ในกองปัจจุบัน แล้วสแกนป้ายกองเก่า → ถามดึงยอดนับรอบก่อน
   if (/^TAG-[A-Z0-9][A-Z0-9_-]{0,24}$/.test(tg)) { // ป้ายกอง/พาเลท → เข้านับกองนั้น (เช็คว่าเป็นป้ายของรอบนี้)
     tagCode.err = ''; var tc = tagCode(tg);
     if (!tc) { beep(false); setMsg('err', '❌ ' + esc(tagCode.err || 'ป้ายกองไม่ถูกต้อง')); return; }
@@ -10356,6 +10356,17 @@ function tagImpView(start) {
 }
 // หากองนี้ในรอบก่อน ๆ (ใหม่ → เก่า สูงสุด 3 รอบ) → { round, pass, items }
 function tagImpFind(tg) {
+  var cur = (KD.count && KD.count.round && KD.count.round.start) || '', ck = tg + '|' + cur;
+  if (TAGIMP.views['f:' + ck]) return Promise.resolve(TAGIMP.views['f:' + ck]);
+  return api('getTagPrevCount', tg, cur).then(function (f) {
+    if (f && f.items) f.items = f.items.filter(function (r) { return !isTestUser(r[6]); });
+    TAGIMP.views['f:' + ck] = f; return f;
+  }, function (err) {
+    if (/ไม่รู้จักคำสั่ง/.test(err.message || '')) return tagImpFindOld(tg); // เซิร์ฟเวอร์ยังไม่อัปเดต
+    throw err;
+  });
+}
+function tagImpFindOld(tg) {
   var cur = (KD.count && KD.count.round && KD.count.round.start) || '';
   return tagImpRounds().then(function (rs) {
     var list = rs.filter(function (r) { return r.start && r.start < cur; }).sort(function (a, b) { return a.start < b.start ? 1 : -1; }).slice(0, 3);
@@ -10377,14 +10388,17 @@ function tagImpStart(tg) {
   if (!S.user) { openUserModal(); return; }
   var dest = S.location;
   if (kdSameCounter(dest)) { beep(false); toast('ครั้งนี้ต้องให้คนอื่นนับ (คนละคนกับครั้งก่อน)', 3500); return; }
-  beep(true); setMsg('warn', '⏳ กำลังหายอดนับของ <b>' + esc(virtName(tg)) + '</b> จากรอบก่อน…');
+  beep(true);
+  var tok = TAGIMP.tok = (TAGIMP.tok || 0) + 1;
+  openModal('<h3>📥 ดึงยอดนับจากรอบก่อน</h3><div class="msg tagimp-wait"><span class="tagimp-spin"></span> กำลังหายอดนับของ <b>' + esc(virtName(tg)) + '</b> จากรอบก่อน…<br><span class="small muted">อาจใช้เวลาสักครู่ — อย่าเพิ่งสแกนซ้ำ</span></div>' +
+    '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button></div>');
+  $('mCancel').onclick = function () { TAGIMP.tok++; closeModal(); };
   tagImpFind(tg).then(function (f) {
-    if (S.location !== dest) return;
-    if (!f || !f.items.length) { beep(false); setMsg('err', '❌ ไม่พบยอดนับของ <b>' + esc(virtName(tg)) + '</b> ในรอบก่อน (ค้น 3 รอบล่าสุด)'); return; }
+    if (S.location !== dest || tok !== TAGIMP.tok) return;
+    if (!f || !f.items.length) { closeModal(); beep(false); setMsg('err', '❌ ไม่พบยอดนับของ <b>' + esc(virtName(tg)) + '</b> ในรอบก่อน'); toast('ไม่พบยอดนับของ ' + virtName(tg) + ' ในรอบก่อน', 3500); return; }
     var tot = {};
     f.items.forEach(function (r) { var k = r[1] + (r[2] ? ' · Lot ' + r[2] : ''), q = kdNum(r[4]); var t = tot[k] || (tot[k] = { q: 0, u: r[5], n: 0, noq: 0 }); t.n++; if (q == null) t.noq++; else t.q += q; });
     var rn = f.round.name || f.round.start;
-    setMsg('', '');
     openModal('<h3>📥 ดึงยอดนับจากรอบก่อน?</h3>' +
       '<div class="msg">จาก <b>' + esc(virtName(tg)) + '</b> · รอบ ' + esc(rn) + ' · ครั้งที่ ' + f.pass + ' (' + f.items.length + ' รายการ)<br>→ ใส่เป็นยอดนับของ <span class="loc-pill">' + esc(virtName(dest)) + '</span> ครั้งที่ ' + kdCurrentPass(dest) + '</div>' +
       '<div class="tagimp-list">' + Object.keys(tot).map(function (k) { var t = tot[k]; return '<div class="small">' + esc(k) + ' — <b>' + (t.noq === t.n ? 'ไม่มียอด' : esc(fmtQty(t.q, t.u))) + '</b>' + (t.n > 1 ? ' <span class="muted">(' + t.n + ' รายการ)</span>' : '') + '</div>'; }).join('') + '</div>' +
@@ -10406,7 +10420,7 @@ function tagImpStart(tg) {
       beep(true); setMsg('ok', '📥 ดึงยอด ' + f.items.length + ' รายการจาก <b>' + esc(virtName(tg)) + '</b> มาที่ <b>' + esc(virtName(dest)) + '</b> แล้ว');
       refreshScanParts(); flushCount(); focusScan();
     };
-  }, function (err) { beep(false); setMsg('err', '❌ ดึงข้อมูลรอบก่อนไม่ได้: ' + esc(err.message)); });
+  }, function (err) { if (tok !== TAGIMP.tok) return; closeModal(); beep(false); setMsg('err', '❌ ดึงข้อมูลรอบก่อนไม่ได้: ' + esc(err.message)); toast('ดึงข้อมูลรอบก่อนไม่ได้: ' + err.message, 3500); });
 }
 function startCountCell(code) {
   countGpsStart(); // เริ่มหาตำแหน่งตั้งแต่กดเข้ากอง/ช่อง → ตอนกดบันทึกมีพิกัดพร้อม

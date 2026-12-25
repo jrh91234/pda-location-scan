@@ -21,7 +21,7 @@ const MAX_BATCH = 50;
 // ======================= Web App =======================
 const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, endCountRound: endCountRound, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getScansSync: getScansSync, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, uploadPhotos: uploadPhotos, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
-  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, deactivateTags: deactivateTags, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminSetCountNotes: adminSetCountNotes, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, setRoundPhoto: setRoundPhoto, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges, getLotFirstIn: getLotFirstIn, saveCountOut: saveCountOut, saveCountOuts: saveCountOuts, deleteCountOut: deleteCountOut, setRoundSpot: setRoundSpot, saveNoteCheck: saveNoteCheck,
+  getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, deactivateTags: deactivateTags, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, getTagPrevCount: getTagPrevCount, adminDeleteCountScans: adminDeleteCountScans, adminSetCountNotes: adminSetCountNotes, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, setRoundPhoto: setRoundPhoto, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges, getLotFirstIn: getLotFirstIn, saveCountOut: saveCountOut, saveCountOuts: saveCountOuts, deleteCountOut: deleteCountOut, setRoundSpot: setRoundSpot, saveNoteCheck: saveNoteCheck,
   saveCountScans: saveCountScans, setCountGps: setCountGps, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, fillCountLot: fillCountLot, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   getGeofence: getGeofence, setGeofence: setGeofence,
   getCycleTasks: getCycleTasks, saveCycleCounts: saveCycleCounts, saveCycleCause: saveCycleCause, saveCycleFound: saveCycleFound, saveCycleFoundDone: saveCycleFoundDone, getCycleKpi: getCycleKpi, getCycleSettings: getCycleSettings, adminSaveCycle: adminSaveCycle, adminVoidCycle: adminVoidCycle,
@@ -2093,6 +2093,41 @@ function countAdopt_(round) {
     if (pass > 0) out[loc] = [pass, at, String(r[3] || '')]; else delete out[loc]; // pass 0 = ยกเลิกการยึด
   });
   return out;
+}
+/** ยอดนับของกอง tag ในรอบล่าสุดก่อน curStart (ดึงมาใช้ในกองของรอบปัจจุบัน) · หาเฉพาะแถวของกองนี้ด้วย TextFinder (เร็ว ไม่โหลดทั้งรอบ)
+ *  → { round:{start,name}, pass, items:[[loc, part, lot, at, qty, unit, by, '', id, qr, pass]] } หรือ null */
+function getTagPrevCount(tag, curStart) {
+  tag = clean_(tag, 60).toUpperCase(); curStart = clean_(curStart, 30);
+  if (!/^TAG-/.test(tag)) throw new Error('ไม่ใช่ป้ายกอง');
+  const sh = book_().getSheetByName(COUNT_SCANS_SHEET);
+  if (!sh || sh.getLastRow() < 2) return null;
+  countScansEnsureCols_(sh);
+  const H = COUNT_SCANS_HEADERS, ci = H.indexOf('location') + 1, last = sh.getLastRow();
+  const cells = sh.getRange(2, ci, last - 1, 1).createTextFinder(tag).matchEntireCell(true).findAll();
+  if (!cells.length) return null;
+  const rsOf = function (v) { return v instanceof Date ? fmt_(v) : String(v || ''); };
+  const rows = cells.map(function (c) { const v = sh.getRange(c.getRow(), 1, 1, H.length).getValues()[0], o = {}; H.forEach(function (h, i) { o[h] = v[i]; }); return o; })
+    .filter(function (r) { const rs = rsOf(r.round_start); return String(r.status || '') !== 'deleted' && rs && (!curStart || rs < curStart); });
+  if (!rows.length) return null;
+  const starts = {}; rows.forEach(function (r) { starts[rsOf(r.round_start)] = 1; });
+  const rs = Object.keys(starts).sort().pop(), mine = rows.filter(function (r) { return rsOf(r.round_start) === rs; });
+  let ad = 0; // แอดมินยึดครั้งไหนไว้ในรอบนั้น (ระหว่างเริ่มรอบนั้น ถึงเริ่มรอบปัจจุบัน)
+  const ash = book_().getSheetByName(ADOPT_SHEET);
+  if (ash && ash.getLastRow() > 1) {
+    const stz = book_().getSpreadsheetTimeZone() || TZ;
+    ash.getRange(2, 1, ash.getLastRow() - 1, 3).getValues().forEach(function (r) {
+      const at = r[0] instanceof Date ? fmtTz_(r[0], stz) : String(r[0] || '');
+      if (String(r[1] || '').toUpperCase() !== tag || at < rs || (curStart && at >= curStart)) return;
+      ad = Number(r[2]) || 0;
+    });
+  }
+  let mp = 1; mine.forEach(function (r) { mp = Math.max(mp, Math.max(1, Number(r.count_pass) || 1)); });
+  const pass = ad > 0 ? ad : mp;
+  const items = mine.filter(function (r) { return Math.max(1, Number(r.count_pass) || 1) === pass; }).map(function (r) {
+    const at = fmt_(r.scanned_at);
+    return [tag, String(r.part_code || r.qr_raw || ''), String(r.lot_no || ''), at ? at.slice(0, 16) : '', r.qty === '' || r.qty == null ? '' : Number(r.qty), String(r.unit || ''), String(r.scanned_by || ''), '', String(r.scan_id || ''), String(r.qr_raw || ''), pass];
+  });
+  return { round: { start: rs, name: String(mine[0].round_name || '') }, pass: pass, items: items };
 }
 /** แอดมินยึดยอดของ "ครั้งที่ pass" เป็นยอดจริงของช่อง/กอง (pass 0 = ยกเลิก) */
 function setCountAdopt(loc, pass, by, pin) {
