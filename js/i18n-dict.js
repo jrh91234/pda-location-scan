@@ -9843,4 +9843,6 @@ window.I18N_DICT = {
 "ข้อความอื่นที่ติดมากับรายการ (แก้/ลบได้)": ["Other text on this record (editable)","记录上的其他文字（可编辑）"],
 // ---- audit: whole-phrase entries for leftover UI strings ----
 "📥 ดึงยอดรอบเก่า": ["📥 Import old round","📥 导入旧轮次"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"ซ่อนกองว่าง": ["Hide empty piles","隐藏空堆"],
 };
