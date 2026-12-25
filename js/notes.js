@@ -67,7 +67,7 @@ function noteSend(id, result, detail, back, fail) {
   api('saveNoteCheck', id, result, detail, S.user, adminOn() ? ADMIN_PIN : '').then(function (d) {
     setKdCount(d); beep(true); toast(result ? '✔ บันทึกผลตรวจแล้ว' : 'ยกเลิกผลตรวจแล้ว', 1800);
     kdRefreshViews(); (back || closeModal)();
-  }, function (err) { beep(false); toast(err.message, 4000); if (fail) fail(); });
+  }, function (err) { beep(false); toast(err.message, 4000); if (/ไม่พบรายการ|ถูกลบ|คนละรอบ/.test(err.message || '')) { kdCompute.key = null; loadCountScans(true); } if (fail) fail(); }); // ข้อมูลในเครื่องเก่า → ดึงใหม่
 }
 function noteCheckModal(id, back) {
   if (!S.user) { openUserModal(); return; }
