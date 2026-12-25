@@ -9853,4 +9853,6 @@ window.I18N_DICT = {
 "เรียง: Diff น้อย→มาก": ["Sort: Diff low→high","排序：差异 小→大"],
 "เรียง: Diff (+Seal) มาก→น้อย": ["Sort: Diff (+Seal) high→low","排序：差异(+封存) 大→小"],
 "เรียง: Diff (+Seal) น้อย→มาก": ["Sort: Diff (+Seal) low→high","排序：差异(+封存) 小→大"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"เรียง: Routing (เดาจากชื่อพาร์ท)": ["Sort: Routing (guessed from part name)","排序：工艺路线（按物料名推断）"],
 };

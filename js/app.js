@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-2144'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-2201'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7905,6 +7905,18 @@ function stkDashRows(v) {
     return q.every(function (w) { return hay.indexOf(w) >= 0; });
   });
   if (SDB.sort === 'proc') rows.forEach(function (e) { e.proc = bomProc(e.part); });
+  if (SDB.sort === 'route') { // สายเดียวกันอยู่ติดกัน เรียงขั้นต้น → ขั้นท้าย · สายที่มีหลายขั้นขึ้นก่อน พาร์ทเดี่ยวไว้ท้าย
+    var RT = v.rt || (v.rt = sdbRouteMap(v.rows));
+    rows.forEach(function (e) { e.rt = RT[sdbNameKey(e.name)] || null; });
+    return rows.sort(function (a, b) {
+      var x = a.rt, y = b.rt, xn = x && x.n > 1 ? 0 : 1, yn = y && y.n > 1 ? 0 : 1;
+      if (xn !== yn) return xn - yn;
+      var xr = x ? x.rk : '\uffff', yr = y ? y.rk : '\uffff';
+      if (xr !== yr) return xr < yr ? -1 : 1;
+      var xk = sdbNameKey(a.name), yk = sdbNameKey(b.name);
+      return (xk < yk ? -1 : xk > yk ? 1 : 0) || (a.part < b.part ? -1 : 1); // ชื่อสั้น (ขั้นก่อน) มาก่อนชื่อที่ต่อท้าย · แตกสาย = ไล่ทีละกิ่ง
+    });
+  }
   if (SDB.sort === 'specg') { // ผลรวมของพาร์ทที่ Spec เดียวกัน (หน่วยเดียวกัน) · รวมจากทุกพาร์ท ไม่ขึ้นกับตัวกรองสถานะ
     var G = sdbSpecGroups(v);
     rows.forEach(function (e) { e.sg = G[sdbSpecKey(e)]; });
@@ -7937,13 +7949,36 @@ function bomProc(code) {
   return wh ? [BOM_PROC.length, wh] : [BOM_PROC.length + 1, ''];
 }
 function sdbNewTag(e) { var o = SDB.newPer && SDB.newPer[e.part]; return o ? ' <span class="sdb-newb" title="นับเพิ่มล่าสุด ' + esc(o.last) + '">🆕 ' + (o.q >= 0 ? '+' : '') + kdFmt(o.q) + '</span>' : ''; }
-function sdbProcTag(e) { return SDB.sort === 'proc' && e.proc && e.proc[1] ? ' <span class="sdb-proc">' + esc(e.proc[1]) + '</span>' : ''; }
+function sdbProcTag(e) {
+  if (SDB.sort === 'route' && e.rt) return e.rt.n > 1 ? ' <span class="sdb-proc sdb-rt" title="' + esc(e.rt.root) + '">ขั้น ' + (e.rt.d + 1) + (e.rt.add ? ' · +' + esc(e.rt.add) : '') + '</span>' : '';
+  return SDB.sort === 'proc' && e.proc && e.proc[1] ? ' <span class="sdb-proc">' + esc(e.proc[1]) + '</span>' : '';
+}
+// เดา Routing จากชื่อพาร์ท: พาร์ทขั้นถัดไปใช้ชื่อเดิมแล้วต่อท้ายด้วย process (เช่น "X Stamping" → "X Stamping Bending" → "X Stamping Bending Welding")
+// ชื่อที่เป็นคำนำหน้าของอีกชื่อ (ตัดที่ขอบคำ) = ขั้นก่อนหน้า · ราก = ชื่อสั้นสุดของสาย
+function sdbNameKey(n) { return String(n || '').trim().replace(/\s+/g, ' ').toUpperCase(); }
+function sdbRouteMap(all) {
+  var set = {}, out = {};
+  all.forEach(function (e) { var k = sdbNameKey(e.name); if (k) set[k] = String(e.name).trim().replace(/\s+/g, ' '); });
+  function parent(k) { // คำนำหน้าที่ยาวที่สุดที่มีอยู่ในรายการ (ตัดตรงช่องว่าง / - / ( / _)
+    for (var i = k.length - 1; i > 0; i--) { if (/[\s\-(_\/]/.test(k.charAt(i))) { var c = k.slice(0, i).replace(/[\s\-_\/]+$/, ''); if (c && c !== k && set[c]) return c; } }
+    return '';
+  }
+  var par = {}; Object.keys(set).forEach(function (k) { par[k] = parent(k); });
+  var size = {};
+  Object.keys(set).forEach(function (k) {
+    var r = k, d = 0; while (par[r]) { r = par[r]; d++; if (d > 50) break; }
+    var p = par[k], add = p ? set[k].slice(p.length).replace(/^[\s\-_\/]+/, '') : '';
+    out[k] = { root: set[r], rk: r, d: d, add: add }; size[r] = (size[r] || 0) + 1;
+  });
+  Object.keys(out).forEach(function (k) { out[k].n = size[out[k].rk]; });
+  return out;
+}
 // หัวคอลัมน์ Diff / Diff (+Seal) แตะเพื่อเรียง: ครั้งแรก มาก→น้อย (บวกมากสุดก่อน) · แตะซ้ำ น้อย→มาก (ติดลบมากสุดก่อน)
 function sdbSortTh(k, cls, attr, label, tip) {
   var on = SDB.sort === k + '-' ? '▼' : SDB.sort === k + '+' ? '▲' : '';
   return '<th' + attr + ' class="' + cls + ' sdb-sortable' + (on ? ' on' : '') + '" data-sdbsort="' + k + '" title="' + esc(tip) + ' · แตะเพื่อเรียง">' + label + ' <span class="sdb-arw">' + (on || '⇅') + '</span></th>';
 }
-function sdbSortOpts() { return '<option value="dv-"' + (SDB.sort === 'dv-' ? ' selected' : '') + '>เรียง: Diff มาก→น้อย</option><option value="dv+"' + (SDB.sort === 'dv+' ? ' selected' : '') + '>เรียง: Diff น้อย→มาก</option><option value="sd-"' + (SDB.sort === 'sd-' ? ' selected' : '') + '>เรียง: Diff (+Seal) มาก→น้อย</option><option value="sd+"' + (SDB.sort === 'sd+' ? ' selected' : '') + '>เรียง: Diff (+Seal) น้อย→มาก</option>' + '<option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option><option value="name"' + (SDB.sort === 'name' ? ' selected' : '') + '>เรียง: ชื่อพาร์ท</option><option value="spec"' + (SDB.sort === 'spec' ? ' selected' : '') + '>เรียง: Spec</option><option value="proc"' + (SDB.sort === 'proc' ? ' selected' : '') + '>เรียง: ขั้นตอน (BOM)</option><option value="specg"' + (SDB.sort === 'specg' ? ' selected' : '') + '>จัดกลุ่ม: Spec เดียวกัน (ผลรวม)</option>'; }
+function sdbSortOpts() { return '<option value="dv-"' + (SDB.sort === 'dv-' ? ' selected' : '') + '>เรียง: Diff มาก→น้อย</option><option value="dv+"' + (SDB.sort === 'dv+' ? ' selected' : '') + '>เรียง: Diff น้อย→มาก</option><option value="sd-"' + (SDB.sort === 'sd-' ? ' selected' : '') + '>เรียง: Diff (+Seal) มาก→น้อย</option><option value="sd+"' + (SDB.sort === 'sd+' ? ' selected' : '') + '>เรียง: Diff (+Seal) น้อย→มาก</option>' + '<option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option><option value="name"' + (SDB.sort === 'name' ? ' selected' : '') + '>เรียง: ชื่อพาร์ท</option><option value="spec"' + (SDB.sort === 'spec' ? ' selected' : '') + '>เรียง: Spec</option><option value="proc"' + (SDB.sort === 'proc' ? ' selected' : '') + '>เรียง: ขั้นตอน (BOM)</option><option value="route"' + (SDB.sort === 'route' ? ' selected' : '') + '>เรียง: Routing (เดาจากชื่อพาร์ท)</option><option value="specg"' + (SDB.sort === 'specg' ? ' selected' : '') + '>จัดกลุ่ม: Spec เดียวกัน (ผลรวม)</option>'; }
 function sdbCompact() { return !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches); }
 // ===== ผลรวมตาม Spec (พาร์ทต่างรหัสแต่ Spec เดียวกัน) =====
 function sdbSpecOf(e) { return String(e.spec || kdSpecOf(e.part) || '').trim(); }
