@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-2232'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-2315'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7811,7 +7811,7 @@ function bindWhSkipBox() {
 }
 // ===== Dashboard นับสต๊อก: ยอดรวมต่อพาร์ท (รวมทุก Lot · ทุกช่อง · Public area ทุกคลัง) เทียบกับยอดที่นับได้ในรอบนี้ =====
 // นับได้ = รวมทุกช่อง + งาน Public (PUB-) + กอง (TAG-) · ช่องที่นับซ้ำใช้ยอดครั้งล่าสุดของช่องนั้น (ไม่บวกซ้ำ)
-var SDB = { on: false, cust: store('pda_sdb_cust') === '1', f: store('pda_sdb_f') || 'all', q: '', n: 60, sort: store('pda_sdb_sort') || 'diff', tv: store('pda_sdb_tv') === '1' };
+var SDB = { on: false, cust: store('pda_sdb_cust') === '1', f: store('pda_sdb_f') || 'all', q: '', n: 60, sort: store('pda_sdb_sort') || 'diff', rsort: store('pda_sdb_rsort') || '', tv: store('pda_sdb_tv') === '1' };
 // โหมด TV ของ Dashboard: เต็มจอ ซ่อนหัวแอป/ตั้งค่า · จอกว้างแบ่ง 2 คอลัมน์ (ความคืบหน้า | ยอดรวมต่อพาร์ท) · อัปเดตเองตามการซิงก์
 function sdbTvOn() { return SDB.tv && SDB.on && S.view === 'stock'; }
 function sdbTvApply(fs) {
@@ -7905,17 +7905,30 @@ function stkDashRows(v) {
     return q.every(function (w) { return hay.indexOf(w) >= 0; });
   });
   if (SDB.sort === 'proc') rows.forEach(function (e) { e.proc = bomProc(e.part); });
-  if (SDB.sort === 'route') { // สายเดียวกันอยู่ติดกัน เรียงขั้นต้น → ขั้นท้าย · สายที่มีหลายขั้นขึ้นก่อน พาร์ทเดี่ยวไว้ท้าย
-    var RT = v.rt || (v.rt = sdbRouteMap(v.rows));
-    rows.forEach(function (e) { e.rt = RT[sdbNameKey(e.name)] || null; });
-    return rows.sort(function (a, b) {
-      var x = a.rt, y = b.rt, xn = x && x.n > 1 ? 0 : 1, yn = y && y.n > 1 ? 0 : 1;
-      if (xn !== yn) return xn - yn;
-      var xr = x ? x.rk : '\uffff', yr = y ? y.rk : '\uffff';
-      if (xr !== yr) return xr < yr ? -1 : 1;
+  if (SDB.sort === 'route') { // สายเดียวกันอยู่ติดกัน เรียงขั้นต้น → ขั้นท้าย
+    var RT = v.rt || (v.rt = sdbRouteMap(v.rows)), rs = SDB.rsort || '', G = {};
+    rows.forEach(function (e) {
+      e.rt = RT[sdbNameKey(e.name)] || null;
+      e._gk = e.rt && e.rt.n > 1 ? 'R:' + e.rt.rk : 'P:' + e.part; // พาร์ทเดี่ยว = กลุ่ม 1 พาร์ท
+      var g = G[e._gk] || (G[e._gk] = { dv: 0, dn: 0, sd: 0, multi: e._gk.charAt(0) === 'R' });
+      if (e.n) { g.dv += e.diff; g.dn++; } g.sd += sdbSealDiff([e]).d; // Diff รวมสาย (นับแล้ว) · Diff (+Seal) รวมสาย (ทุกขั้น)
+    });
+    Object.keys(G).forEach(function (k) { G[k].dv = Math.round(G[k].dv * 1e6) / 1e6; G[k].sd = Math.round(G[k].sd * 1e6) / 1e6; });
+    var sk = rs.slice(0, 2), dir = rs.slice(2) === '-' ? -1 : 1;
+    rows.sort(function (a, b) {
+      var x = G[a._gk], y = G[b._gk];
+      if (a._gk !== b._gk) {
+        if (rs) { // แตะหัว Diff / Diff (+Seal) ในโหมด Routing → เรียงทั้งสายตามผลรวมของสาย
+          if (sk === 'dv' && (x.dn ? 0 : 1) !== (y.dn ? 0 : 1)) return (x.dn ? 0 : 1) - (y.dn ? 0 : 1); // สายที่ยังไม่นับเลยไว้ท้าย
+          var d = sk === 'sd' ? y.sd - x.sd : y.dv - x.dv; if (d) return dir === -1 ? d : -d;
+        } else if (x.multi !== y.multi) return x.multi ? -1 : 1; // ปกติ: สายหลายขั้นขึ้นก่อน
+        return a._gk < b._gk ? -1 : 1;
+      }
       var xk = sdbNameKey(a.name), yk = sdbNameKey(b.name);
       return (xk < yk ? -1 : xk > yk ? 1 : 0) || (a.part < b.part ? -1 : 1); // ชื่อสั้น (ขั้นก่อน) มาก่อนชื่อที่ต่อท้าย · แตกสาย = ไล่ทีละกิ่ง
     });
+    var last = null; rows.forEach(function (e) { e._gfirst = e._gk !== last; last = e._gk; e._gsum = G[e._gk]; });
+    return rows;
   }
   if (SDB.sort === 'specg') { // ผลรวมของพาร์ทที่ Spec เดียวกัน (หน่วยเดียวกัน) · รวมจากทุกพาร์ท ไม่ขึ้นกับตัวกรองสถานะ
     var G = sdbSpecGroups(v);
@@ -7951,7 +7964,11 @@ function bomProc(code) {
 }
 function sdbNewTag(e) { var o = SDB.newPer && SDB.newPer[e.part]; return o ? ' <span class="sdb-newb" title="นับเพิ่มล่าสุด ' + esc(o.last) + '">🆕 ' + (o.q >= 0 ? '+' : '') + kdFmt(o.q) + '</span>' : ''; }
 function sdbProcTag(e) {
-  if (SDB.sort === 'route' && e.rt) return e.rt.n > 1 ? ' <span class="sdb-proc sdb-rt" title="' + esc(e.rt.root) + '">ขั้น ' + (e.rt.d + 1) + (e.rt.add ? ' · +' + esc(e.rt.add) : '') + '</span>' : '';
+  if (SDB.sort === 'route' && e.rt) {
+    var gs = e._gfirst && SDB.rsort && e._gsum && e._gsum.multi ? (function (g) { var sd = SDB.rsort.slice(0, 2) === 'sd', v = sd ? g.sd : g.dv, has = sd || g.dn;
+      return ' <span class="sdb-rtsum ' + (!has ? '' : kdQtyEq(v, 0) ? 'sdb-ok' : v < 0 ? 'sdb-short' : 'sdb-over') + '">Σ สาย' + (sd ? ' (+Seal)' : '') + ' ' + (has ? (v > 0 ? '+' : '') + kdFmt(v) : '–') + '</span>'; })(e._gsum) : '';
+    return (e.rt.n > 1 ? ' <span class="sdb-proc sdb-rt" title="' + esc(e.rt.root) + '">ขั้น ' + (e.rt.d + 1) + (e.rt.add ? ' · +' + esc(e.rt.add) : '') + '</span>' : '') + gs;
+  }
   return SDB.sort === 'proc' && e.proc && e.proc[1] ? ' <span class="sdb-proc">' + esc(e.proc[1]) + '</span>' : '';
 }
 // เดา Routing จากชื่อพาร์ท: พาร์ทขั้นถัดไปใช้ชื่อเดิมแล้วต่อท้ายด้วย process (เช่น "X Stamping" → "X Stamping Bending" → "X Stamping Bending Welding")
@@ -7960,7 +7977,7 @@ function sdbProcTag(e) {
 function sdbRtOn(e) { return SDB.sort === 'route' && e.rt && e.rt.n > 1; }
 function sdbRtPad(e) { if (!sdbRtOn(e) || !e.rt.d) return ''; var st = sdbCompact() ? 12 : 22; return ' style="padding-left:' + (6 + Math.min(e.rt.d, 6) * st) + 'px"'; }
 function sdbRtArrow(e) { return sdbRtOn(e) && e.rt.d ? '<span class="sdb-rt-arw">↳</span>' : ''; }
-function sdbRtCls(e) { return sdbRtOn(e) ? (e.rt.d ? ' sdb-rt-sub' : ' sdb-rt-top') : ''; }
+function sdbRtCls(e) { if (SDB.sort !== 'route') return ''; var top = e._gfirst && (sdbRtOn(e) || SDB.rsort) ? ' sdb-rt-top' : ''; return top + (sdbRtOn(e) && e.rt.d ? ' sdb-rt-sub' : ''); }
 function sdbNameKey(n) { return String(n || '').trim().replace(/\s+/g, ' ').toUpperCase(); }
 function sdbRouteMap(all) {
   var set = {}, out = {};
@@ -7981,7 +7998,8 @@ function sdbRouteMap(all) {
 }
 // หัวคอลัมน์ Diff / Diff (+Seal) แตะเพื่อเรียง: ครั้งแรก มาก→น้อย (บวกมากสุดก่อน) · แตะซ้ำ น้อย→มาก (ติดลบมากสุดก่อน)
 function sdbSortTh(k, cls, attr, label, tip) {
-  var on = SDB.sort === k + '-' ? '▼' : SDB.sort === k + '+' ? '▲' : '';
+  var cur = SDB.sort === 'route' ? SDB.rsort || '' : SDB.sort; // โหมด Routing: เรียงทั้งสายตามผลรวม (ยังคงจับกลุ่ม)
+  var on = cur === k + '-' ? '▼' : cur === k + '+' ? '▲' : '';
   return '<th' + attr + ' class="' + cls + ' sdb-sortable' + (on ? ' on' : '') + '" data-sdbsort="' + k + '" title="' + esc(tip) + ' · แตะเพื่อเรียง">' + label + ' <span class="sdb-arw">' + (on || '⇅') + '</span></th>';
 }
 function sdbSortOpts() { return '<option value="dv-"' + (SDB.sort === 'dv-' ? ' selected' : '') + '>เรียง: Diff มาก→น้อย</option><option value="dv+"' + (SDB.sort === 'dv+' ? ' selected' : '') + '>เรียง: Diff น้อย→มาก</option><option value="sd-"' + (SDB.sort === 'sd-' ? ' selected' : '') + '>เรียง: Diff (+Seal) มาก→น้อย</option><option value="sd+"' + (SDB.sort === 'sd+' ? ' selected' : '') + '>เรียง: Diff (+Seal) น้อย→มาก</option>' + '<option value="diff"' + (SDB.sort === 'diff' ? ' selected' : '') + '>เรียง: Diff มากสุด</option><option value="k"' + (SDB.sort === 'k' ? ' selected' : '') + '>เรียง: ยอด Kingdee มากสุด</option><option value="part"' + (SDB.sort === 'part' ? ' selected' : '') + '>เรียง: รหัส</option><option value="name"' + (SDB.sort === 'name' ? ' selected' : '') + '>เรียง: ชื่อพาร์ท</option><option value="spec"' + (SDB.sort === 'spec' ? ' selected' : '') + '>เรียง: Spec</option><option value="proc"' + (SDB.sort === 'proc' ? ' selected' : '') + '>เรียง: ขั้นตอน (BOM)</option><option value="route"' + (SDB.sort === 'route' ? ' selected' : '') + '>เรียง: Routing (เดาจากชื่อพาร์ท)</option><option value="specg"' + (SDB.sort === 'specg' ? ' selected' : '') + '>จัดกลุ่ม: Spec เดียวกัน (ผลรวม)</option>'; }
@@ -8206,9 +8224,11 @@ function renderStockDash() {
   if ($('sdbZm')) { $('sdbZm').onclick = function () { zoom(-10); }; $('sdbZp').onclick = function () { zoom(10); }; }
   Array.prototype.forEach.call(main.querySelectorAll('[data-sdbf]'), function (b) { b.onclick = function () { SDB.f = b.getAttribute('data-sdbf'); store('pda_sdb_f', SDB.f); SDB.n = 60; renderStockDash(); }; });
   if ($('sdbSortTv')) $('sdbSortTv').onchange = function () { SDB.sort = this.value; store('pda_sdb_sort', SDB.sort); renderStockDash(); };
-  $('sdbSort').onchange = function () { SDB.sort = this.value; store('pda_sdb_sort', SDB.sort); SDB.n = 60; renderStockDash(); };
+  $('sdbSort').onchange = function () { SDB.sort = this.value; store('pda_sdb_sort', SDB.sort); if (SDB.sort === 'route') { SDB.rsort = ''; store('pda_sdb_rsort', ''); } /* เลือก Routing ใหม่ = กลับไปเรียงตามสาย */ SDB.n = 60; renderStockDash(); };
   document.querySelectorAll('.sdb-t [data-sdbsort]').forEach(function (th) {
-    th.onclick = function (ev) { ev.stopPropagation(); var k = th.getAttribute('data-sdbsort'); SDB.sort = SDB.sort === k + '-' ? k + '+' : k + '-'; store('pda_sdb_sort', SDB.sort); SDB.n = 60; renderStockDash(); };
+    th.onclick = function (ev) { ev.stopPropagation(); var k = th.getAttribute('data-sdbsort');
+      if (SDB.sort === 'route') { SDB.rsort = SDB.rsort === k + '-' ? k + '+' : k + '-'; store('pda_sdb_rsort', SDB.rsort); }
+      else { SDB.sort = SDB.sort === k + '-' ? k + '+' : k + '-'; store('pda_sdb_sort', SDB.sort); } SDB.n = 60; renderStockDash(); };
   });
   if ($('sdbMore')) $('sdbMore').onclick = function () { SDB.n += 200; renderStockDash(); };
   document.body.classList.toggle('sdb-full-on', !!SDB.full);
