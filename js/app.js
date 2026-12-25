@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-2315'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-2324'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7882,6 +7882,7 @@ function stkDashCompute() {
   var nCust = 0;
   var rows = Object.keys(P).map(function (k) {
     var e = P[k]; e.k = e.kLoc + e.kPub; e.a = e.aLoc + e.aPub + e.aTag; e.diff = e.a - e.k;
+    if (!e.name) { var bi = bomInfo(e.part); if (bi && bi.name) { e.name = bi.name; e.nameBom = 1; } } // ไม่มีชื่อใน Kingdee → ใช้ชื่อจาก BOM (ใช้ต่อสาย Routing ด้วย)
     e.st = !e.n ? 'todo' : kdQtyEq(e.k, e.a) ? 'ok' : e.a < e.k ? 'short' : 'over';
     e.cust = isCustPart(e); if (e.cust) nCust++;
     return e;
