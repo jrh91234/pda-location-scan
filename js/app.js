@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1251'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1257'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2661,11 +2661,12 @@ function rptAfterLot(rows, w) {
   if (!rows.length || Object.keys(rows[0]).indexOf('Lot') < 0) return w;
   var wk = {}, j = 0; // ความกว้างตามชื่อคอลัมน์ (ลำดับเดิม ไม่นับคอลัมน์ Report)
   Object.keys(rows[0]).forEach(function (k) { if (RPT_K.indexOf(k) < 0) wk[k] = w[j++] || 12; });
+  var pk = Object.keys(rows[0]).filter(function (k) { return /^Pkg\b/.test(k); }); // 'Pkg' / 'Pkg (ที่นับได้)' …
   rows.forEach(function (r, i) {
     var o = {};
     Object.keys(r).forEach(function (k) {
-      if (RPT_K.indexOf(k) >= 0 || (k === 'Pkg' && 'Lot' in r)) return; o[k] = r[k];
-      if (k === 'Lot') { if ('Pkg' in r) o.Pkg = r.Pkg; RPT_K.forEach(function (x) { if (x in r) o[x] = r[x]; }); } // Lot · Pkg ติดกัน แล้วตามด้วยคอลัมน์ Report
+      if (RPT_K.indexOf(k) >= 0 || pk.indexOf(k) >= 0) return; o[k] = r[k];
+      if (k === 'Lot') { pk.forEach(function (x) { if (x in r) o[x] = r[x]; }); RPT_K.forEach(function (x) { if (x in r) o[x] = r[x]; }); } // Lot · Pkg ติดกัน แล้วตามด้วยคอลัมน์ Report
     });
     rows[i] = o;
   });
