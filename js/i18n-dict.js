@@ -9780,4 +9780,10 @@ window.I18N_DICT = {
 "ข้างเคียงยังไม่มีพิกัด": ["neighbours without GPS","相邻无坐标"],
 "🗺 แสดงทั้งหมด": ["🗺 Show all","🗺 显示全部"],
 "ยังไม่มีพิกัด GPS — แสดงจุดข้างเคียงแทน": ["has no GPS yet — showing neighbours instead","尚无 GPS 坐标 — 改为显示相邻点"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"รวมเป็นแผนกใหญ่": ["Group into main depts","合并为大部门"],
+"แยกแผนกย่อย": ["Show sub-depts","拆分子部门"],
+"แผนก</span>": ["depts</span>","个部门</span>"],
+"รวมแผนกที่ชื่อเดียวกัน (ตัดรหัสหน้าชื่อ) เป็นแผนกใหญ่": ["Group departments with the same name (code prefix removed) into a main department","将同名部门（去掉前缀编码）合并为大部门"],
+"🏢 แยกตามแผนกใหญ่": ["🏢 By main department","🏢 按大部门"],
 };
