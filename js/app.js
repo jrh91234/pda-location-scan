@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1227'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1231'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7937,7 +7937,7 @@ function renderStockDash() {
     (SDB.tv ? '' : sdbNewBarHtml(ni, true)) +
     '<div class="sdb-cols"><div class="sdb-col">' +
     (function () { var sp = stkProgHtml(kdCompute(), { ringOut: true }); // วงแหวน % อยู่เหนือกรอบ ข้างหัวข้อ
-      return '<div class="sdb-sec sdb-sec-ring"><span>📍 ความคืบหน้าต่อช่อง</span>' + sp.ring + '</div>' + '<div class="sdb-prog">' + sp.html + '</div>'; })() +
+      return '<div class="sdb-sec sdb-sec-ring">' + sp.ring + '</div>' + '<div class="sdb-prog">' + sp.html + '</div>'; })() +
     '</div><div class="sdb-col sdb-col-parts' + (SDB.full ? ' sdb-full' : '') + '">' +
     '<div class="sdb-sec sdb-sec-parts">📦 ยอดรวมต่อพาร์ท<button type="button" class="btn small sdb-fullbtn" id="sdbFull">' + (SDB.full ? '✕ ย่อ' : '⛶ เต็มจอ') + '</button></div>' + sdbNewBarHtml(ni) +
     '<div class="stats sdb-stats"><div><b>' + c.all.toLocaleString('en-US') + '</b><span>พาร์ททั้งหมด</span></div>' +
