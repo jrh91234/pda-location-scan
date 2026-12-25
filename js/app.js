@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261224-2312'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-0700'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6929,15 +6929,18 @@ function tagActPhotosView(loc) {
     });
   });
 }
+// โหลดทะเบียนป้ายที่ปริ้นในรอบนี้ (ช่วงเลข) + สถานะ Active/แผนก — ใช้ทั้งผังกองและ Dashboard
+function tagRegLoad(after) {
+  var rk0 = tagRoundBase(); if (!rk0 || renderStockTags.loading || !apiUrl()) return;
+  renderStockTags.loading = true;
+    api('getTagLabels', rk0).then(function (d) { tagSetRanges(rk0, d); }, function () { tagSetRanges(rk0, null); })
+      .then(function () { return api('getTagActive', rk0).then(function (d) { KD.tagActive = { rk: rk0, map: tagActMerge(rk0, d && d.active) }; KD.tagDepts = { rk: rk0, map: (d && d.depts) || {} }; }, function () { /* เซิร์ฟเวอร์ยังเป็นรุ่นเก่า */ }); })
+      .then(function () { renderStockTags.loading = false; if (after) after(); });
+}
 function renderStockTags() {
   var el = $('stkTagCard'); if (!el) return;
   var rk0 = tagRoundBase();
-  if (rk0 && (!KD.tagRanges || KD.tagRanges.rk !== rk0) && !renderStockTags.loading) {   // โหลดทะเบียนป้ายที่ออกในรอบนี้ครั้งเดียว แล้ววาดผังใหม่
-    renderStockTags.loading = true;
-    api('getTagLabels', rk0).then(function (d) { tagSetRanges(rk0, d); }, function () { tagSetRanges(rk0, null); })
-      .then(function () { return api('getTagActive', rk0).then(function (d) { KD.tagActive = { rk: rk0, map: tagActMerge(rk0, d && d.active) }; KD.tagDepts = { rk: rk0, map: (d && d.depts) || {} }; }, function () { /* เซิร์ฟเวอร์ยังเป็นรุ่นเก่า */ }); })
-      .then(function () { renderStockTags.loading = false; renderStockTags(); });
-  }
+  if (rk0 && (!KD.tagRanges || KD.tagRanges.rk !== rk0) && !renderStockTags.loading) tagRegLoad(renderStockTags);   // โหลดทะเบียนป้ายที่ออกในรอบนี้ครั้งเดียว แล้ววาดผังใหม่
   var tags = tagCompute(), list = Object.keys(tags).sort(), open = store('pda_stk_tag') === '1';
   el.innerHTML = '<div class="find-box stk-pubbox"><button type="button" class="kd-loc-head" id="stkTagT"><span>🏷️ <b>กอง / พาเลท</b> — นับตามป้ายเลข · นับแล้ว ' + list.length + ' กอง</span><span>' + (open ? '▲' : '▼') + '</span></button>' + (open && !KD.viewRound && tagRoundKey() ? '<div class="tag-selbar" id="tagSelBar"></div>' : '') + tagGridHtml(tags, open) +
     (open && !KD.viewRound ? '<div class="small muted">ของที่ไม่มีช่องบนชั้นวาง: แปะป้ายเลข + QR ที่กอง/พาเลท แล้วสแกนป้าย (หรือพิมพ์เลข) → สแกน/ใส่จำนวนของในกองนั้น · ใช้กติการอบนับและคนละคนเหมือนช่องปกติ</div>' +
@@ -9145,8 +9148,15 @@ function tagProgStats() {
   var out = { n: 0, done: 0, ok: 0, bad: 0, prog: 0, todo: 0, list: [] }, rk = tagRoundKey(); if (!rk) return out;
   var pk = tagPrevKey(), marks = (KD.count && KD.count.marks) || {}, marks2 = (KD.count && KD.count.marks2) || {}, adopt = (KD.count && KD.count.adopt) || {};
   var act0 = (KD.tagActive && KD.tagActive.rk === rk && KD.tagActive.map) || {}, locs = {}, tags = tagCompute(), PP = {}, lotMode = KD.mode === 'lot';
-  Object.keys(act0).forEach(function (l) { var k = tagKeyOf(l); if (!k || k === rk || k === pk) locs[l] = 1; });
-  Object.keys(tags).forEach(function (l) { locs[l] = 1; });
+  // ฐาน = ป้ายเลขที่ปริ้นออกในรอบนี้ (+ ชุดป้ายรอบก่อนที่ใช้ต่อ) · บวกกองที่ Active/นับแล้วแต่ไม่อยู่ในทะเบียน (ป้ายเก่า/พิมพ์เอง)
+  var tr = KD.tagRanges, rgOk = tr && tr.rk === tagRoundBase(), prn = {};
+  if (!rgOk && tagRoundBase()) tagRegLoad(kdRefreshViews);
+  function addR(key) { return function (r) { for (var i = r.from; i <= r.to && i - r.from < 5000; i++) { var no = String(i); while (no.length < (r.digits || 4)) no = '0' + no; prn['TAG-' + key + '-' + no] = 1; } }; }
+  if (rgOk) { if (pk) (tr.pranges || []).forEach(addR(pk)); (tr.ranges || []).forEach(addR(rk)); }
+  out.printed = Object.keys(prn).length; out.reg = !!rgOk; out.extra = 0;
+  Object.keys(prn).forEach(function (l) { locs[l] = 1; });
+  Object.keys(act0).forEach(function (l) { var k = tagKeyOf(l); if (!k || k === rk || k === pk) { if (!prn[l]) out.extra += locs[l] ? 0 : 1; locs[l] = 1; } });
+  Object.keys(tags).forEach(function (l) { if (!prn[l] && !locs[l]) out.extra++; locs[l] = 1; });
   stockAllRawItems().forEach(function (it) {
     if (!isTagLoc(it.loc) || isTestUser(it.by)) return;
     var q = kdNum(it.qty); if (q == null) return;
@@ -9321,8 +9331,9 @@ function stkProgHtml(x, opt) {
       tile('ok', '🟢', s.match, 'ตรง') + tile('diff', '🟡', s.diff, 'ไม่ตรง') + tile('miss', '🔴', s.missing, 'หาไม่เจอ') + tile('extra', '🟣', s.extra, 'เกิน') +
       (s.recount || s.fixed ? '<div class="sp-rcbar">🔁 ต้องนับซ้ำ <b>' + f(s.recount) + '</b> ช่อง<span class="sp-rcok">นับซ้ำจนตรงแล้ว <b>' + f(s.fixed) + '</b></span></div>' : '') +
     '</div>' +
-    (T.n ? spHero('tag', '🏷 กอง/พาเลท (Active)', T.done, T.prog, T.n, T.ok, 'กอง',
-      '<div class="sp-chips">' + (T.bad ? '<span class="sp-chip rc">ต้องนับซ้ำ <b>' + T.bad + '</b></span>' : '') + '</div>' + tagDeptBreakHtml(T)) : '') +
+    (T.n ? spHero('tag', '🏷 กอง/พาเลท (ตามป้ายที่ปริ้น)', T.done, T.prog, T.n, T.ok, 'กอง',
+      '<div class="sp-chips">' + (T.bad ? '<span class="sp-chip rc">ต้องนับซ้ำ <b>' + T.bad + '</b></span>' : '') + '</div>' +
+      '<div class="small muted sp-tagbase">' + (T.reg ? '🖨 ป้ายที่ปริ้น <b>' + f(T.printed) + '</b> ใบ' + (T.extra ? ' + นอกทะเบียน (ป้ายเก่า/พิมพ์เอง) ' + f(T.extra) + ' กอง' : '') : 'กำลังโหลดทะเบียนป้ายที่ปริ้น…') + '</div>' + tagDeptBreakHtml(T)) : '') +
     (T.n ? '<div class="sp-all">รวมทั้งหมด (คลัง + กอง/พาเลท) นับเสร็จ <b>' + f(nDone) + '</b> / ' + f(TOT) + ' · <b>' + dPct + '%</b> · ตรง(จบ) ' + f(nOk) + ' (' + okPct + '%)</div>' : '') +
     rdBox +
     etaHtml +
