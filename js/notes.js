@@ -4,7 +4,7 @@
 var NOTE_KINDS = [['ng', 'NG'], ['qr', 'ไม่มี QR code'], ['lot', 'ไม่มี Lot'], ['pilot', 'Pilot run'], ['other', 'อื่นๆ']];
 // ข้อความที่ระบบเติมเองตอนบันทึก (ป้ายซ้ำ / Lot+Pkg ซ้ำ / แทนป้ายเดิม / ย้ายจาก) ไม่ใช่เรื่องที่คนนับเขียนถึงผู้ตรวจ
 var NOTE_AUTO_RE = /^(คนละกล่อง|ยืนยัน Lot\+Pkg|แทนป้ายเดิม|ย้ายจาก )/;
-var NOTE_RESULTS = ['ตรงตามหมายเหตุ', 'แก้ไขแล้ว', 'ไม่พบปัญหา'];
+var NOTE_RESULTS = ['ตรงตามหมายเหตุ', 'แก้ไขแล้ว', 'ไม่พบปัญหา', 'Material code ตรง'];
 
 function noteHuman(nt) {
   return String(nt || '').split(' · ').map(function (x) { return x.trim(); }).filter(function (x) { return x && !NOTE_AUTO_RE.test(x); });
