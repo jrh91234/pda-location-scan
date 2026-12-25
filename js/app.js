@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-0819'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-0823'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -2325,6 +2325,7 @@ function openDeleteModal(rec, onDone, isCount) {
     var btn = $('mOk'); btn.disabled = true; btn.textContent = 'กำลังลบ…';
     api(isCount ? 'deleteCountScan' : 'deleteScan', rec.scan_id, S.user, reason).then(function (res) {
       closeModal();
+      if (isCount) countMarkDeleted([rec.scan_id]); // หายจากผัง/รายการทันที ไม่ต้องรอซิงก์
       if (isCount && res && res.countState) { setKdCount(res.countState); kdRefreshViews(); }
       toast(isCount && res && res.reopened ? 'ลบแล้ว · เปิด ' + kdPassText(res.reopened) + ' ของช่อง ' + rec.location + ' กลับเป็นยังไม่ปิด (ต้องกดนับเสร็จใหม่)' : 'ลบแล้ว', isCount && res && res.reopened ? 4500 : undefined);
       onDone && onDone();
@@ -6290,19 +6291,38 @@ function applyCountState(d) {
   setKdCount(d);
   return { changed: changed, roundChanged: oldRound !== ((d.round && d.round.start) || '') };
 }
+// ===== ลบยอดแล้วหายทันที =====
+// เซิร์ฟเวอร์อาจส่งข้อมูลชุดก่อนลบกลับมาอีกสักพัก (แคชกันชีตโหลดหนักตอนคนนับพร้อมกัน ≤ 45 วิ + รอบซิงก์)
+// → จำ scan_id ที่ลบไว้ 3 นาที แล้วกรองออกจาก KD.countItems ทุกครั้งที่รับข้อมูล (KD.countItemsRaw = ของจริงจากเซิร์ฟเวอร์)
+KD.delIds = {};
+function countDelFilter(list) {
+  var now = Date.now(), ids = Object.keys(KD.delIds), has = {};
+  if (!ids.length) return list;
+  list.forEach(function (r) { var id = String(r[8] || ''); if (KD.delIds[id]) has[id] = 1; });
+  ids.forEach(function (id) { if (now - KD.delIds[id] > 180000 || !has[id]) delete KD.delIds[id]; }); // หมดเวลา / เซิร์ฟเวอร์ตามทันแล้ว
+  return Object.keys(KD.delIds).length ? list.filter(function (r) { return !KD.delIds[String(r[8] || '')]; }) : list;
+}
+function countItemsSet(list) { KD.countItemsRaw = list; KD.countItems = countDelFilter(list); }
+function countMarkDeleted(ids) {
+  var now = Date.now(); (ids || []).forEach(function (id) { if (id) KD.delIds[String(id)] = now; });
+  var raw = KD.countItemsRaw || KD.countItems || [];
+  KD.countItems = raw.filter(function (r) { return !KD.delIds[String(r[8] || '')]; }); // ยังไม่ล้าง delIds จนกว่าเซิร์ฟเวอร์ตามทัน
+  kdCompute.key = null;
+  try { kdRefreshViews(); } catch (e) { /* ไม่อยู่หน้านับ */ }
+}
 function applyCountScans(d, ver) {
   if (d.same && d.sig === KD.countItemsSig && (d.roundStart || '') === KD.countItemsRound) { KD.countItemsLoadedAt = Date.now(); if (ver) KD.itemsVer = ver; return false; }
   if (d.same) return false;
   if (d.delta) { // ได้มาเฉพาะแถวที่เปลี่ยน → ประกอบเข้ากับข้อมูลเดิมในเครื่อง
     if (d.base !== KD.itemsVer || (d.roundStart || '') !== KD.countItemsRound) return null;
-    var idx = {}, list = KD.countItems.slice(), rm = {};
+    var idx = {}, list = (KD.countItemsRaw || KD.countItems).slice(), rm = {};
     (d.rm || []).forEach(function (id) { rm[id] = 1; });
     list = list.filter(function (r) { return !rm[String(r[8] || '')]; });
     list.forEach(function (r, i) { idx[String(r[8] || '')] = i; });
     (d.up || []).forEach(function (r) { var id = String(r[8] || ''), i = idx[id]; if (i === undefined) { idx[id] = list.length; list.push(r); } else list[i] = r; });
     if (typeof d.n === 'number' && list.length !== d.n) return null; // จำนวนไม่ตรง → ข้อมูลในเครื่องเพี้ยน ขอเต็มใหม่
-    KD.countItems = list; KD.countItemsSig = d.sig || ''; KD.countItemsLoadedAt = Date.now(); KD.itemsVer = ver || '';
-    storeJson('pda_kd_count_items', KD.countItems);
+    countItemsSet(list); KD.countItemsSig = d.sig || ''; KD.countItemsLoadedAt = Date.now(); KD.itemsVer = ver || '';
+    storeJson('pda_kd_count_items', KD.countItemsRaw);
     kdCompute.key = null;
     return true;
   }
@@ -6310,8 +6330,8 @@ function applyCountScans(d, ver) {
   var sameSig = d.sig && d.sig === KD.countItemsSig && (d.roundStart || '') === KD.countItemsRound && KD.countItemsLoadedAt && !loadCountScans.forceRender;
   KD.countItemsLoadedAt = Date.now();
   if (sameSig) return false;
-  KD.countItems = d.items || []; KD.countItemsRound = d.roundStart || ''; KD.countItemsSig = d.sig || '';
-  if (!KD.viewRound) { storeJson('pda_kd_count_items', KD.countItems); store('pda_kd_count_round', KD.countItemsRound); }
+  countItemsSet(d.items || []); KD.countItemsRound = d.roundStart || ''; KD.countItemsSig = d.sig || '';
+  if (!KD.viewRound) { storeJson('pda_kd_count_items', KD.countItemsRaw); store('pda_kd_count_round', KD.countItemsRound); }
   kdCompute.key = null;
   return true;
 }
@@ -6389,11 +6409,11 @@ function loadCountScansOld(force) {
     if (d && d.same && known && d.sig === known) { KD.countItemsLoadedAt = Date.now(); renderSync(); return; } // เหมือนเดิม (เซิร์ฟเวอร์ไม่ส่งรายการมา)
     var sameSig = d && d.sig && d.sig === KD.countItemsSig && (d.roundStart || '') === KD.countItemsRound && KD.countItemsLoadedAt && !loadCountScans.forceRender;
     if (sameSig) { KD.countItemsLoadedAt = Date.now(); return; } // ไม่มีอะไรเปลี่ยน ไม่ต้องวาดผังซ้ำ
-    KD.countItems = (d && d.items) || [];
+    countItemsSet((d && d.items) || []);
     KD.countItemsRound = (d && d.roundStart) || '';
     KD.countItemsSig = (d && d.sig) || '';
     KD.countItemsLoadedAt = Date.now(); renderSync();
-    storeJson('pda_kd_count_items', KD.countItems);
+    storeJson('pda_kd_count_items', KD.countItemsRaw);
     store('pda_kd_count_round', KD.countItemsRound);
     kdCompute.key = null;
     kdRefreshViews();
@@ -10314,7 +10334,7 @@ function kdAdminDelete(loc, pass) {
     var b = this; b.disabled = true; b.textContent = 'กำลังลบ…';
     api('adminDeleteCountScans', ids, S.user, pin, note).then(function (res) {
       closeModal(); if (res && res.countState) setKdCount(res.countState);
-      loadCountScans(true); kdRefreshViews(); try { renderStockTags(); renderKdLoc(); } catch (e) { /* ไม่อยู่หน้านี้ */ }
+      countMarkDeleted(ids); loadCountScans(true); kdRefreshViews(); try { renderStockTags(); renderKdLoc(); } catch (e) { /* ไม่อยู่หน้านี้ */ }
       toast('แอดมินลบแล้ว ' + ((res && res.deleted) || ids.length) + ' รายการ', 3500);
     }, function (err) { b.disabled = false; b.textContent = '🗑 ยืนยันลบ'; beep(false); toast(err.message, 3500); $('admPin').value = ''; });
   };
