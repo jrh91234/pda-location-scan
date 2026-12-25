@@ -9815,4 +9815,12 @@ window.I18N_DICT = {
 "แอดมินเลือกเองว่าแผนกไหนอยู่กลุ่มใหญ่ไหน": ["Admin chooses which group each department belongs to","管理员自行选择各部门所属大组"],
 // ---- audit: whole-phrase entries for leftover UI strings ----
 "· กำลังนับ": ["· counting","· 盘点中"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"🔁 เติม Lot ให้รายการเดิม": ["🔁 Fill Lot into existing item","🔁 为原记录补填批号"],
+"🔁 เติม Lot ให้รายการนี้": ["🔁 Fill Lot into this item","🔁 为此记录补填批号"],
+"📷 เติม Lot": ["📷 Fill Lot","📷 补填批号"],
+"📷 เติม Lot จาก QR": ["📷 Fill Lot from QR","📷 扫码补填批号"],
+"สแกน QR ของกล่องนี้": ["Scan this box's QR","扫描此箱二维码"],
+"📷 เปิดกล้อง": ["📷 Open camera","📷 打开相机"],
+"ตกลง": ["OK","确定"],
 };

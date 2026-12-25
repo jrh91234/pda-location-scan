@@ -1,7 +1,7 @@
 // 📝 หมายเหตุของคนนับสต๊อก → มุมสีที่ช่องในผัง / กอง-พาเลท + รายการให้ผู้ตรวจไล่ตรวจ + ปุ่ม "✔ ตรวจแล้ว"
 // ข้อความมาจาก CountScans.note (it.nt) · ผลตรวจอยู่ที่ชีต CountNoteChecks → KD.count.nchk { scan_id: [หมายเหตุตอนตรวจ, ผล, รายละเอียด, คน, เวลา] }
 // สีตามเรื่อง เรียงจากสำคัญสุด: ช่องที่มีหลายเรื่องใช้สีของเรื่องแรกที่ยังไม่ตรวจ
-var NOTE_KINDS = [['ng', 'NG'], ['qr', 'ไม่มี QR code'], ['pilot', 'Pilot run'], ['other', 'อื่นๆ']];
+var NOTE_KINDS = [['ng', 'NG'], ['qr', 'ไม่มี QR code'], ['lot', 'ไม่มี Lot'], ['pilot', 'Pilot run'], ['other', 'อื่นๆ']];
 // ข้อความที่ระบบเติมเองตอนบันทึก (ป้ายซ้ำ / Lot+Pkg ซ้ำ / แทนป้ายเดิม / ย้ายจาก) ไม่ใช่เรื่องที่คนนับเขียนถึงผู้ตรวจ
 var NOTE_AUTO_RE = /^(คนละกล่อง|ยืนยัน Lot\+Pkg|แทนป้ายเดิม|ย้ายจาก )/;
 var NOTE_RESULTS = ['ตรงตามหมายเหตุ', 'แก้ไขแล้ว', 'ไม่พบปัญหา'];
@@ -10,7 +10,7 @@ function noteHuman(nt) {
   return String(nt || '').split(' · ').map(function (x) { return x.trim(); }).filter(function (x) { return x && !NOTE_AUTO_RE.test(x); });
 }
 function noteKind(x) {
-  return /^NG\b/i.test(x) ? 'ng' : /^ไม่มี QR/i.test(x) ? 'qr' : /^Pilot/i.test(x) ? 'pilot' : 'other';
+  return /^NG\b/i.test(x) ? 'ng' : /^ไม่มี QR/i.test(x) ? 'qr' : /^ไม่มี Lot/i.test(x) ? 'lot' : /^Pilot/i.test(x) ? 'pilot' : 'other';
 }
 function noteKindName(k) { return NOTE_KINDS.filter(function (x) { return x[0] === k; })[0][1]; }
 // { ช่อง: { open, n, kind, list: [{ it, texts, kinds, chk }] } }
@@ -45,7 +45,8 @@ function noteRowHtml(x) {
       : KD.viewRound || it.pending ? ''
       : own ? '<div class="small muted">รอคนอื่นตรวจ</div>'
       : hid ? '<div class="small muted">🔒 ดูข้อความได้เมื่อช่องนี้นับจบ หรือเข้าโหมดแอดมิน</div>'
-      : '<button type="button" class="btn small" data-nchk="' + esc(it.id) + '">✔ ตรวจแล้ว</button>') + '</div>';
+      : '<button type="button" class="btn small" data-nchk="' + esc(it.id) + '">✔ ตรวจแล้ว</button>' +
+        (x.texts.indexOf('ไม่มี Lot') >= 0 && !String(it.lot || '').trim() ? ' <button type="button" class="btn small" data-lfid="' + esc(it.id) + '">📷 เติม Lot</button>' : '')) + '</div>';
 }
 function noteSorted(list) { return list.slice().sort(function (a, b) { return (a.chk ? 1 : 0) - (b.chk ? 1 : 0) || (a.it.at < b.it.at ? 1 : -1); }); }
 function noteFind(id) {
@@ -55,6 +56,7 @@ function noteFind(id) {
 }
 function noteBind(root, back) {
   Array.prototype.forEach.call(root.querySelectorAll('[data-nchk]'), function (b) { b.onclick = function () { noteCheckModal(b.getAttribute('data-nchk'), back); }; });
+  Array.prototype.forEach.call(root.querySelectorAll('[data-lfid]'), function (b) { b.onclick = function () { lotFillStart(b.getAttribute('data-lfid')); }; });
   Array.prototype.forEach.call(root.querySelectorAll('[data-nundo]'), function (b) {
     b.onclick = function () { if (!S.user) { openUserModal(); return; } b.disabled = true; noteSend(b.getAttribute('data-nundo'), '', '', back, function () { b.disabled = false; }); };
   });
