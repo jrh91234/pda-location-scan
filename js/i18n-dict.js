@@ -9773,4 +9773,11 @@ window.I18N_DICT = {
 "รหัส Material": ["Material code","物料编码"],
 "แก้ตัวเลข หรือเลือกรหัส Material ใหม่ (ค่าเดิมยังเก็บในชีต ตรวจย้อนหลังได้)": ["Edit the qty or pick a new Material code (old values stay in the sheet for audit)","修改数量或选择新的物料编码（原值保留在表中可追溯）"],
 "⚠ ไม่พบรหัสนี้ใน BOM / Kingdee": ["⚠ Code not found in BOM / Kingdee","⚠ BOM / Kingdee 中找不到此编码"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"(กะพริบ)": ["(blinking)","（闪烁）"],
+"+ ข้างเคียง ±": ["+ neighbours ±","+ 相邻 ±"],
+"จุดนี้ยังไม่มีพิกัด": ["This point has no GPS yet","此点尚无坐标"],
+"ข้างเคียงยังไม่มีพิกัด": ["neighbours without GPS","相邻无坐标"],
+"🗺 แสดงทั้งหมด": ["🗺 Show all","🗺 显示全部"],
+"ยังไม่มีพิกัด GPS — แสดงจุดข้างเคียงแทน": ["has no GPS yet — showing neighbours instead","尚无 GPS 坐标 — 改为显示相邻点"],
 };
