@@ -9795,4 +9795,12 @@ window.I18N_DICT = {
 "ห่างจาก": ["distance to","距离"],
 "📍 ไม่ได้อนุญาตตำแหน่ง — เปิดสิทธิ์ตำแหน่งให้เบราว์เซอร์ก่อน": ["📍 Location not allowed — allow location for the browser first","📍 未允许定位 — 请先允许浏览器定位"],
 "📍 กำลังหาตำแหน่งปัจจุบัน… (ออกไปที่โล่งจะเร็วขึ้น)": ["📍 Finding your location… (faster in the open)","📍 正在定位…（空旷处更快）"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"หมุนแผนที่ตามทิศที่หันหน้า (เข็มทิศ)": ["Rotate map to the direction you face (compass)","按朝向旋转地图（指南针）"],
+"🧭 หมุนแผนที่ไม่ได้ (โหลดส่วนเสริมไม่สำเร็จ — ต้องต่ออินเทอร์เน็ต)": ["🧭 Can't rotate the map (add-on failed to load — needs internet)","🧭 无法旋转地图（插件加载失败 — 需要网络）"],
+"🧭 แผนที่หมุนตามทิศที่หันหน้า — กดอีกครั้งเพื่อกลับทิศเหนือขึ้นบน": ["🧭 Map follows your heading — tap again for north up","🧭 地图随朝向旋转 — 再按一次恢复北向上"],
+"🧭 ไม่ได้อนุญาตเข็มทิศ — เปิดสิทธิ์ “Motion & Orientation” ให้เบราว์เซอร์": ["🧭 Compass not allowed — enable “Motion & Orientation” for the browser","🧭 未允许指南针 — 请为浏览器开启“运动与方向”权限"],
+"🧭 ขอสิทธิ์เข็มทิศไม่สำเร็จ": ["🧭 Compass permission failed","🧭 指南针权限请求失败"],
+"🧭 เครื่องนี้ไม่มีเข็มทิศ": ["🧭 This device has no compass","🧭 此设备没有指南针"],
+"🧭 อ่านเข็มทิศไม่ได้ — เครื่องนี้อาจไม่มีเซนเซอร์ทิศ": ["🧭 Can't read the compass — this device may lack a heading sensor","🧭 无法读取指南针 — 此设备可能没有方向传感器"],
 };
