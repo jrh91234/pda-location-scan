@@ -16,10 +16,19 @@ function noteKindName(k) { return NOTE_KINDS.filter(function (x) { return x[0] =
 // { ช่อง: { open, n, kind, list: [{ it, texts, kinds, chk }] } }
 function noteIndex() {
   var out = {}, chks = (KD.count && KD.count.nchk) || {}, order = NOTE_KINDS.map(function (x) { return x[0]; }), adopt = (KD.count && KD.count.adopt) || {};
-  stockAllRawItems().forEach(function (it) {
+  var raw = stockAllRawItems(), maxP = {}, used = {};
+  raw.forEach(function (it) { if (!isTestUser(it.by) && (it.pass || 1) > (maxP[it.loc] || 0)) maxP[it.loc] = it.pass || 1; });
+  // ครั้งที่ใช้ยอดของช่อง: แอดมินยึดครั้งไหนใช้ครั้งนั้น · ช่องจบแล้ว (ตรงกัน) ใช้ครั้งล่าสุด · ยังไม่จบ = 0 (ตรวจทุกครั้ง)
+  function usedPass(loc) {
+    if (used[loc] !== undefined) return used[loc];
+    var ad = adopt[loc] && Number(adopt[loc][0]), u = 0;
+    if (ad) u = ad; else { try { if (kdLocDone(loc)) u = maxP[loc] || 0; } catch (e) { u = 0; } }
+    return (used[loc] = u);
+  }
+  raw.forEach(function (it) {
     if (!it.nt || isTestUser(it.by)) return;
-    // แอดมินยึดยอดครั้งไหน → ตรวจเฉพาะหมายเหตุของครั้งนั้น (ครั้งอื่นไม่ใช้ยอดแล้ว ไม่ต้องตรวจ)
-    var ad = adopt[it.loc] && adopt[it.loc][0]; if (ad && (it.pass || 1) !== Number(ad)) return;
+    // ยอดของช่องตัดสินแล้ว (ยึดยอด / นับซ้ำตรงกัน) → ตรวจเฉพาะหมายเหตุของครั้งที่ใช้ยอด (ครั้งอื่นไม่ใช้แล้ว ไม่ต้องตรวจ)
+    var up = usedPass(it.loc); if (up && (it.pass || 1) !== up) return;
     var texts = noteHuman(it.nt); if (!texts.length) return;
     var kinds = order.filter(function (k) { return texts.some(function (t) { return noteKind(t) === k; }); });
     var c = chks[it.id]; if (c && c[0] !== it.nt) c = null; // แก้หมายเหตุหลังตรวจ → ต้องตรวจใหม่
