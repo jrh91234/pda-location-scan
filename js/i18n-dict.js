@@ -9823,4 +9823,7 @@ window.I18N_DICT = {
 "สแกน QR ของกล่องนี้": ["Scan this box's QR","扫描此箱二维码"],
 "📷 เปิดกล้อง": ["📷 Open camera","📷 打开相机"],
 "ตกลง": ["OK","确定"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"รอบผสม": ["Mixed","混合模式"],
+"คลัง: ครั้งแรกเทียบ Kingdee · ตรงก็จบ · ไม่ตรง (ส้ม) ให้อีกคนนับซ้ำ · นับซ้ำแล้วตรง Kingdee หรือตรงกับครั้งก่อน = จบ (เขียว) · กอง/พาเลทใช้แบบเดิม": ["Warehouse: count 1 is compared with Kingdee · match = done · mismatch (orange) = someone else recounts · a recount that matches Kingdee or an earlier count = done (green) · piles/pallets unchanged","仓库：第1次与Kingdee比对 · 一致即完成 · 不一致（橙色）由他人复盘 · 复盘与Kingdee或之前某次一致 = 完成（绿色）· 堆/托盘保持原规则"],
 };
