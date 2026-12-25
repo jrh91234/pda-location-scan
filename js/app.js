@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1035'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1040'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6781,6 +6781,10 @@ function tagPrevToggle(on) {
 // แผนกที่กำหนดให้กอง/พาเลทนี้ (แสดงคู่เลขกอง ให้รู้ว่ากองอยู่ตรงไหน)
 function tagDeptOf(loc) { return isTagLoc(loc) ? String(tagDeptMapNow()[loc] || '') : ''; }
 function tagDeptTag(loc, plain) { var d = tagDeptOf(loc); return !isTagLoc(loc) ? '' : plain ? (d ? ' · 🏢 ' + d : ' · ไม่ระบุแผนก') : d ? ' <span class="tag-dept">🏢 ' + esc(d) + '</span>' : ' <span class="tag-dept none">ไม่ระบุแผนก</span>'; }
+// แผนกใหญ่: ตัดรหัสหน้าชื่อออก (เช่น "66114 หลอม", "NCN546 หลอม" → "หลอม") · เปิด/ปิดด้วยปุ่ม 🗂 (จำต่อเครื่อง)
+function deptBig(d) { var m = String(d || '').trim().match(/^[A-Za-z]{0,4}\d{3,}[A-Za-z]{0,2}\s+(.+)$/); return m ? m[1].trim() : String(d || '').trim(); }
+function deptBigOn() { return store('pda_tag_dbig') === '1'; }
+function deptKey(d) { return d && deptBigOn() ? deptBig(d) : d; }
 function tagDeptMapNow() { var rk = tagRoundKey(); return (KD.tagDepts && KD.tagDepts.rk === rk && KD.tagDepts.map) || {}; }
 function tagGridHtml(tags, open) {
   var rk = tagRoundKey(), rg = KD.tagRanges && KD.tagRanges.rk === rk ? KD.tagRanges.ranges : null, pk = tagPrevKey(), marks = (KD.count && KD.count.marks) || {}, marks2 = (KD.count && KD.count.marks2) || {}, locs = {}, i;
@@ -6816,10 +6820,11 @@ function tagGridHtml(tags, open) {
   // ⚠ กอง/พาเลทที่มีพาร์ทบันทึกนับอยู่แล้ว แต่ยังไม่ได้กำหนดแผนก → แจ้งเตือน (กรองดูได้)
   function noDeptHasPart(l) { return !dmap[l] && !!(tags[l] && tags[l].n); }
   var nWarn = 0;
-  list.forEach(function (l) { var d = dmap[l]; if (d) dCnt[d] = (dCnt[d] || 0) + 1; else nNoD++; if (noDeptHasPart(l)) nWarn++; });
+  var big = deptBigOn(), dSub = {};
+  list.forEach(function (l) { var d0 = dmap[l], d = deptKey(d0); if (d) { dCnt[d] = (dCnt[d] || 0) + 1; (dSub[d] = dSub[d] || {})[d0] = 1; } else nNoD++; if (noDeptHasPart(l)) nWarn++; });
   if (dF && !(dF === '-' ? nNoD : dF === '!' ? nWarn : dCnt[dF])) dF = KD.tagDeptF = '';
   var dKeys = Object.keys(dCnt).sort();
-  if (dF) list = list.filter(function (l) { return dF === '-' ? !dmap[l] : dF === '!' ? noDeptHasPart(l) : dmap[l] === dF; });
+  if (dF) list = list.filter(function (l) { return dF === '-' ? !dmap[l] : dF === '!' ? noDeptHasPart(l) : deptKey(dmap[l]) === dF; });
   var notes = noteIndex();
   var tiles = list.map(function (l) {
     var t = tags[l], n = t ? t.n : 0, mk = marks[l], m2 = marks2[l], rd = mk ? 1 + (Array.isArray(m2) ? m2.length : 0) : 0, mp = 0;
@@ -6841,8 +6846,9 @@ function tagGridHtml(tags, open) {
     (open ? ' <button type="button" class="tag-chip' + (dF === '!' ? ' on' : '') + '" data-tdf="' + (dF === '!' ? '' : '!') + '">' + (dF === '!' ? 'แสดงทั้งหมด' : 'ดูเฉพาะกองเหล่านี้') + '</button>' : '') +
     '<br><span class="muted">กด 🏢 เลือกกอง → กำหนดแผนก</span></div>' : '';
   var dBar = open && dKeys.length ? '<div class="tag-dfil small">แผนก: <button type="button" class="tag-chip' + (!dF ? ' on' : '') + '" data-tdf="">ทั้งหมด</button>' +
-    dKeys.map(function (d) { return '<button type="button" class="tag-chip' + (dF === d ? ' on' : '') + '" data-tdf="' + esc(d) + '">' + esc(d) + ' (' + dCnt[d] + ')</button>'; }).join('') +
-    (nNoD ? '<button type="button" class="tag-chip' + (dF === '-' ? ' on' : '') + '" data-tdf="-">ไม่ระบุ (' + nNoD + ')</button>' : '') + '</div>' : '';
+    dKeys.map(function (d) { var ns = Object.keys(dSub[d] || {}).length; return '<button type="button" class="tag-chip' + (dF === d ? ' on' : '') + '" data-tdf="' + esc(d) + '"' + (big && ns > 1 ? ' title="' + esc(Object.keys(dSub[d]).sort().join(', ')) + '"' : '') + '>' + esc(d) + ' (' + dCnt[d] + ')' + (big && ns > 1 ? ' <span class="muted">· ' + ns + ' แผนก</span>' : '') + '</button>'; }).join('') +
+    (nNoD ? '<button type="button" class="tag-chip' + (dF === '-' ? ' on' : '') + '" data-tdf="-">ไม่ระบุ (' + nNoD + ')</button>' : '') +
+    ' <button type="button" class="tag-chip tag-dbig' + (big ? ' on' : '') + '" id="tagDBig" title="รวมแผนกที่ชื่อเดียวกัน (ตัดรหัสหน้าชื่อ) เป็นแผนกใหญ่">🗂 ' + (big ? 'แยกแผนกย่อย' : 'รวมเป็นแผนกใหญ่') + '</button></div>' : '';
   return '<div class="small tag-sum">ผังกอง/พาเลท · 🟢 ตรง(จบ) <b>' + done + '</b> · 🔁 ต้องนับซ้ำ <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · 🏷 แปะแล้วยังไม่นับ <b>' + nAct + '</b> · ⬜ ยังไม่แปะ <b>' + none + '</b>' + (open ? ' <span class="muted">(สีเหมือนผังช่อง: เขียว = ตรงกัน · น้ำเงิน/ส้ม/แดง/ม่วง = นับครั้งที่ 1/2/3/4+ ยังไม่ตรง ต้องนับซ้ำ · ตัวเลข = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ · กด 🏢 เลือกกอง แล้วกดค้างลาก = เลือกหลายกองเพื่อกำหนดแผนก)</span>' : '') + '</div>' + wBar + dBar + (open ? '<div class="tag-grid' + (sel ? ' tag-selmode' : '') + '" id="tagGrid">' + tiles + '</div>' : '');
 }
 // ✏️ แก้รูปก่อนแนบ: วงด้วยนิ้ว / ขีดเส้น (แดง เหลือง น้ำเงิน) + ข้อความบนรูป → คืน Promise<{file, text}|null> (null = ยกเลิก)
@@ -7108,6 +7114,7 @@ function renderStockTags0() {
   $('stkTagT').onclick = function () { store('pda_stk_tag', open ? '0' : '1'); renderStockTags(); };
   if ($('tagPrevTgl')) $('tagPrevTgl').onclick = function () { tagPrevToggle(this.getAttribute('data-on') === '1'); };
   Array.prototype.forEach.call(el.querySelectorAll('[data-tdf]'), function (b) { b.onclick = function () { KD.tagDeptF = b.getAttribute('data-tdf'); renderStockTags(); }; });
+  if ($('tagDBig')) $('tagDBig').onclick = function () { store('pda_tag_dbig', deptBigOn() ? '' : '1'); KD.tagDeptF = ''; renderStockTags(); try { kdRefreshViews(); } catch (e) { /* ไม่อยู่หน้านี้ */ } };
   if (open && !KD.viewRound && $('tagGrid')) tagSelWire(el); else Array.prototype.forEach.call(el.querySelectorAll('[data-tagno]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-tagno')); }; });
   if (!open || KD.viewRound) return;
   function go(v) { tagCode.err = ''; var c = tagCode(v); if (!c) { beep(false); toast(tagCode.err || 'เลขกองไม่ถูกต้อง', 4500); return; } startCountCell(c); }
@@ -9399,12 +9406,12 @@ function whZoneBreakHtml(x) {
 function tagDeptBreakHtml(T) {
   var dm = tagDeptMapNow(), G = {}, any = false;
   T.list.forEach(function (e) {
-    var d = dm[e.loc] || ''; if (d) any = true;
+    var d = deptKey(dm[e.loc] || ''); if (d) any = true;
     var g = G[d] || (G[d] = { n: 0, ok: 0, bad: 0, prog: 0, todo: 0 }); g.n++; g[e.st || 'todo']++;
   });
   if (!any) return '<div class="sp-hint sp-dhint">ยังไม่ได้กำหนดแผนก — กำหนดได้ที่ผังกอง/พาเลท (🏢 เลือกกอง → กำหนดแผนก)</div>';
   var keys = Object.keys(G).sort(function (a, b) { return (a ? 0 : 1) - (b ? 0 : 1) || G[b].n - G[a].n || (a < b ? -1 : 1); });
-  return '<div class="sp-dept"><div class="sp-dh">🏢 แยกตามแผนก</div><table class="sp-dt"><thead><tr><th>แผนก</th><th class="num">กอง</th><th class="num">ตรง(จบ)</th><th class="num">ต้องนับซ้ำ</th><th class="num">กำลังนับ</th><th class="num">ยังไม่นับ</th><th>จบแล้ว</th></tr></thead><tbody>' +
+  return '<div class="sp-dept"><div class="sp-dh">🏢 แยกตามแผนก' + (deptBigOn() ? 'ใหญ่' : '') + '</div><table class="sp-dt"><thead><tr><th>แผนก</th><th class="num">กอง</th><th class="num">ตรง(จบ)</th><th class="num">ต้องนับซ้ำ</th><th class="num">กำลังนับ</th><th class="num">ยังไม่นับ</th><th>จบแล้ว</th></tr></thead><tbody>' +
     keys.map(function (d) {
       var g = G[d], p = g.n ? Math.floor(g.ok * 100 / g.n) : 0, pb = g.n ? g.bad * 100 / g.n : 0, pp = g.n ? g.prog * 100 / g.n : 0;
       var z = function (n, c) { return n ? '<b class="' + c + '">' + n + '</b>' : '<span class="sdb-z">–</span>'; };
