@@ -2682,19 +2682,24 @@ function adminEditCountScans(edits, by, pin, note) {
   if (!who) throw new Error('กรุณาระบุชื่อ');
   note = clean_(note, 150);
   if (!note) throw new Error('กรุณาใส่หมายเหตุ');
-  const want = {};
+  const want = {}, wantPart = {};
   (Array.isArray(edits) ? edits : []).slice(0, 200).forEach(function (e) {
-    const id = clean_(e && e.id, 64), q = Number(e && e.qty);
+    const id = clean_(e && e.id, 64);
     if (!id) return;
+    // แก้รหัส Material (part) ได้ด้วย · ส่งมาเฉพาะรหัสก็ได้ (ไม่แก้ยอด)
+    if (e.part != null && String(e.part).trim() !== '') wantPart[id] = clean_(String(e.part).trim().toUpperCase(), 80);
+    if (e.qty === undefined && wantPart[id]) return;
+    const q = Number(e.qty);
     if (e.qty === '' || e.qty == null || !isFinite(q) || q < 0) throw new Error('จำนวนไม่ถูกต้อง');
     want[id] = Math.round(q * 1000) / 1000;
   });
+  Object.keys(wantPart).forEach(function (id) { if (want[id] === undefined) want[id] = null; }); // null = ไม่แก้ยอด
   if (!Object.keys(want).length) throw new Error('ไม่มีรายการที่แก้');
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
     const sh = countScansSheet_(), now = new Date(), last = sh.getLastRow();
-    const cQ = COUNT_SCANS_HEADERS.indexOf('qty') + 1, cO = COUNT_SCANS_HEADERS.indexOf('qty_original') + 1;
+    const cQ = COUNT_SCANS_HEADERS.indexOf('qty') + 1, cO = COUNT_SCANS_HEADERS.indexOf('qty_original') + 1, cP = COUNT_SCANS_HEADERS.indexOf('part_code') + 1;
     const cB = COUNT_SCANS_HEADERS.indexOf('edited_by') + 1;   // edited_by, edited_at, edit_note ติดกัน
     let n = 0;
     // หาแถวด้วย TextFinder ทีละรายการ (ไม่อ่านทั้งชีต → เร็วขึ้นมากเมื่อชีตใหญ่)
@@ -2705,11 +2710,20 @@ function adminEditCountScans(edits, by, pin, note) {
     rows.forEach(function (r) {
       const id = String(r.scan_id);
       if (want[id] === undefined || String(r.status || '') === 'deleted') return;
-      const cur = Number(r.qty) || 0;
-      if (cur === want[id]) return;
-      if (r.qty_original === '' || r.qty_original == null) sh.getRange(r._row, cO).setValue(cur);
-      sh.getRange(r._row, cQ).setValue(want[id]);
-      sh.getRange(r._row, cB, 1, 3).setValues([[who, now, ('[แอดมินแก้ยอด] ' + cur + ' → ' + want[id] + ' · ' + note + (r.edit_note ? ' · ' + r.edit_note : '')).slice(0, 200)]]);
+      const cur = Number(r.qty) || 0, curPart = String(r.part_code || r.qr_raw || '');
+      const qtyCh = want[id] !== null && cur !== want[id], partCh = !!wantPart[id] && wantPart[id] !== curPart.toUpperCase();
+      if (!qtyCh && !partCh) return;
+      const tags = [];
+      if (qtyCh) {
+        if (r.qty_original === '' || r.qty_original == null) sh.getRange(r._row, cO).setValue(cur);
+        sh.getRange(r._row, cQ).setValue(want[id]);
+        tags.push('[แอดมินแก้ยอด] ' + cur + ' → ' + want[id]);
+      }
+      if (partCh) {
+        sh.getRange(r._row, cP).setValue(wantPart[id]);
+        tags.push('[แอดมินแก้รหัส] ' + curPart + ' → ' + wantPart[id]);
+      }
+      sh.getRange(r._row, cB, 1, 3).setValues([[who, now, (tags.join(' · ') + ' · ' + note + (r.edit_note ? ' · ' + r.edit_note : '')).slice(0, 200)]]);
       n++;
     });
     return { edited: n };
