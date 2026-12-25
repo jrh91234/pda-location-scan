@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-0727'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-0819'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -518,12 +518,13 @@ function renderLoc() {
   el.innerHTML = S.location
     ? '<div class="loc-label">' + (mv ? '📍 ปลายทาง (ย้ายไปที่)' : 'Location ปัจจุบัน') + '</div><div class="loc-code">' + esc(S.location) + '</div>' +
       '<button class="btn" id="btnLoc">' + (mv ? 'เปลี่ยนปลายทาง' : 'เปลี่ยน Location') + '</button>' +
-      (isStockScan() ? ' <button class="btn" id="btnLocMap">📍 ดูตำแหน่ง' + (isTagLoc(S.location) ? 'พาเลท' : '') + '</button>' : '')
+      (isStockScan() ? ' <button class="btn" id="btnLocMap">📍 ดูตำแหน่ง' + (isTagLoc(S.location) ? 'พาเลท' : '') + '</button>' : '') + gpsChipHtml()
     : '<div class="loc-label warn-text">' + (mv ? 'ยังไม่ได้เลือกปลายทาง' : 'ยังไม่ได้เลือก Location') + '</div><div class="loc-hint">สแกน QR ของ Location ' + (mv ? 'ที่จะย้ายไป' : '') + 'หรือกดเลือก</div>' +
       '<button class="btn primary" id="btnLoc">' + (mv ? 'เลือกปลายทาง' : 'เลือก Location') + '</button>';
   el.className = 'loc-card' + (S.location ? '' : ' empty');
   $('btnLoc').onclick = openLocationPicker;
   if ($('btnLocMap')) $('btnLocMap').onclick = function () { openGpsMap(S.location); };
+  if (isStockScan()) { countGpsStart(); gpsChipPaint(); }
   renderKdLoc();
 }
 
@@ -1148,7 +1149,7 @@ function saveDraft() {
     scan_id: d.scan_id || uid(), photos: (d.photos || []).slice(), round_start: roundStart, round_name: roundName, count_pass: countPass,
     scanned_at: d.scanned_at || new Date().toISOString(), location: S.location,
     qr_raw: d.qr_raw, part_code: d.part_code, lot_no: d.lot_no, qty: d.qty, unit: d.unit, pkg_ref: d.pkg_ref,
-    scanned_by: S.user, device: S.device, status: 'pending', allow_dup: d.dupOk ? 1 : '', gps: stMode ? (countGpsStart(), countGpsText()) : '', note: [remark, d.pkgNote, d.dupOk ? d.dupNote : '', d.calcNote, stMode ? '' : draftUserNote(d)].filter(function (x) { return x && String(x).trim(); }).join(' · ')
+    scanned_by: S.user, device: S.device, status: 'pending', allow_dup: d.dupOk ? 1 : '', gps: stMode ? (countGpsStart(), countGpsText()) : '', gpsNeed: stMode && !countGpsText() ? 1 : '', note: [remark, d.pkgNote, d.dupOk ? d.dupNote : '', d.calcNote, stMode ? '' : draftUserNote(d)].filter(function (x) { return x && String(x).trim(); }).join(' · ')
   };
   if (stMode) {
     S.countRecent.unshift(item);
@@ -1222,8 +1223,37 @@ function countGpsStart() {
   try {
     CGPS.watch = navigator.geolocation.watchPosition(function (p) {
       CGPS.fix = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy || 0), t: Date.now() }; CGPS.err = '';
-    }, function (e) { CGPS.err = (e && e.message) || 'gps'; }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 60000 });
-  } catch (e) { CGPS.err = 'gps'; }
+      gpsChipPaint(); gpsBackfill();
+    }, function (e) { CGPS.err = e && e.code === 1 ? 'denied' : 'nofix'; gpsChipPaint(); }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 60000 });
+  } catch (e) { CGPS.err = 'nofix'; }
+}
+// รายการที่บันทึกก่อนเครื่องหาตำแหน่งได้ (gpsNeed) → เติมพิกัดเมื่อได้ตำแหน่งภายใน 5 นาที
+// ยังไม่ส่ง → ใส่ในรายการแล้วส่งพร้อมกัน · ส่งแล้ว → setCountGps เติมทีหลัง (เซิร์ฟเวอร์เขียนเฉพาะช่องที่ยังว่าง)
+function gpsBackfill() {
+  var g = countGpsText(); if (!g) return;
+  var now = Date.now(), list = [], dirty = false;
+  S.countRecent.forEach(function (r) {
+    if (r.gpsNeed && !r.gps) {
+      delete r.gpsNeed; dirty = true;
+      if (now - new Date(r.scanned_at).getTime() > 5 * 60000) return;
+      r.gps = g; r.gpsLate = 1;
+    }
+    if (r.gpsLate && r.status === 'saved' && r.gps) { list.push({ id: r.scan_id, gps: r.gps }); delete r.gpsLate; dirty = true; }
+  });
+  if (dirty) storeJson('pda_count_recent', S.countRecent);
+  if (list.length && apiUrl()) api('setCountGps', list).then(function () { /* เติมแล้ว */ }, function () {
+    list.forEach(function (x) { S.countRecent.forEach(function (r) { if (r.scan_id === x.id) r.gpsLate = 1; }); }); // ส่งไม่ผ่าน → ลองใหม่รอบหน้า
+  });
+}
+function gpsChipHtml() { return isStockScan() ? '<div class="gps-chip" id="gpsChip"></div>' : ''; }
+function gpsChipPaint() {
+  var el = $('gpsChip'); if (!el) return;
+  var g = countGpsText(), m = g.match(/,(\d+)$/);
+  el.className = 'gps-chip ' + (g ? 'ok' : CGPS.err === 'denied' ? 'bad' : 'wait');
+  el.textContent = g ? '📍 GPS พร้อม (±' + (m ? m[1] : '?') + ' ม.) — บันทึกพิกัดกับทุกรายการ'
+    : !navigator.geolocation ? '⚠ เครื่องนี้ไม่มี GPS — บันทึกได้แต่ไม่มีพิกัด'
+    : CGPS.err === 'denied' ? '⚠ ไม่ได้อนุญาตตำแหน่ง — เปิดที่ ตั้งค่า › Safari/Chrome › ตำแหน่ง แล้วรีเฟรช'
+    : '⏳ กำลังหาตำแหน่ง GPS… (ออกไปใกล้ประตู/หน้าต่างจะเร็วขึ้น)';
 }
 function countGpsText() {
   var g = window.GEO && GEO.fix, c = CGPS.fix, f = g && (!c || g.t >= c.t) ? g : c;
@@ -1285,6 +1315,7 @@ function flushCount(manual) {
   var roundStart = (KD.count && KD.count.round && KD.count.round.start) || '';
   var roundName = (KD.count && KD.count.round && KD.count.round.name) || '';
   var payload = batch.map(function (r) {
+    if (r.gps) delete r.gpsLate; // ส่งพิกัดไปพร้อมรายการแล้ว
     return { scan_id: r.scan_id, round_start: r.round_start != null ? r.round_start : roundStart,
       round_name: r.round_name != null ? r.round_name : roundName, count_pass: r.count_pass || 1,
       scanned_at: r.scanned_at, location: r.location, qr_raw: r.qr_raw, part_code: r.part_code,
@@ -1311,7 +1342,7 @@ function flushCount(manual) {
       toast('ℹ ครั้งก่อนของช่องนี้ปิดไปแล้ว — บันทึกเป็นครั้งถัดไปให้อัตโนมัติ (' + mp.slice(0, 3).join(', ') + ')', 5000);
       stkSync(true);
     }
-    S.countSyncing = false; saveCountRecent(); kdCompute.key = null; refreshScanParts();
+    S.countSyncing = false; saveCountRecent(); kdCompute.key = null; refreshScanParts(); gpsBackfill();
     if (S.countRecent.some(function (r) { return r.status === 'pending'; })) setTimeout(flushCount, 200);
     else loadCountScans(true);
   }, function (err) {
@@ -9979,6 +10010,7 @@ function kdTableHtml(b, compact) {
 }
 // หน้านับสต๊อก: แตะช่อง / สแกน QR ช่อง / เลือกจากผลค้นหา → เข้าโหมดสแกนนับช่องนั้นทันที (ไม่ผ่านหน้าต่างกลางทาง)
 function startCountCell(code) {
+  countGpsStart(); // เริ่มหาตำแหน่งตั้งแต่กดเข้ากอง/ช่อง → ตอนกดบันทึกมีพิกัดพร้อม
   var ended = kdRoundEnded(); // จบรอบแล้ว: ยังเข้าไปดูรายการ / รูปในช่องได้ แต่บันทึก / กดนับเสร็จไม่ได้
   if (locLocked(code)) { closeModal(); beep(false); toast(lockedLocMsg(code), 3500); return; }
   closeModal();
