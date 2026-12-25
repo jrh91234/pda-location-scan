@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1058'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1105'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -12634,6 +12634,7 @@ function showUpdateBar() {
 
 // ===== 🗺 แผนที่พิกัด (โหมดนับสต๊อก): จุดของแต่ละช่อง / กองพาเลท จากพิกัด GPS ที่บันทึกตอนนับ =====
 // พิกัดต่อที่ = รายการที่แม่นยำที่สุด (± น้อยสุด) ของที่นั้น · กดจุด → ดูรายละเอียด / ไปนับ / เปิด Google Maps
+var LEAFLET_ROT_JS = 'https://cdn.jsdelivr.net/npm/leaflet-rotate@0.6.2/dist/leaflet-rotate.js';   // ปลั๊กอินหมุนแผนที่ (ถ้าโหลดไม่ได้ แผนที่ยังใช้ได้ แค่หมุนไม่ได้)
 var LEAFLET_JS = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js', LEAFLET_CSS = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';
 var GMAP = { f: 'all', q: '', base: store('pda_gmap_base') || 'sat', map: null, layer: null, marks: {} };
 function gpsParse(g) { var m = String(g || '').match(/^(-?[\d.]+),(-?[\d.]+)(?:,±?(\d+(?:\.\d+)?))?/); return m ? { lat: Number(m[1]), lng: Number(m[2]), acc: m[3] ? Number(m[3]) : 9999 } : null; }
@@ -12652,7 +12653,7 @@ var GPS_KC = { tag: ['#f97316', '🏷 กอง/พาเลท'], bin: ['#2563e
 function gpsLocName(loc) { return isTagLoc(loc) ? 'กอง ' + tagNo(loc) : isPubLoc(loc) ? virtName(loc) : loc; }
 function gpsLoadLeaflet() {
   if (!document.getElementById('leafletCss')) { var l = document.createElement('link'); l.id = 'leafletCss'; l.rel = 'stylesheet'; l.href = LEAFLET_CSS; document.head.appendChild(l); }
-  return loadScriptOnce(LEAFLET_JS);
+  return loadScriptOnce(LEAFLET_JS).then(function () { return loadScriptOnce(LEAFLET_ROT_JS).catch(function () { /* หมุนไม่ได้ ใช้แผนที่ปกติ */ }); });
 }
 // เปิดจากกอง / ช่อง → แสดงเฉพาะจุดนั้น + ข้างเคียง ±GPS_NEAR ตามลำดับเลข (กองชนิดเดียวกัน) · จุดที่ค้นหากะพริบ
 var GPS_NEAR = 3;
@@ -12674,7 +12675,7 @@ function openGpsMap(focus, kind) {
   var ov = $('gpsMapOv');
   if (!ov) { ov = document.createElement('div'); ov.id = 'gpsMapOv'; ov.className = 'gmap-ov'; document.body.appendChild(ov); }
   ov.innerHTML = '<div class="gmap-head"><button type="button" class="btn small" id="gmapX">← กลับ</button><b>🗺 แผนที่พิกัด (นับสต๊อก)</b>' +
-      '<button type="button" class="btn small" id="gmapMe" title="ตำแหน่งปัจจุบันของฉัน">🧍 ฉัน</button><button type="button" class="btn small" id="gmapBase">' + (GMAP.base === 'sat' ? '🗺 แผนที่ถนน' : '🛰 ดาวเทียม') + '</button></div>' +
+      '<button type="button" class="btn small" id="gmapMe" title="ตำแหน่งปัจจุบันของฉัน">🧍 ฉัน</button><button type="button" class="btn small" id="gmapRot" title="หมุนแผนที่ตามทิศที่หันหน้า (เข็มทิศ)">🧭</button><button type="button" class="btn small" id="gmapBase">' + (GMAP.base === 'sat' ? '🗺 แผนที่ถนน' : '🛰 ดาวเทียม') + '</button></div>' +
     '<div class="gmap-bar"><div class="kdp-chips" id="gmapChips"></div><input id="gmapQ" class="field" placeholder="ค้นหา ช่อง / เลขกอง / รหัส" value="' + esc(GMAP.q) + '" autocomplete="off"></div>' +
     '<div class="gmap-info small muted" id="gmapInfo">กำลังโหลดแผนที่…</div><div class="gmap-info small" id="gmapMeInfo"></div><div id="gmapMap" class="gmap-map"></div>';
   document.body.classList.add('gmap-on');
@@ -12684,7 +12685,9 @@ function openGpsMap(focus, kind) {
   gpsLoadLeaflet().then(function () {
     if (!$('gmapMap')) return;
     if (GMAP.map) { try { GMAP.map.remove(); } catch (e) { /* แผนที่เก่า */ } }
-    GMAP.map = L.map('gmapMap', { zoomControl: true, maxZoom: 21 }); GMAP.tiles = null; gpsBaseLayer();
+    GMAP.canRot = typeof L.Map.prototype.setBearing === 'function';
+    GMAP.map = L.map('gmapMap', GMAP.canRot ? { zoomControl: true, maxZoom: 21, rotate: true, rotateControl: false, touchRotate: false, shiftKeyRotate: false, bearing: 0 } : { zoomControl: true, maxZoom: 21 });
+    GMAP.tiles = null; gpsBaseLayer(); gpsRotBind();
     GMAP.map.setView([13.75, 100.5], 6);
     gpsDraw(focus, true);
     gpsMeStart();
@@ -12697,6 +12700,7 @@ function gpsMeStart() {
     if (GMAP.meFix) { GMAP.map.setView([GMAP.meFix.lat, GMAP.meFix.lng], Math.max(GMAP.map.getZoom(), 19)); }
     else toast(GMAP.meErr === 'denied' ? '📍 ไม่ได้อนุญาตตำแหน่ง — เปิดสิทธิ์ตำแหน่งให้เบราว์เซอร์ก่อน' : '📍 กำลังหาตำแหน่งปัจจุบัน… (ออกไปที่โล่งจะเร็วขึ้น)', 3500);
   };
+  var DOE0 = window.DeviceOrientationEvent; if (DOE0 && typeof DOE0.requestPermission !== 'function') gpsHeadStart();   // Android: ลูกศรทิศได้เลย · iOS ต้องกด 🧭 ก่อน
   if (!navigator.geolocation) { GMAP.meErr = 'nogps'; return; }
   var f0 = (typeof CGPS !== 'undefined' && CGPS.fix && Date.now() - CGPS.fix.t < 60000) ? CGPS.fix : null;
   if (f0) gpsMeSet(f0.lat, f0.lng, f0.acc);
@@ -12705,7 +12709,74 @@ function gpsMeStart() {
       function (e) { GMAP.meErr = e && e.code === 1 ? 'denied' : 'nofix'; gpsMeInfo(); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 60000 });
   } catch (e) { GMAP.meErr = 'nofix'; }
 }
+// 🧭 หมุนแผนที่ตามทิศที่หันหน้า: เข็มทิศเครื่อง (iOS ต้องกดอนุญาต) → setBearing(-ทิศ) · ลูกศรที่จุดฉันชี้ทิศที่หัน
+function gpsRotBind() {
+  var b = $('gmapRot'); if (!b) return;
+  b.classList.toggle('on', !!GMAP.follow);
+  b.onclick = function () {
+    if (!GMAP.canRot) { toast('🧭 หมุนแผนที่ไม่ได้ (โหลดส่วนเสริมไม่สำเร็จ — ต้องต่ออินเทอร์เน็ต)', 3500); return; }
+    if (GMAP.follow) { gpsRotOff(true); return; }
+    var go = function () { GMAP.follow = true; b.classList.add('on'); gpsHeadStart(); toast('🧭 แผนที่หมุนตามทิศที่หันหน้า — กดอีกครั้งเพื่อกลับทิศเหนือขึ้นบน', 3000); };
+    var DOE = window.DeviceOrientationEvent;
+    if (DOE && typeof DOE.requestPermission === 'function') {
+      DOE.requestPermission().then(function (r) { if (r === 'granted') go(); else toast('🧭 ไม่ได้อนุญาตเข็มทิศ — เปิดสิทธิ์ “Motion & Orientation” ให้เบราว์เซอร์', 4000); }, function () { toast('🧭 ขอสิทธิ์เข็มทิศไม่สำเร็จ', 3000); });
+    } else if (DOE) go();
+    else toast('🧭 เครื่องนี้ไม่มีเข็มทิศ', 3000);
+  };
+}
+function gpsRotOff(north) {
+  GMAP.follow = false; var b = $('gmapRot'); if (b) b.classList.remove('on');
+  if (north && GMAP.map && GMAP.canRot) GMAP.map.setBearing(0);
+  gpsHeadArrow();
+}
+function gpsHeadStart() {
+  if (GMAP.headOn) return;
+  GMAP.headOn = true; GMAP.headGot = false;
+  var ev = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
+  GMAP.headEv = ev;
+  GMAP.headFn = function (e) {
+    var h = null;
+    if (e.webkitCompassHeading != null && isFinite(e.webkitCompassHeading)) h = e.webkitCompassHeading;           // iOS: องศาตามเข็มนาฬิกาจากทิศเหนือ
+    else if (e.alpha != null && isFinite(e.alpha) && (e.absolute || ev === 'deviceorientationabsolute')) h = 360 - e.alpha; // Android: alpha ทวนเข็ม
+    if (h == null) return;
+    var so = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
+    h = ((h + so) % 360 + 360) % 360;
+    GMAP.headGot = true;
+    if (GMAP.head == null) GMAP.head = h;
+    else { var d = ((h - GMAP.head + 540) % 360) - 180; GMAP.head = ((GMAP.head + d * 0.25) % 360 + 360) % 360; }   // กรองให้นิ่ง
+    if (!GMAP.headRaf) GMAP.headRaf = requestAnimationFrame(gpsHeadApply);
+  };
+  window.addEventListener(ev, GMAP.headFn, true);
+  setTimeout(function () { if (GMAP.headOn && !GMAP.headGot && GMAP.follow) { toast('🧭 อ่านเข็มทิศไม่ได้ — เครื่องนี้อาจไม่มีเซนเซอร์ทิศ', 4000); gpsRotOff(true); } }, 3000);
+}
+function gpsHeadStop() {
+  if (GMAP.headFn) window.removeEventListener(GMAP.headEv, GMAP.headFn, true);
+  if (GMAP.headRaf) cancelAnimationFrame(GMAP.headRaf);
+  GMAP.headOn = false; GMAP.headFn = null; GMAP.headRaf = 0; GMAP.head = null; GMAP.follow = false;
+}
+function gpsHeadApply() {
+  GMAP.headRaf = 0;
+  if (!GMAP.map || GMAP.head == null) return;
+  if (GMAP.follow && GMAP.canRot) {
+    var want = (360 - GMAP.head) % 360, cur = GMAP.map.getBearing() || 0, d = Math.abs(((want - cur + 540) % 360) - 180);
+    if (d > 1.5) GMAP.map.setBearing(want);
+  }
+  gpsHeadArrow();
+}
+// ลูกศรทิศที่หัน (กรวยสีน้ำเงิน) ที่จุดฉัน
+function gpsHeadArrow() {
+  if (!GMAP.map || !GMAP.meFix || GMAP.head == null) { if (GMAP.headMk) GMAP.headMk.setOpacity(0); return; }
+  var ll = [GMAP.meFix.lat, GMAP.meFix.lng];
+  if (!GMAP.headMk) {
+    GMAP.headMk = L.marker(ll, { interactive: false, keyboard: false, zIndexOffset: -10, rotateWithView: true, rotation: 0,
+      icon: L.divIcon({ className: 'gmap-hdg', html: '<i></i>', iconSize: [44, 44], iconAnchor: [22, 22] }) }).addTo(GMAP.map);
+  }
+  GMAP.headMk.setLatLng(ll).setOpacity(1);
+  if (GMAP.canRot && GMAP.headMk.setRotation) GMAP.headMk.setRotation(GMAP.head * Math.PI / 180);
+  else { var el = GMAP.headMk.getElement(); if (el && el.firstChild) el.firstChild.style.transform = 'rotate(' + GMAP.head + 'deg)'; }
+}
 function gpsMeStop() {
+  gpsHeadStop(); GMAP.headMk = null;
   if (GMAP.meWatch != null && navigator.geolocation) { try { navigator.geolocation.clearWatch(GMAP.meWatch); } catch (e) { /* ปิดแล้ว */ } }
   GMAP.meWatch = null; GMAP.meFix = null; GMAP.meLayer = null; GMAP.meErr = '';
 }
@@ -12719,7 +12790,7 @@ function gpsMeSet(lat, lng, acc) {
     };
   } else { GMAP.meLayer.ring.setLatLng([lat, lng]).setRadius(Math.max(acc, 3)); GMAP.meLayer.dot.setLatLng([lat, lng]); }
   GMAP.meLayer.dot.bringToFront();
-  gpsMeInfo();
+  gpsHeadArrow(); gpsMeInfo();
 }
 function gpsMeInfo() {
   var el = $('gmapMeInfo'); if (!el) return;

@@ -1929,3 +1929,7 @@ body.gmap-on { overflow: hidden; }
 .gmap-me { filter: drop-shadow(0 0 4px rgba(37,99,235,.8)); }
 #gmapMeInfo:empty { display: none; }
 #gmapMeInfo { padding-top: 0; color: #1d4ed8; }
+/* แผนที่พิกัด: ลูกศรทิศที่หันหน้า + ปุ่มเข็มทิศ */
+.gmap-hdg { pointer-events: none; }
+.gmap-hdg i { display: block; width: 44px; height: 44px; background: conic-gradient(from -28deg at 50% 50%, rgba(37,99,235,.55) 0 56deg, transparent 56deg); -webkit-mask: radial-gradient(circle at 50% 50%, #000 0 21px, transparent 22px); mask: radial-gradient(circle at 50% 50%, #000 0 21px, transparent 22px); border-radius: 50%; }
+#gmapRot.on { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
