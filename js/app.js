@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-0700'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-0720'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -1146,7 +1146,7 @@ function saveDraft() {
     scan_id: d.scan_id || uid(), photos: (d.photos || []).slice(), round_start: roundStart, round_name: roundName, count_pass: countPass,
     scanned_at: d.scanned_at || new Date().toISOString(), location: S.location,
     qr_raw: d.qr_raw, part_code: d.part_code, lot_no: d.lot_no, qty: d.qty, unit: d.unit, pkg_ref: d.pkg_ref,
-    scanned_by: S.user, device: S.device, status: 'pending', allow_dup: d.dupOk ? 1 : '', note: [remark, d.pkgNote, d.dupOk ? d.dupNote : '', d.calcNote, stMode ? '' : draftUserNote(d)].filter(function (x) { return x && String(x).trim(); }).join(' · ')
+    scanned_by: S.user, device: S.device, status: 'pending', allow_dup: d.dupOk ? 1 : '', gps: stMode ? (countGpsStart(), countGpsText()) : '', note: [remark, d.pkgNote, d.dupOk ? d.dupNote : '', d.calcNote, stMode ? '' : draftUserNote(d)].filter(function (x) { return x && String(x).trim(); }).join(' · ')
   };
   if (stMode) {
     S.countRecent.unshift(item);
@@ -1212,7 +1212,26 @@ function setLocation(loc) {
   if (loc !== S.location && cellUnfinished()) { leaveCellGuard(function () { setLocation2(loc); }); return; }
   setLocation2(loc);
 }
+// ===== พิกัด GPS ตอนบันทึกยอดนับ (ต่อรายการ → รู้ว่าช่อง/กองพาเลทนั้นนับที่ไหน) =====
+// ใช้ตำแหน่งจากระบบพื้นที่ใช้งาน (GEO) ถ้ามี ไม่งั้นเปิดติดตามตำแหน่งเอง · ไม่มี GPS / ไม่อนุญาต → เว้นว่าง (บันทึกได้ตามปกติ)
+var CGPS = { fix: null, watch: null, err: '' };
+function countGpsStart() {
+  if (CGPS.watch != null || !navigator.geolocation) return;
+  try {
+    CGPS.watch = navigator.geolocation.watchPosition(function (p) {
+      CGPS.fix = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy || 0), t: Date.now() }; CGPS.err = '';
+    }, function (e) { CGPS.err = (e && e.message) || 'gps'; }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 60000 });
+  } catch (e) { CGPS.err = 'gps'; }
+}
+function countGpsText() {
+  var g = window.GEO && GEO.fix, c = CGPS.fix, f = g && (!c || g.t >= c.t) ? g : c;
+  if (!f || !(f.lat || f.lng) || Date.now() - (f.t || 0) > 3 * 60000) return ''; // เก่ากว่า 3 นาที = ไม่ใช้
+  return f.lat.toFixed(6) + ',' + f.lng.toFixed(6) + ',' + Math.round(f.acc || 0);
+}
+function gpsMapUrl(g) { var m = String(g || '').match(/^(-?[\d.]+),(-?[\d.]+)/); return m ? 'https://www.google.com/maps?q=' + m[1] + ',' + m[2] : ''; }
+function gpsShow(g) { return String(g || '').replace(/,±?(\d+)$/, ' (±$1 ม.)'); }
 function setLocation2(loc) {
+  if (isStockScan()) countGpsStart();
   S.location = loc; store('pda_loc', loc);
   renderLoc(); renderDraft(); renderManualLoc();
 }
@@ -1267,7 +1286,7 @@ function flushCount(manual) {
     return { scan_id: r.scan_id, round_start: r.round_start != null ? r.round_start : roundStart,
       round_name: r.round_name != null ? r.round_name : roundName, count_pass: r.count_pass || 1,
       scanned_at: r.scanned_at, location: r.location, qr_raw: r.qr_raw, part_code: r.part_code,
-      lot_no: r.lot_no, qty: r.qty, unit: r.unit, pkg_ref: r.pkg_ref, scanned_by: r.scanned_by, device: r.device, note: r.note || '', allow_dup: r.allow_dup ? 1 : '' };
+      lot_no: r.lot_no, qty: r.qty, unit: r.unit, pkg_ref: r.pkg_ref, scanned_by: r.scanned_by, device: r.device, note: r.note || '', allow_dup: r.allow_dup ? 1 : '', gps: r.gps || '' };
   });
   api('saveCountScans', payload, roundStart, roundName).then(function (results) {
     S.online = true;
@@ -6476,7 +6495,7 @@ function stockAllRawItems() {
     if (r[8]) seenId[r[8]] = 1;
     var p = Math.max(1, Number(r[10]) || 1);
     seenKey[r[0] + '|' + r[1] + '|' + r[2] + '|' + r[3] + '|' + p] = 1;
-    all.push({ loc: r[0], part: String(r[1] || ''), lot: String(r[2] || ''), at: r[3], qty: r[4], unit: kdUnitOf(r[1]) || r[5], unitLbl: r[5], by: String(r[6] || ''), ed: String(r[7] || ''), qr: String(r[9] || ''), pass: p, id: String(r[8] || ''), nph: r[11] == null ? null : Number(r[11]) || 0, f: String(r[12] || ''), nt: String(r[13] || '') });
+    all.push({ loc: r[0], part: String(r[1] || ''), lot: String(r[2] || ''), at: r[3], qty: r[4], unit: kdUnitOf(r[1]) || r[5], unitLbl: r[5], by: String(r[6] || ''), ed: String(r[7] || ''), qr: String(r[9] || ''), pass: p, id: String(r[8] || ''), nph: r[11] == null ? null : Number(r[11]) || 0, f: String(r[12] || ''), nt: String(r[13] || ''), gps: String(r[14] || '') });
   });
   S.countRecent.forEach(function (r) {
     if (!r.location || (r.status !== 'pending' && r.status !== 'saved')) return;
@@ -6486,7 +6505,7 @@ function stockAllRawItems() {
     var p = Math.max(1, Number(r.count_pass) || 1);
     if (r.status === 'saved' && seenKey[r.location + '|' + part + '|' + lot + '|' + at + '|' + p]) return;
     if (r.status === 'saved' && !KD.countItemsLoadedAt) return;
-    all.push({ loc: r.location, part: part, lot: lot, at: at, qty: r.qty, unit: kdUnitOf(part) || r.unit, unitLbl: r.unit, by: String(r.scanned_by || ''), qr: String(r.qr_raw || ''), pkg: String(r.pkg_ref || ''), pending: r.status === 'pending', pass: p, id: String(r.scan_id || ''), nph: (r.photos || []).length, f: kdNoteFormula(r.note), nt: String(r.note || '').replace(/นับ\s*[0-9.]+(?:\s*[×x*+]\s*[0-9.]+)+/g, '').split('·').map(function (x) { return x.trim(); }).filter(String).join(' · ') });
+    all.push({ loc: r.location, part: part, lot: lot, at: at, qty: r.qty, unit: kdUnitOf(part) || r.unit, unitLbl: r.unit, by: String(r.scanned_by || ''), qr: String(r.qr_raw || ''), pkg: String(r.pkg_ref || ''), pending: r.status === 'pending', pass: p, id: String(r.scan_id || ''), nph: (r.photos || []).length, gps: String(r.gps || ''), f: kdNoteFormula(r.note), nt: String(r.note || '').replace(/นับ\s*[0-9.]+(?:\s*[×x*+]\s*[0-9.]+)+/g, '').split('·').map(function (x) { return x.trim(); }).filter(String).join(' · ') });
   });
   return all.filter(function (it) { return !locLocked(it.loc); }); // ช่องที่ล็อก (ไม่มีจริงแล้ว) → ซ่อนยอดเดิมที่ค้างอยู่ (ไม่ลบข้อมูลบนเซิร์ฟเวอร์)
 }
@@ -8868,7 +8887,7 @@ function exportCountRound(r, btn, rg) {
   Promise.all([loadScriptOnce(XLSX_URL), api('getCountScans', r.start), loadRptIdx()]).then(function (res) {
     btn.disabled = false;
     var rows = res[1].items.filter(function (it) { return inR(it[3]); }).map(function (it) {
-      return rptExtra({ 'Location': it[0], 'ครั้งที่นับ': it[10], 'รหัสสินค้า': it[1], 'Lot': it[2], 'Pkg': itPkg({ qr: String(it[9] || '') }), 'จำนวน': it[4], 'หน่วย': it[5], 'คนนับ': it[6], 'เวลานับ': it[3], 'หมายเหตุ': String(it[13] || ''), 'QR': it[9], 'สถานะ Report (Kingdee)': rptStatus(it[1], it[2])[0], 'เลข Report': rptStatus(it[1], it[2])[1] }, it[1], [it[2]]);
+      return rptExtra({ 'Location': it[0], 'ครั้งที่นับ': it[10], 'รหัสสินค้า': it[1], 'Lot': it[2], 'Pkg': itPkg({ qr: String(it[9] || '') }), 'จำนวน': it[4], 'หน่วย': it[5], 'คนนับ': it[6], 'เวลานับ': it[3], 'หมายเหตุ': String(it[13] || ''), 'QR': it[9], 'สถานะ Report (Kingdee)': rptStatus(it[1], it[2])[0], 'เลข Report': rptStatus(it[1], it[2])[1], 'พิกัด GPS': gpsShow(it[14]), 'แผนที่ (GPS)': gpsMapUrl(it[14]) }, it[1], [it[2]]);
     }).sort(function (a, b) { return a.Location < b.Location ? -1 : a.Location > b.Location ? 1 : a['ครั้งที่นับ'] - b['ครั้งที่นับ']; });
     var cw = rptAfterLot(rows, [12, 10, 16, 14, 10, 8, 16, 16, 30, 28]);
     var wb = XLSX.utils.book_new(), ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Location': '(ไม่มีรายการ)' }]);
@@ -11324,7 +11343,9 @@ function exportStockCount(rg) {
         'QR': it.qr || '',
         'สถานะส่ง': it.pending ? 'รอส่ง' : 'บันทึกแล้ว',
         'สถานะ Report (Kingdee)': rptStatus(it.part, it.lot)[0],
-        'เลข Report': rptStatus(it.part, it.lot)[1]
+        'เลข Report': rptStatus(it.part, it.lot)[1],
+        'พิกัด GPS': gpsShow(it.gps),
+        'แผนที่ (GPS)': gpsMapUrl(it.gps)
       }, it.part, [it.lot]);
     });
 
@@ -11438,7 +11459,7 @@ function exportStockCount(rg) {
     }
     var tagScanRows = rawR.filter(function (it) { return isTagLoc(it.loc); }).sort(function (a, b) { return a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : (a.pass - b.pass) || (a.at < b.at ? -1 : 1); }).map(function (it) {
       var bi = bomInfo(it.part) || {};
-      return rptExtra({ 'เลขกอง': tagNo(it.loc), 'รอบป้าย': tagRoundText((it.loc.match(/^TAG-(\d{10})-/) || [])[1]) || '(ป้ายเก่า)', 'ครั้งที่นับ': it.pass || 1, 'รหัสสินค้า': it.part, 'ชื่อ': bi.name || '', 'Spec': bi.spec || '', 'Lot': it.lot, 'Pkg': itPkg(it), 'จำนวน': it.qty, 'หน่วย': it.unit, 'คนนับ': it.by, 'เวลานับ': it.at, 'หมายเหตุ': it.nt || '', 'หมายเหตุ (การตัดสินใจ)': (function () { var ad = ((KD.count && KD.count.adopt) || {})[it.loc]; return ad ? (ad[0] === (it.pass || 1) ? '📌 ' : '') + 'ยอดอ้างอิงจากการตัดสินใจของแอดมิน: ยึดครั้งที่ ' + ad[0] + ' · ตัดสินใจโดย ' + (ad[2] || '-') : ''; })(), 'สถานะ Report (Kingdee)': rptStatus(it.part, it.lot)[0], 'เลข Report': rptStatus(it.part, it.lot)[1] }, it.part, [it.lot]);
+      return rptExtra({ 'เลขกอง': tagNo(it.loc), 'รอบป้าย': tagRoundText((it.loc.match(/^TAG-(\d{10})-/) || [])[1]) || '(ป้ายเก่า)', 'ครั้งที่นับ': it.pass || 1, 'รหัสสินค้า': it.part, 'ชื่อ': bi.name || '', 'Spec': bi.spec || '', 'Lot': it.lot, 'Pkg': itPkg(it), 'จำนวน': it.qty, 'หน่วย': it.unit, 'คนนับ': it.by, 'เวลานับ': it.at, 'หมายเหตุ': it.nt || '', 'หมายเหตุ (การตัดสินใจ)': (function () { var ad = ((KD.count && KD.count.adopt) || {})[it.loc]; return ad ? (ad[0] === (it.pass || 1) ? '📌 ' : '') + 'ยอดอ้างอิงจากการตัดสินใจของแอดมิน: ยึดครั้งที่ ' + ad[0] + ' · ตัดสินใจโดย ' + (ad[2] || '-') : ''; })(), 'สถานะ Report (Kingdee)': rptStatus(it.part, it.lot)[0], 'เลข Report': rptStatus(it.part, it.lot)[1], 'พิกัด GPS': gpsShow(it.gps), 'แผนที่ (GPS)': gpsMapUrl(it.gps) }, it.part, [it.lot]);
     });
     if (tagScanRows.length) { var cwt = rptAfterLot(tagScanRows, [10, 16, 10, 16, 28, 18, 14, 12, 10, 8, 16, 18, 30, 50]); var wt = XLSX.utils.json_to_sheet(tagScanRows); wt['!cols'] = cwt.map(function (w) { return { wch: w }; }); XLSX.utils.book_append_sheet(wb, wt, 'กอง-พาเลท (รายการสแกน)'); }
 
