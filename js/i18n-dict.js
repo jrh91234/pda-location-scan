@@ -9764,4 +9764,8 @@ window.I18N_DICT = {
 "⚠ เครื่องนี้ไม่มี GPS — บันทึกได้แต่ไม่มีพิกัด": ["⚠ No GPS on this device — saving works without coordinates","⚠ 此设备无 GPS — 可保存但无坐标"],
 "⚠ ไม่ได้อนุญาตตำแหน่ง — เปิดที่ ตั้งค่า › Safari/Chrome › ตำแหน่ง แล้วรีเฟรช": ["⚠ Location not allowed — enable it in Settings › Safari/Chrome › Location, then refresh","⚠ 未允许定位 — 请在 设置 › Safari/Chrome › 位置 中开启后刷新"],
 "⏳ กำลังหาตำแหน่ง GPS… (ออกไปใกล้ประตู/หน้าต่างจะเร็วขึ้น)": ["⏳ Getting GPS position… (faster near a door/window)","⏳ 正在获取 GPS 位置…（靠近门窗会更快）"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"⚠ เช็คหน่อย — ช่องนี้มีการบันทึกซ้ำ": ["⚠ Please check — duplicate record in this location","⚠ 请检查 — 此库位有重复记录"],
+"คนละกล่อง — บันทึกต่อ": ["Different box — save anyway","不同箱 — 继续保存"],
+"ถ้าเป็นกล่องเดียวกันที่สแกนซ้ำ ให้ลบรายการที่เกินออก · ถ้าคนละกล่องจริงไม่ต้องทำอะไร": ["If it is the same box scanned twice, delete the extra entry · if they are really different boxes, nothing to do","如果是同一箱重复扫描，请删除多余记录 · 如确为不同箱则无需处理"],
 };
