@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-0938'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-0944'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -10427,8 +10427,8 @@ function kdAdminEdit(loc, pass) {
   openModal('<h3>✏️ แอดมินแก้ยอด / รหัส</h3>' +
     '<p>' + esc(virtName(loc)) + ' · <b>' + esc(kdPassText(pass)) + '</b><br><span class="small muted">แก้ตัวเลข หรือเลือกรหัส Material ใหม่ (ค่าเดิมยังเก็บในชีต ตรวจย้อนหลังได้)</span></p>' +
     '<div class="adm-del-list">' + ok.map(function (it) {
-      var bi = bomInfo(it.part) || {};
-      return '<div class="adm-edit-row"><div><b>' + esc(it.part) + '</b>' + (bi.spec ? ' <span class="small">' + esc(bi.spec) + '</span>' : '') + (it.lot ? ' · ' + esc(it.lot) : '') + ' <span class="small muted">👤 ' + esc(it.by) + ' · ตอนนี้ ' + kdFmt(kdNum(it.qty)) + ' ' + esc(it.unit || '') + '</span></div>' +
+      var ns = partNameSpec(it.part);
+      return '<div class="adm-edit-row"><div><b>' + esc(it.part) + '</b>' + (ns[0] ? ' <span class="small">' + esc(ns[0]) + '</span>' : '') + (ns[1] ? ' <span class="small muted">' + esc(ns[1]) + '</span>' : '') + (it.lot ? ' · ' + esc(it.lot) : '') + ' <span class="small muted">👤 ' + esc(it.by) + ' · ตอนนี้ ' + kdFmt(kdNum(it.qty)) + ' ' + esc(it.unit || '') + '</span></div>' +
         '<div class="adm-edit-f"><label class="small">รหัส Material</label><div class="ac-wrap"><input class="field admPart" autocomplete="off" autocapitalize="characters" spellcheck="false" data-id="' + esc(it.id) + '" data-old="' + esc(it.part) + '" value="' + esc(it.part) + '">' +
           '<div class="ac-list hidden admPartSug"></div></div><div class="small muted admPartInfo"></div></div>' +
         '<div class="adm-edit-f"><label class="small">จำนวน</label><input class="field admQty" type="number" inputmode="decimal" min="0" step="any" data-id="' + esc(it.id) + '" data-old="' + esc(String(kdNum(it.qty))) + '" value="' + esc(String(kdNum(it.qty))) + '"></div></div>';
@@ -10441,14 +10441,15 @@ function kdAdminEdit(loc, pass) {
   Array.prototype.forEach.call(document.querySelectorAll('.admPart'), function (inp) {
     var box = inp.parentNode.querySelector('.admPartSug'), info = inp.parentNode.parentNode.querySelector('.admPartInfo');
     function showInfo() {
-      var v = inp.value.trim().toUpperCase(), bi = bomInfo(v) || {}, ch = v !== String(inp.getAttribute('data-old')).toUpperCase();
-      info.innerHTML = !v ? '<span class="err-text">ใส่รหัส</span>' : !ch ? '' : (partKnown(v) ? '✅ ' + esc([bi.name, bi.spec].filter(String).join(' · ') || 'มีในระบบ') : '<span class="err-text">⚠ ไม่พบรหัสนี้ใน BOM / Kingdee</span>') + ' · เดิม ' + esc(inp.getAttribute('data-old'));
+      var v = inp.value.trim().toUpperCase(), ns = partNameSpec(v), ch = v !== String(inp.getAttribute('data-old')).toUpperCase();
+      info.innerHTML = !v ? '<span class="err-text">ใส่รหัส</span>' : !ch ? '' : (partKnown(v) ? '✅ ' + esc(ns.filter(String).join(' · ') || 'มีในระบบ') : '<span class="err-text">⚠ ไม่พบรหัสนี้ใน BOM / Kingdee</span>') + ' · เดิม ' + esc(inp.getAttribute('data-old'));
       inp.classList.toggle('adm-changed', ch);
     }
     function sug() {
       var list = suggestParts(inp.value, 8);
       if (!list.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
-      box.innerHTML = list.map(function (c) { var bi = bomInfo(c) || {}; return '<button type="button" class="ac-item" data-pc="' + esc(c) + '"><b>' + esc(c) + '</b>' + (bi.spec || bi.name ? ' <span class="small muted">' + esc(bi.spec || bi.name) + '</span>' : '') + '</button>'; }).join('');
+      var q = inp.value;
+      box.innerHTML = list.map(function (c) { var ns = partNameSpec(c); return '<button type="button" class="ac-item" data-pc="' + esc(c) + '"><span class="ac-code">' + markQ(c, q) + '</span>' + (ns[0] ? '<span class="ac-name">' + markQ(ns[0], q) + '</span>' : '') + (ns[1] ? '<span class="ac-spec">' + markQ(ns[1], q) + '</span>' : '') + '</button>'; }).join('');
       box.classList.remove('hidden');
       Array.prototype.forEach.call(box.querySelectorAll('[data-pc]'), function (b) {
         b.onmousedown = function (e) { e.preventDefault(); };
