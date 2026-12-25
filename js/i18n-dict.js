@@ -9855,4 +9855,9 @@ window.I18N_DICT = {
 "เรียง: Diff (+Seal) น้อย→มาก": ["Sort: Diff (+Seal) low→high","排序：差异(+封存) 小→大"],
 // ---- audit: whole-phrase entries for leftover UI strings ----
 "เรียง: Routing (เดาจากชื่อพาร์ท)": ["Sort: Routing (guessed from part name)","排序：工艺路线（按物料名推断）"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"คลัง Defect": ["Defect WH","不良品仓"],
+"คลัง Scrap": ["Scrap WH","废品仓"],
+"คลัง Defect (Kingdee)": ["Defect WH (Kingdee)","不良品仓 (Kingdee)"],
+"คลัง Scrap (Kingdee)": ["Scrap WH (Kingdee)","废品仓 (Kingdee)"],
 };
