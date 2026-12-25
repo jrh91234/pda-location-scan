@@ -15,9 +15,11 @@ function noteKind(x) {
 function noteKindName(k) { return NOTE_KINDS.filter(function (x) { return x[0] === k; })[0][1]; }
 // { ช่อง: { open, n, kind, list: [{ it, texts, kinds, chk }] } }
 function noteIndex() {
-  var out = {}, chks = (KD.count && KD.count.nchk) || {}, order = NOTE_KINDS.map(function (x) { return x[0]; });
+  var out = {}, chks = (KD.count && KD.count.nchk) || {}, order = NOTE_KINDS.map(function (x) { return x[0]; }), adopt = (KD.count && KD.count.adopt) || {};
   stockAllRawItems().forEach(function (it) {
     if (!it.nt || isTestUser(it.by)) return;
+    // แอดมินยึดยอดครั้งไหน → ตรวจเฉพาะหมายเหตุของครั้งนั้น (ครั้งอื่นไม่ใช้ยอดแล้ว ไม่ต้องตรวจ)
+    var ad = adopt[it.loc] && adopt[it.loc][0]; if (ad && (it.pass || 1) !== Number(ad)) return;
     var texts = noteHuman(it.nt); if (!texts.length) return;
     var kinds = order.filter(function (k) { return texts.some(function (t) { return noteKind(t) === k; }); });
     var c = chks[it.id]; if (c && c[0] !== it.nt) c = null; // แก้หมายเหตุหลังตรวจ → ต้องตรวจใหม่
