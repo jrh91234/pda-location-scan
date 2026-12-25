@@ -1122,7 +1122,7 @@ function deleteScan(scanId, deletedBy, reason) {
     const sh = sheet_();
     const row = readAll_(sh).filter(function (r) { return String(r.scan_id) === id; })[0];
     if (!row) throw new Error('ไม่พบรายการนี้ในระบบ');
-    if (String(row.status) === 'deleted') return toClient_(row);
+    if (String(row.status) === 'deleted') { const o0 = toClient_(row); o0.already = 1; return o0; } // เคยลบไปแล้ว → แอปแจ้งว่าใคร/เมื่อไร
     if (String(row.status) === 'out') throw new Error('รายการนี้เอาออกแล้ว ลบไม่ได้');
     const c = HEADERS.indexOf('status') + 1;
     const now = new Date();
@@ -2644,7 +2644,7 @@ function countDeleteOne_(sh, scanId, by, reason, now) {
   const c = sh.getRange(2, 1, last - 1, 1).createTextFinder(String(scanId)).matchEntireCell(true).findNext();
   if (!c) return null;
   const hit = countRowFull_(sh, c.getRow());
-  if (String(hit.status || '') === 'deleted') { const o0 = toCountClient_(hit); o0.reopened = 0; return o0; }
+  if (String(hit.status || '') === 'deleted') { const o0 = toCountClient_(hit); o0.reopened = 0; o0.already = 1; return o0; } // เคยลบไปแล้ว
   const who = clean_(by, 60), why = clean_(reason, 200);
   dirtyRows_.push(hit._row);
   // status, deleted_by, deleted_at, delete_reason อยู่ติดกัน
@@ -2666,12 +2666,12 @@ function adminDeleteCountScans(scanIds, by, pin, note) {
   if (!ids.length) throw new Error('ไม่ได้เลือกรายการ');
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
-  let n = 0;
+  let n = 0, already = 0;
   try {
     const sh = countScansSheet_(), now = new Date();
-    ids.forEach(function (id) { if (countDeleteOne_(sh, id, by, '[แอดมินลบ] ' + note, now)) n++; });
+    ids.forEach(function (id) { const o = countDeleteOne_(sh, id, by, '[แอดมินลบ] ' + note, now); if (o && o.already) already++; else if (o) n++; });
   } finally { lock.releaseLock(); }
-  return { deleted: n, countState: getCountState() };
+  return { deleted: n, already: already, countState: getCountState() };
 }
 
 /** แอดมินแก้ยอดที่ผู้นับบันทึกไว้แล้ว · edits = [{ id, qty }] · ต้องมีรหัสแอดมิน + หมายเหตุ
