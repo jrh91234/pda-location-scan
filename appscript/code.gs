@@ -1979,6 +1979,17 @@ function noteChecks_(round) {
   });
   return out;
 }
+// หาแถวนับจากชีตโดยตรง (ใช้เมื่อชุดข้อมูลที่แคชไว้หาไม่เจอ) → คืนรูปเดียวกับ countRowsSnap_ หรือแจ้งสาเหตุให้ชัด
+function noteCheckRow_(sh, id, rs) {
+  const hit = id && readCountScans_(sh).filter(function (r) { return String(r.scan_id) === id; })[0];
+  if (!hit) throw new Error('ไม่พบรายการนับนี้ในชีต (อาจถูกลบ/ย้ายไปแล้ว) — ลองรีเฟรชหน้า');
+  if (String(hit.status || '') === 'deleted') throw new Error('รายการนี้ถูกลบแล้ว — ลองรีเฟรชหน้า');
+  const hrs = hit.round_start instanceof Date ? fmt_(hit.round_start) : String(hit.round_start || '');
+  if (hrs !== rs) throw new Error('รายการนี้อยู่คนละรอบนับ (' + hrs + ') — ลองรีเฟรชหน้า');
+  const r = []; r[0] = id; r[4] = String(hit.location || ''); r[10] = String(hit.scanned_by || ''); r[13] = countNoteText_(hit);
+  for (let i = 0; i < 15; i++) if (r[i] === undefined) r[i] = '';
+  return r;
+}
 function saveNoteCheck(scanId, result, detail, by, pin) {
   by = clean_(by, 60); if (!by) throw new Error('กรุณาเลือกชื่อผู้ใช้');
   result = clean_(result, 60);
@@ -1986,8 +1997,9 @@ function saveNoteCheck(scanId, result, detail, by, pin) {
   const round = countRound_(); if (!round || !round.start) throw new Error('ยังไม่ได้เริ่มรอบนับ');
   const lock = LockService.getScriptLock(); lock.waitLock(15000);
   try {
-    const row = id && countRowsSnap_(countScansSheet_(), String(round.start)).filter(function (r) { return r[0] === id; })[0];
-    if (!row || row.length < 14) throw new Error('ไม่พบรายการนับนี้');
+    const csh = countScansSheet_();
+    let row = id && countRowsSnap_(csh, String(round.start)).filter(function (r) { return r[0] === id; })[0];
+    if (!row || row.length < 14) row = noteCheckRow_(csh, id, String(round.start)); // ชุดที่แคชไว้ไม่มี → อ่านจากชีตตรง ๆ
     const cur = noteChecks_(round)[id];
     if (result) {
       if (!row[13]) throw new Error('รายการนี้ไม่มีหมายเหตุแล้ว');
