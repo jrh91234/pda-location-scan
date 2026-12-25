@@ -1963,3 +1963,4 @@ body.sdb-tv .sp-pass { font-size: 16px; }
 .sdb-t .sdb-rt-arw { color: #6366f1; font-weight: 700; margin-right: 3px; }
 .sdb-t tr.sdb-rt-sub .sdb-part { background-image: linear-gradient(90deg, rgba(99,102,241,.06), transparent 60%); }
 .sdb-t tr.sdb-rt-sub .sdb-part > b { white-space: nowrap; }
+.sdb-t .sdb-xw { background: #fdf4f4; color: #8b5e5e; }
