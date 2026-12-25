@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1840'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1851'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -272,7 +272,7 @@ function renderScan() {
     if (inp.value.trim().length < 4) return; // สั้นเกินกว่าจะเป็น QR / ช่อง → รอตัวถัดไป หรือ Enter
     scanIdleTimer = setTimeout(commitScanInput, SCAN_IDLE_MS);
   });
-  $('btnCam').onclick = function () { openCameraScanner(handleScan, S.outMode || S.moveMode ? {} : { onEach: camContinuous }); };
+  $('btnCam').onclick = function () { openCameraScanner(handleScan, S.outMode || S.moveMode ? {} : { onEach: camContinuous, impOk: isStockScan() }); };
   Array.prototype.forEach.call(document.querySelectorAll('[data-io]'), function (b) {
     b.onclick = function () {
       var io = b.getAttribute('data-io'), out = io === 'out', mv = io === 'move';
@@ -3404,7 +3404,8 @@ function openCameraScanner(onResult, opts) {
   var canCont = !!opts.onEach;
   openModal('<h3>สแกนด้วยกล้อง</h3>' +
     (canCont ? '<div class="cam-mode"><label class="cam-switch"><input type="checkbox" id="camCont"' + (store('pda_cam_cont') === '1' ? ' checked' : '') + '>' +
-      '<span class="cam-switch-ui"></span>🔁 สแกนต่อเนื่อง</label><span class="small">' + esc(opts.locLabel || 'Location') + ': <span class="loc-pill" id="camLoc"></span></span></div>' : '') +
+      '<span class="cam-switch-ui"></span>🔁 สแกนต่อเนื่อง</label>' +
+      (opts.impOk ? '<label class="cam-switch cam-imp"><input type="checkbox" id="camImp"><span class="cam-switch-ui"></span>📥 ดึงยอดรอบเก่า</label>' : '') + '<span class="small">' + esc(opts.locLabel || 'Location') + ': <span class="loc-pill" id="camLoc"></span></span></div>' : '') +
     '<div class="cam-wrap" id="camWrap"><video id="camV" playsinline muted autoplay></video><div class="cam-frame" id="camFrame"></div>' +
       '<div class="cam-flash" id="camFlash"></div><div class="cam-count hidden" id="camCount"></div></div>' +
     '<div class="cam-tools" id="camTools"></div>' +
@@ -3416,6 +3417,18 @@ function openCameraScanner(onResult, opts) {
   var log = [], saved = 0, lastText = '', lastAt = 0, ready = false;
   function stop() { done = true; if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); }
   function cont() { return canCont && $('camCont') && $('camCont').checked; }
+  function impOn() { return !!(opts.impOk && $('camImp') && $('camImp').checked); } // ปิดทุกครั้งที่เปิดกล้อง กันสแกนป้ายเก่าโดยไม่ตั้งใจ
+  // ป้ายกองรอบเก่า: เปิดโหมดดึง → ปิดกล้องแล้วถามยืนยันดึงยอด · ปิดอยู่ → ไม่ทำอะไร (แค่บอก)
+  function impHandle(text) {
+    if (!opts.impOk) return false;
+    var tg = tagImpOf(text); if (!tg) return false;
+    if (impOn()) { stop(); closeModal(); tagImpStart(tg); return true; }
+    beep(false);
+    if (cont()) { log.unshift({ cls: 'err', html: TAGIMP_OFF_MSG }); if (log.length > 30) log.pop(); flash('err'); renderCont(); setTimeout(next0, 700); }
+    else { var h = $('camHint'); if (h) h.innerHTML = TAGIMP_OFF_MSG; flash('err'); setTimeout(next0, 1200); }
+    return true;
+  }
+  var next0 = function () {};
   $('camClose').onclick = function () {
     stop(); closeModal(); if (opts.onClose) opts.onClose();
     if (saved) toast(opts.doneText ? opts.doneText(saved) : 'บันทึกจากกล้อง ' + saved + ' รายการ', 2500);
@@ -3457,6 +3470,7 @@ function openCameraScanner(onResult, opts) {
     hint();
   }
   if (canCont) $('camCont').onchange = function () { store('pda_cam_cont', this.checked ? '1' : '0'); renderCont(); };
+  if ($('camImp')) $('camImp').onchange = function () { lastText = ''; lastAt = 0; var h = $('camHint'); if (h && this.checked) h.innerHTML = '📥 <b>โหมดดึงยอดรอบเก่า:</b> สแกนป้ายกองเดิมเพื่อดึงยอดนับเก่ามาใส่กองนี้'; else hint(); };
   renderCont();
   function flash(cls) {
     var f = $('camFlash'); if (!f) return;
@@ -3520,6 +3534,8 @@ function openCameraScanner(onResult, opts) {
           if (done) return;
           if (text) {
             e.hits++;
+            if (text !== lastText || Date.now() - lastAt > 2500) { var imp0 = text; if (tagImpOf(imp0)) { lastText = text; lastAt = Date.now(); if (impHandle(text)) return; } }
+            else if (tagImpOf(text)) { lastAt = Date.now(); setTimeout(next, 120); return; }
             if (cont()) { onCont(text); return; }
             stop(); closeModal(); onResult(text); return;
           }
@@ -3545,6 +3561,7 @@ function openCameraScanner(onResult, opts) {
         }
         setTimeout(next, 700);
       }
+      next0 = next;
       next();
     });
   }).catch(function (err) {
@@ -10341,6 +10358,12 @@ function kdTableHtml(b, compact) {
 // หน้านับสต๊อก: แตะช่อง / สแกน QR ช่อง / เลือกจากผลค้นหา → เข้าโหมดสแกนนับช่องนั้นทันที (ไม่ผ่านหน้าต่างกลางทาง)
 // ===== 📥 ดึงยอดนับจากกองของรอบก่อน: อยู่ในกองปัจจุบัน → สแกนป้ายกองเดิม (ชุดป้ายเก่ากว่า) → ยืนยัน → คัดลอกรายการมาเป็นรายการนับของกองนี้ =====
 var TAGIMP = { rounds: null, views: {} };
+// ข้อความสแกน → เลขป้ายกองเก่าที่ดึงยอดได้ ('' = ไม่ใช่)
+function tagImpOf(raw) {
+  var tg = String(checkScan(raw).text || raw || '').replace(/\s+/g, '').toUpperCase();
+  return /^TAG-[A-Z0-9][A-Z0-9_-]{0,24}$/.test(tg) && tagImpWanted(tg) ? tg : '';
+}
+var TAGIMP_OFF_MSG = '🏷️ ป้ายกองรอบเก่า — ไม่ได้ดึงยอด · ถ้าต้องการดึงยอดนับเก่า ให้เปิดปุ่ม <b>📥 ดึงยอดรอบเก่า</b> ในหน้ากล้องก่อน';
 function tagImpWanted(tg) {
   if (!isStockScan() || !S.location || !isTagLoc(S.location) || tg === S.location || KD.viewRound) return false;
   var ok = tagKeyOf(tg), ck = tagKeyOf(S.location) || tagRoundKey();
