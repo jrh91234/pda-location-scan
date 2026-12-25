@@ -1551,12 +1551,13 @@ function heightSheet_() {
 }
 /** { cells: {loc: cm}, parts: {part: cm} } · แถวล่าสุดชนะ · cm ว่าง = ลบค่า */
 function getHeights() {
-  const out = { cells: {}, parts: {}, packs: {}, hide: {}, whs: {}, skip: {}, nocnt: {} }, sh = book_().getSheetByName(HEIGHT_SHEET);
+  const out = { cells: {}, parts: {}, packs: {}, hide: {}, whs: {}, skip: {}, nocnt: {}, dgrps: {} }, sh = book_().getSheetByName(HEIGHT_SHEET);
   if (!sh || sh.getLastRow() < 2) return out;
   sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(function (r) {
-    if (String(r[0]) === 'wh') { // คลังของช่อง (ข้อความ) · ว่าง = ไม่กำหนด
-      const c = String(r[1] || '').toUpperCase(), w = String(r[2] == null ? '' : r[2]).trim();
-      if (c) { if (w) out.whs[c] = w; else delete out.whs[c]; }
+    if (String(r[0]) === 'wh' || String(r[0]) === 'dgrp') { // wh = คลังของช่อง · dgrp = กลุ่มแผนกใหญ่ของแผนก (ข้อความ) · ว่าง = ไม่กำหนด
+      const mm = String(r[0]) === 'wh' ? out.whs : out.dgrps;
+      const c = String(r[1] || '').trim().toUpperCase(), w = String(r[2] == null ? '' : r[2]).trim();
+      if (c) { if (w) mm[c] = w; else delete mm[c]; }
       return;
     }
     const m = String(r[0]) === 'part' ? out.parts : String(r[0]) === 'cell' ? out.cells : String(r[0]) === 'pack' ? out.packs : String(r[0]) === 'hide' ? out.hide : String(r[0]) === 'skip' ? out.skip : String(r[0]) === 'nocnt' ? out.nocnt : null; if (!m) return;
@@ -1569,13 +1570,13 @@ function getHeights() {
 /** ตั้ง/ลบ ความสูงหลายช่อง (หรือหลายพาร์ท) ครั้งเดียว · cm = '' → ลบค่า · ต้องใช้รหัสแอดมิน */
 function setHeights(kind, keys, cm, by, pin) {
   if (String(pin || '') !== COUNT_ADMIN_PIN) throw new Error('รหัสแอดมินไม่ถูกต้อง');
-  kind = kind === 'part' || kind === 'pack' || kind === 'hide' || kind === 'wh' || kind === 'skip' || kind === 'nocnt' ? kind : 'cell';   // nocnt = ช่อง/แถว/โซน ที่ไม่ต้องนับสต๊อก (1 = ไม่นับ, '' = นับ)
+  kind = kind === 'part' || kind === 'pack' || kind === 'hide' || kind === 'wh' || kind === 'skip' || kind === 'nocnt' || kind === 'dgrp' ? kind : 'cell';   // nocnt = ช่อง/แถว/โซน ที่ไม่ต้องนับสต๊อก (1 = ไม่นับ, '' = นับ)
     // skip = คลังที่ไม่ต้องนับสต๊อก (key = รหัส CK หรือชื่อคลัง · 1 = ไม่นับ, '' = นับ)
     // wh = คลังของช่อง (ชื่อคลัง, '' = ไม่กำหนด)   // hide = Location ที่แอดมินลบ (1 = ลบ, '' = กู้คืน)   // pack = Packing std (ชิ้น/กล่อง) ที่แอดมินแก้เอง
   const list = (Array.isArray(keys) ? keys : [keys]).map(function (k) { return clean_(k, 60).toUpperCase(); }).filter(String).slice(0, 3000);
   if (!list.length) throw new Error('ยังไม่ได้เลือก' + (kind === 'skip' ? 'คลัง' : kind === 'nocnt' ? 'ช่อง' : kind === 'cell' || kind === 'hide' || kind === 'wh' ? 'ช่อง' : 'พาร์ท'));
   let v = '';
-  if (kind === 'wh') { v = clean_(cm, 80); if (/^[=+\-@]/.test(v)) v = "'" + v; } // กันชีตตีความเป็นสูตร
+  if (kind === 'wh' || kind === 'dgrp') { v = clean_(cm, 80); if (/^[=+\-@]/.test(v)) v = "'" + v; } // กันชีตตีความเป็นสูตร
   else if (cm !== '' && cm != null) {
     v = Math.round(Number(cm) * 1000) / 1000;
     if (kind === 'hide' || kind === 'skip' || kind === 'nocnt') v = 1;

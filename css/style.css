@@ -1933,3 +1933,10 @@ body.gmap-on { overflow: hidden; }
 .gmap-hdg { pointer-events: none; }
 .gmap-hdg i { display: block; width: 44px; height: 44px; background: conic-gradient(from -28deg at 50% 50%, rgba(37,99,235,.55) 0 56deg, transparent 56deg); -webkit-mask: radial-gradient(circle at 50% 50%, #000 0 21px, transparent 22px); mask: radial-gradient(circle at 50% 50%, #000 0 21px, transparent 22px); border-radius: 50%; }
 #gmapRot.on { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+/* ตั้งกลุ่มแผนกใหญ่ */
+.dgrp-bulk { display: flex; gap: 6px; margin: 8px 0; }
+.dgrp-bulk .field { flex: 1; min-width: 0; }
+.dgrp-list { max-height: 55vh; overflow-y: auto; border: 1px solid #e5e7eb; border-radius: 8px; }
+.dgrp-row { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-bottom: 1px solid #f1f5f9; }
+.dgrp-n { flex: 1; min-width: 0; font-size: 14px; }
+.dgrp-in { flex: 0 0 46%; width: auto !important; min-width: 0; padding: 6px 8px; }
