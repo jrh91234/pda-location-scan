@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1148'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1221'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -4012,8 +4012,8 @@ if (MAP_WIDE_MQ) {
 
 // ===== ความสูงช่อง / พาร์ท (ซม.) — แอดมินใส่ · เลือกทีละหลายช่องบนผัง · เตือนตอนเก็บของสูงเกินช่อง · หาช่องว่างที่สูงพอ =====
 var HT = { cells: {}, parts: {}, packs: {}, whs: {}, skip: {}, nocnt: {}, sel: {}, mode: false, at: 0 };
-(function () { try { var h = JSON.parse(store('pda_heights') || 'null'); if (h) { HT.cells = h.cells || {}; HT.parts = h.parts || {}; HT.packs = h.packs || {}; HT.whs = h.whs || {}; HT.skip = h.skip || {}; HT.nocnt = h.nocnt || {}; window.LOC_HIDDEN = h.hide || {}; locHideApply.sig = Object.keys(window.LOC_HIDDEN).sort().join(','); window.LOCATIONS = (window.LOCATIONS_ALL || window.LOCATIONS || []).filter(function (c) { return !locLocked(c); }); Object.keys(LOCATION_SET).forEach(function (k) { delete LOCATION_SET[k]; }); window.LOCATIONS.forEach(function (c) { LOCATION_SET[c] = true; }); } } catch (e) { /* ไม่มีแคช */ } })();
-function htApply(d) { HT.cells = (d && d.cells) || {}; HT.parts = (d && d.parts) || {}; HT.packs = (d && d.packs) || {}; HT.whs = (d && d.whs) || {}; HT.skip = (d && d.skip) || {}; HT.nocnt = (d && d.nocnt) || {}; whCanonAll(); whMis.key = null; HT.at = Date.now(); store('pda_heights', JSON.stringify({ cells: HT.cells, parts: HT.parts, packs: HT.packs, whs: HT.whs, skip: HT.skip, nocnt: HT.nocnt, hide: (d && d.hide) || {} })); locHideApply((d && d.hide) || {}); if (S.view === 'parts') renderPartSetList(); }
+(function () { try { var h = JSON.parse(store('pda_heights') || 'null'); if (h) { HT.cells = h.cells || {}; HT.parts = h.parts || {}; HT.packs = h.packs || {}; HT.whs = h.whs || {}; HT.skip = h.skip || {}; HT.nocnt = h.nocnt || {}; HT.dgrps = h.dgrps || {}; window.LOC_HIDDEN = h.hide || {}; locHideApply.sig = Object.keys(window.LOC_HIDDEN).sort().join(','); window.LOCATIONS = (window.LOCATIONS_ALL || window.LOCATIONS || []).filter(function (c) { return !locLocked(c); }); Object.keys(LOCATION_SET).forEach(function (k) { delete LOCATION_SET[k]; }); window.LOCATIONS.forEach(function (c) { LOCATION_SET[c] = true; }); } } catch (e) { /* ไม่มีแคช */ } })();
+function htApply(d) { HT.cells = (d && d.cells) || {}; HT.parts = (d && d.parts) || {}; HT.packs = (d && d.packs) || {}; HT.whs = (d && d.whs) || {}; HT.skip = (d && d.skip) || {}; HT.nocnt = (d && d.nocnt) || {}; HT.dgrps = (d && d.dgrps) || {}; whCanonAll(); whMis.key = null; HT.at = Date.now(); store('pda_heights', JSON.stringify({ cells: HT.cells, parts: HT.parts, packs: HT.packs, whs: HT.whs, skip: HT.skip, nocnt: HT.nocnt, dgrps: HT.dgrps, hide: (d && d.hide) || {} })); locHideApply((d && d.hide) || {}); if (S.view === 'parts') renderPartSetList(); }
 // Location ที่แอดมินลบ → ใช้กลไก "ช่องไม่มีจริงแล้ว" (locLocked): หายจากผัง / ตัวเลือกช่อง / ตัวหาร · สแกนป้ายช่องนั้นจะแจ้งว่าเลือกไม่ได้
 function locHideApply(h) {
   var sig = Object.keys(h).sort().join(',');
@@ -6787,7 +6787,49 @@ function tagDeptTag(loc, plain) { var d = tagDeptOf(loc); return !isTagLoc(loc) 
 // แผนกใหญ่: ตัดรหัสหน้าชื่อออก (เช่น "66114 หลอม", "NCN546 หลอม" → "หลอม") · เปิด/ปิดด้วยปุ่ม 🗂 (จำต่อเครื่อง)
 function deptBig(d) { var m = String(d || '').trim().match(/^[A-Za-z]{0,4}\d{3,}[A-Za-z]{0,2}\s+(.+)$/); return m ? m[1].trim() : String(d || '').trim(); }
 function deptBigOn() { return store('pda_tag_dbig') === '1'; }
-function deptKey(d) { return d && deptBigOn() ? deptBig(d) : d; }
+// กลุ่มแผนกที่แอดมินตั้งเอง (ชีต Heights kind 'dgrp' · ใช้ร่วมทุกเครื่อง) — ไม่ได้ตั้ง = รวมอัตโนมัติตามชื่อ (ตัดรหัสหน้า)
+function deptGrp(d) { var m = HT.dgrps || {}; return m[String(d || '').trim().toUpperCase()] || ''; }
+function deptKey(d) { return d && deptBigOn() ? (deptGrp(d) || deptBig(d)) : d; }
+function deptGrpEdit() {
+  if (!adminOn()) { toast('ต้องเข้าโหมดแอดมินก่อน (🔒 ที่หัวแอป)', 3000); return; }
+  var dm = tagDeptMapNow(), seen = {}, list = [];
+  Object.keys(dm).forEach(function (l) { var d = String(dm[l] || '').trim(); if (d && !seen[d.toUpperCase()]) { seen[d.toUpperCase()] = 1; list.push(d); } });
+  Object.keys(HT.dgrps || {}).forEach(function (k) { if (!seen[k]) { seen[k] = 1; list.push(k); } }); // กลุ่มที่ตั้งไว้ของแผนกที่ไม่มีกองแล้ว
+  list.sort(function (a, b) { return deptBig(a).localeCompare(deptBig(b)) || a.localeCompare(b); });
+  if (!list.length) { toast('ยังไม่มีแผนกให้จัดกลุ่ม — กำหนดแผนกให้กองก่อน', 3000); return; }
+  var names = {}; list.forEach(function (d) { var g = deptGrp(d) || deptBig(d); if (g) names[g] = 1; });
+  openModal('<h3>🗂 ตั้งกลุ่มแผนกใหญ่</h3>' +
+    '<div class="small muted">พิมพ์ชื่อกลุ่มให้แต่ละแผนก (แผนกที่ชื่อกลุ่มเดียวกันจะรวมกัน) · เว้นว่าง = รวมอัตโนมัติตามชื่อ (ตัดรหัสหน้า) · ใช้ร่วมทุกเครื่อง</div>' +
+    '<div class="dgrp-bulk"><input id="dgBulk" class="field" list="dgNames" placeholder="ชื่อกลุ่ม" autocomplete="off"><button type="button" class="btn small" id="dgBulkGo">ใส่ให้แผนกที่ติ๊ก</button></div>' +
+    '<datalist id="dgNames">' + Object.keys(names).sort().map(function (g) { return '<option value="' + esc(g) + '">'; }).join('') + '</datalist>' +
+    '<div class="dgrp-list">' + list.map(function (d, i) {
+      return '<label class="dgrp-row"><input type="checkbox" data-dgck="' + i + '"><span class="dgrp-n">' + esc(d) + '</span>' +
+        '<input class="field dgrp-in" data-dgi="' + i + '" list="dgNames" value="' + esc(deptGrp(d)) + '" placeholder="' + esc(deptBig(d)) + '" autocomplete="off"></label>';
+    }).join('') + '</div>' +
+    '<div class="actions"><button class="btn" id="dgCancel">ยกเลิก</button><button class="btn primary" id="dgSave">💾 บันทึก</button></div>');
+  $('dgCancel').onclick = closeModal;
+  $('dgBulkGo').onclick = function () {
+    var v = $('dgBulk').value.trim(), n = 0;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-dgck]'), function (c) { if (c.checked) { document.querySelector('[data-dgi="' + c.getAttribute('data-dgck') + '"]').value = v; c.checked = false; n++; } });
+    toast(n ? 'ใส่กลุ่มให้ ' + n + ' แผนก — กดบันทึก' : 'ยังไม่ได้ติ๊กแผนก', 2000);
+  };
+  $('dgSave').onclick = function () {
+    var by = {}, nCh = 0;
+    list.forEach(function (d, i) {
+      var v = document.querySelector('[data-dgi="' + i + '"]').value.trim().slice(0, 60);
+      if (v.toUpperCase() === deptBig(d).toUpperCase() && !deptGrp(d)) v = ''; // ตรงกับรวมอัตโนมัติอยู่แล้ว
+      if (v === deptGrp(d)) return;
+      (by[v] = by[v] || []).push(d.toUpperCase()); nCh++;
+    });
+    if (!nCh) { closeModal(); return; }
+    var pin = adminOn() ? ADMIN_PIN : ''; if (!pin) { toast('ต้องเข้าโหมดแอดมินก่อน (🔒 ที่หัวแอป)', 3000); return; } adminTouch();
+    this.disabled = true; var btn = this;
+    Object.keys(by).reduce(function (p, v) { return p.then(function () { return api('setHeights', 'dgrp', by[v], v, S.user || '', pin); }); }, Promise.resolve(null)).then(function (d) {
+      if (d) htApply(d); store('pda_tag_dbig', '1'); KD.tagDeptF = ''; closeModal(); beep(true); toast('🗂 บันทึกกลุ่มแผนก ' + nCh + ' แผนกแล้ว', 2500);
+      renderStockTags(); try { kdRefreshViews(); } catch (e) { /* ไม่อยู่หน้านี้ */ }
+    }, function (err) { beep(false); toast(err.message, 3500); btn.disabled = false; });
+  };
+}
 function tagDeptMapNow() { var rk = tagRoundKey(); return (KD.tagDepts && KD.tagDepts.rk === rk && KD.tagDepts.map) || {}; }
 function tagGridHtml(tags, open) {
   var rk = tagRoundKey(), rg = KD.tagRanges && KD.tagRanges.rk === rk ? KD.tagRanges.ranges : null, pk = tagPrevKey(), marks = (KD.count && KD.count.marks) || {}, marks2 = (KD.count && KD.count.marks2) || {}, locs = {}, i;
@@ -6851,7 +6893,8 @@ function tagGridHtml(tags, open) {
   var dBar = open && dKeys.length ? '<div class="tag-dfil small">แผนก: <button type="button" class="tag-chip' + (!dF ? ' on' : '') + '" data-tdf="">ทั้งหมด</button>' +
     dKeys.map(function (d) { var ns = Object.keys(dSub[d] || {}).length; return '<button type="button" class="tag-chip' + (dF === d ? ' on' : '') + '" data-tdf="' + esc(d) + '"' + (big && ns > 1 ? ' title="' + esc(Object.keys(dSub[d]).sort().join(', ')) + '"' : '') + '>' + esc(d) + ' (' + dCnt[d] + ')' + (big && ns > 1 ? ' <span class="muted">· ' + ns + ' แผนก</span>' : '') + '</button>'; }).join('') +
     (nNoD ? '<button type="button" class="tag-chip' + (dF === '-' ? ' on' : '') + '" data-tdf="-">ไม่ระบุ (' + nNoD + ')</button>' : '') +
-    ' <button type="button" class="tag-chip tag-dbig' + (big ? ' on' : '') + '" id="tagDBig" title="รวมแผนกที่ชื่อเดียวกัน (ตัดรหัสหน้าชื่อ) เป็นแผนกใหญ่">🗂 ' + (big ? 'แยกแผนกย่อย' : 'รวมเป็นแผนกใหญ่') + '</button></div>' : '';
+    ' <button type="button" class="tag-chip tag-dbig' + (big ? ' on' : '') + '" id="tagDBig" title="รวมแผนกที่ชื่อเดียวกัน (ตัดรหัสหน้าชื่อ) เป็นแผนกใหญ่">🗂 ' + (big ? 'แยกแผนกย่อย' : 'รวมเป็นแผนกใหญ่') + '</button>' +
+    (adminOn() && !KD.viewRound ? ' <button type="button" class="tag-chip" id="tagDGrp" title="แอดมินเลือกเองว่าแผนกไหนอยู่กลุ่มใหญ่ไหน">✏️ ตั้งกลุ่มแผนก</button>' : '') + '</div>' : '';
   return '<div class="small tag-sum">ผังกอง/พาเลท · 🟢 ตรง(จบ) <b>' + done + '</b> · 🔁 ต้องนับซ้ำ <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · 🏷 แปะแล้วยังไม่นับ <b>' + nAct + '</b> · ⬜ ยังไม่แปะ <b>' + none + '</b>' + (open ? ' <span class="muted">(สีเหมือนผังช่อง: เขียว = ตรงกัน · น้ำเงิน/ส้ม/แดง/ม่วง = นับครั้งที่ 1/2/3/4+ ยังไม่ตรง ต้องนับซ้ำ · ตัวเลข = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ · กด 🏢 เลือกกอง แล้วกดค้างลาก = เลือกหลายกองเพื่อกำหนดแผนก)</span>' : '') + '</div>' + wBar + dBar + (open ? '<div class="tag-grid' + (sel ? ' tag-selmode' : '') + '" id="tagGrid">' + tiles + '</div>' : '');
 }
 // ✏️ แก้รูปก่อนแนบ: วงด้วยนิ้ว / ขีดเส้น (แดง เหลือง น้ำเงิน) + ข้อความบนรูป → คืน Promise<{file, text}|null> (null = ยกเลิก)
@@ -7117,6 +7160,7 @@ function renderStockTags0() {
   $('stkTagT').onclick = function () { store('pda_stk_tag', open ? '0' : '1'); renderStockTags(); };
   if ($('tagPrevTgl')) $('tagPrevTgl').onclick = function () { tagPrevToggle(this.getAttribute('data-on') === '1'); };
   Array.prototype.forEach.call(el.querySelectorAll('[data-tdf]'), function (b) { b.onclick = function () { KD.tagDeptF = b.getAttribute('data-tdf'); renderStockTags(); }; });
+  if ($('tagDGrp')) $('tagDGrp').onclick = deptGrpEdit;
   if ($('tagDBig')) $('tagDBig').onclick = function () { store('pda_tag_dbig', deptBigOn() ? '' : '1'); KD.tagDeptF = ''; renderStockTags(); try { kdRefreshViews(); } catch (e) { /* ไม่อยู่หน้านี้ */ } };
   if (open && !KD.viewRound && $('tagGrid')) tagSelWire(el); else Array.prototype.forEach.call(el.querySelectorAll('[data-tagno]'), function (b) { b.onclick = function () { startCountCell(b.getAttribute('data-tagno')); }; });
   if (!open || KD.viewRound) return;

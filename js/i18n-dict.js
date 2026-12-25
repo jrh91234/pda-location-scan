@@ -9805,4 +9805,12 @@ window.I18N_DICT = {
 "🧭 อ่านเข็มทิศไม่ได้ — เครื่องนี้อาจไม่มีเซนเซอร์ทิศ": ["🧭 Can't read the compass — this device may lack a heading sensor","🧭 无法读取指南针 — 此设备可能没有方向传感器"],
 // ---- audit: whole-phrase entries for leftover UI strings ----
 "ไม่นับพาเลทว่างที่ยังไม่ระบุแผนก": ["excluding empty piles with no department","不计未指定部门的空托盘"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"🗂 ตั้งกลุ่มแผนกใหญ่": ["🗂 Set department groups","🗂 设置部门大组"],
+"✏️ ตั้งกลุ่มแผนก": ["✏️ Set dept groups","✏️ 设置部门组"],
+"พิมพ์ชื่อกลุ่มให้แต่ละแผนก (แผนกที่ชื่อกลุ่มเดียวกันจะรวมกัน) · เว้นว่าง = รวมอัตโนมัติตามชื่อ (ตัดรหัสหน้า) · ใช้ร่วมทุกเครื่อง": ["Type a group name for each department (same group name = merged) · blank = auto-merge by name (code prefix removed) · shared by all devices","为每个部门输入组名（组名相同即合并）· 留空 = 按名称自动合并（去掉前缀编码）· 所有设备共用"],
+"ชื่อกลุ่ม": ["Group name","组名"],
+"ใส่ให้แผนกที่ติ๊ก": ["Apply to ticked","应用到已勾选"],
+"ยังไม่ได้ติ๊กแผนก": ["No department ticked","未勾选部门"],
+"แอดมินเลือกเองว่าแผนกไหนอยู่กลุ่มใหญ่ไหน": ["Admin chooses which group each department belongs to","管理员自行选择各部门所属大组"],
 };
