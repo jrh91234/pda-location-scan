@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-0857'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-0919'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -10885,7 +10885,13 @@ function kdConfirmEmpty(loc, pass, go) {
 }
 // หน้าสแกน: Kingdee บอกว่าช่องนี้มีอะไร → ติ๊กเมื่อสแกนเจอ
 function renderKdLoc() {
+  // วาดใหม่ทุกครั้งที่ซิงก์ → จำตำแหน่งเลื่อนของกล่องตารางในช่องไว้ แล้วคืนให้ + ปรับความสูงกล่องทันที (ไม่ให้หน้าจอเด้ง)
+  var kl = $('kdLoc'), sc = kl ? Array.prototype.map.call(kl.querySelectorAll('.kd-scroll'), function (b) { return [b.scrollTop, b.scrollLeft]; }) : [];
   renderKdLoc0();
+  if (kl) {
+    kdPassFit();
+    Array.prototype.forEach.call(kl.querySelectorAll('.kd-scroll'), function (b, i) { if (sc[i]) { b.scrollTop = sc[i][0]; b.scrollLeft = sc[i][1]; } });
+  }
   kdDoneApply();
   stkSameNoteApply();
   var el = $('kdLoc'); if (el && el.parentNode) noteLocBar(el, isStockScan() ? S.location : '');
