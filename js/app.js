@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1231'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1235'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6791,7 +6791,7 @@ function deptBigOn() { return store('pda_tag_dbig') === '1'; }
 function deptGrp(d) { var m = HT.dgrps || {}; return m[String(d || '').trim().toUpperCase()] || ''; }
 function deptKey(d) { return d && deptBigOn() ? (deptGrp(d) || deptBig(d)) : d; }
 function deptGrpEdit() {
-  if (!adminOn()) { toast('ต้องเข้าโหมดแอดมินก่อน (🔒 ที่หัวแอป)', 3000); return; }
+  if (!adminOn()) { adminAsk(function () { setTimeout(deptGrpEdit, 50); }); return; } // ยังไม่ได้เข้าโหมดแอดมิน → ขอรหัสก่อน แล้วเปิดต่อ
   var dm = tagDeptMapNow(), seen = {}, list = [];
   Object.keys(dm).forEach(function (l) { var d = String(dm[l] || '').trim(); if (d && !seen[d.toUpperCase()]) { seen[d.toUpperCase()] = 1; list.push(d); } });
   Object.keys(HT.dgrps || {}).forEach(function (k) { if (!seen[k]) { seen[k] = 1; list.push(k); } }); // กลุ่มที่ตั้งไว้ของแผนกที่ไม่มีกองแล้ว
@@ -6894,7 +6894,7 @@ function tagGridHtml(tags, open) {
     dKeys.map(function (d) { var ns = Object.keys(dSub[d] || {}).length; return '<button type="button" class="tag-chip' + (dF === d ? ' on' : '') + '" data-tdf="' + esc(d) + '"' + (big && ns > 1 ? ' title="' + esc(Object.keys(dSub[d]).sort().join(', ')) + '"' : '') + '>' + esc(d) + ' (' + dCnt[d] + ')' + (big && ns > 1 ? ' <span class="muted">· ' + ns + ' แผนก</span>' : '') + '</button>'; }).join('') +
     (nNoD ? '<button type="button" class="tag-chip' + (dF === '-' ? ' on' : '') + '" data-tdf="-">ไม่ระบุ (' + nNoD + ')</button>' : '') +
     ' <button type="button" class="tag-chip tag-dbig' + (big ? ' on' : '') + '" id="tagDBig" title="รวมแผนกที่ชื่อเดียวกัน (ตัดรหัสหน้าชื่อ) เป็นแผนกใหญ่">🗂 ' + (big ? 'แยกแผนกย่อย' : 'รวมเป็นแผนกใหญ่') + '</button>' +
-    (adminOn() && !KD.viewRound ? ' <button type="button" class="tag-chip" id="tagDGrp" title="แอดมินเลือกเองว่าแผนกไหนอยู่กลุ่มใหญ่ไหน">✏️ ตั้งกลุ่มแผนก</button>' : '') + '</div>' : '';
+    (!KD.viewRound ? ' <button type="button" class="tag-chip" id="tagDGrp" title="แอดมินเลือกเองว่าแผนกไหนอยู่กลุ่มใหญ่ไหน">✏️ ตั้งกลุ่มแผนก</button>' : '') + '</div>' : '';
   return '<div class="small tag-sum">ผังกอง/พาเลท · 🟢 ตรง(จบ) <b>' + done + '</b> · 🔁 ต้องนับซ้ำ <b>' + bad + '</b> · 🔵 กำลังนับ <b>' + prog + '</b> · 🏷 แปะแล้วยังไม่นับ <b>' + nAct + '</b> · ⬜ ยังไม่แปะ <b>' + none + '</b>' + (open ? ' <span class="muted">(สีเหมือนผังช่อง: เขียว = ตรงกัน · น้ำเงิน/ส้ม/แดง/ม่วง = นับครั้งที่ 1/2/3/4+ ยังไม่ตรง ต้องนับซ้ำ · ตัวเลข = ครั้งที่นับ · แตะเพื่อนับ/ดูต่อ · กด 🏢 เลือกกอง แล้วกดค้างลาก = เลือกหลายกองเพื่อกำหนดแผนก)</span>' : '') + '</div>' + wBar + dBar + (open ? '<div class="tag-grid' + (sel ? ' tag-selmode' : '') + '" id="tagGrid">' + tiles + '</div>' : '');
 }
 // ✏️ แก้รูปก่อนแนบ: วงด้วยนิ้ว / ขีดเส้น (แดง เหลือง น้ำเงิน) + ข้อความบนรูป → คืน Promise<{file, text}|null> (null = ยกเลิก)
