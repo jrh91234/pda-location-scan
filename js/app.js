@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1111'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1148'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -857,14 +857,17 @@ function lotPkgConfirm(loc, d, list, onOk) {
     'บันทึกต่อ (คนละสินค้า)', onOk);
 }
 
+// นับสต๊อก: เทียบซ้ำเฉพาะรอบนับปัจจุบัน (ไม่เทียบกับรอบนับที่แล้ว) + ครั้งที่นับเดียวกัน
+function curRoundStart() { return (KD.count && KD.count.round && KD.count.round.start) || ''; }
+function sameRound(r) { var rs = curRoundStart(); return !rs || r.round_start == null || String(r.round_start || '') === rs; }
 function findSavedDuplicate(qr) {
   var stMode = isStockScan(), curPass = stMode ? kdCurrentPass(S.location) : 1;
   var list = activeRecent();
   var hit = list.filter(function (r) {
-    return r.qr_raw === qr && (r.status === 'pending' || r.status === 'saved') && (!stMode || (r.count_pass || 1) === curPass);
+    return r.qr_raw === qr && (r.status === 'pending' || r.status === 'saved') && (!stMode || ((r.count_pass || 1) === curPass && sameRound(r)));
   })[0];
   if (hit) return hit;
-  if (stMode && KD.countItems && KD.countItems.length) {
+  if (stMode && KD.countItems && KD.countItems.length && !KD.viewRound && (!curRoundStart() || !KD.countItemsRound || KD.countItemsRound === curRoundStart())) {
     var row = KD.countItems.filter(function (r) { return r[9] === qr && (r[10] || 1) === curPass; })[0];
     if (row) return { scan_id: row[8] || '', location: row[0], part_code: row[1], lot_no: row[2], scanned_at: row[3], qty: row[4], unit: row[5], scanned_by: row[6], status: 'saved', qr_raw: row[9], count_pass: row[10] || 1 };
   }
@@ -1841,7 +1844,7 @@ function draftDup(d) {
   var stMode = isStockScan(), curPass = stMode ? kdCurrentPass(S.location) : 1;
   if (d.dupOk) return null; // ผู้สแกนยืนยันแล้ว (2 รอบ) ว่าเป็นคนละกล่อง ป้ายเหมือนกัน → บันทึกชุดซ้ำได้
   var localPending = activeRecent().filter(function (r) {
-    return r.qr_raw === d.qr_raw && r.status === 'pending' && (!stMode || (r.count_pass || 1) === curPass);
+    return r.qr_raw === d.qr_raw && r.status === 'pending' && (!stMode || ((r.count_pass || 1) === curPass && sameRound(r)));
   })[0];
   if (localPending) return localPending;
   if (!stMode && d.dupChecked) return d.dup || null;
