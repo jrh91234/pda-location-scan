@@ -57,8 +57,40 @@ function noteRowHtml(x) {
       : own ? '<div class="small muted">รอคนอื่นตรวจ</div>'
       : hid ? '<div class="small muted">🔒 ดูข้อความได้เมื่อช่องนี้นับจบ หรือเข้าโหมดแอดมิน</div>'
       : '<button type="button" class="btn small" data-nchk="' + esc(it.id) + '">✔ ตรวจแล้ว</button>' +
-        (x.texts.indexOf('ไม่มี Lot') >= 0 && !String(it.lot || '').trim() ? ' <button type="button" class="btn small" data-lfid="' + esc(it.id) + '">📷 เติม Lot</button>' : '')) + '</div>';
+        (x.texts.indexOf('ไม่มี Lot') >= 0 && !String(it.lot || '').trim() ? ' <button type="button" class="btn small" data-lfid="' + esc(it.id) + '">📷 เติม Lot</button>' : '')) +
+    (adminOn() && !KD.viewRound && !it.pending ? ' <button type="button" class="linkbtn" data-nedit="' + esc(it.id) + '">✏️ แก้หมายเหตุ (แอดมิน)</button>' : '') + '</div>';
 }
+// ✏️ แอดมินแก้หมายเหตุของรายการนับ (ของใครก็ได้) · ผลตรวจเดิมจะกลายเป็น "รอตรวจใหม่" เพราะข้อความเปลี่ยน
+function noteAdminEdit(id) {
+  if (!S.user) { openUserModal(); return; }
+  if (!adminOn()) { toast('ต้องเข้าโหมดแอดมินก่อน', 3000); return; }
+  var it = stockAllRawItems().filter(function (x) { return x.id === id; })[0];
+  if (!it) { toast('ไม่พบรายการนี้ (อาจถูกลบแล้ว)', 3000); return; }
+  var np = noteParts(it.nt), sp = remarkSplit(np.remark), sel = sp.sel;
+  openModal('<h3>✏️ แก้หมายเหตุ (แอดมิน)</h3><div class="muted small">' + esc(it.part) + (it.lot ? ' · Lot ' + esc(it.lot) : '') + ' @ ' + esc(virtName(it.loc)) + ' · 👤 ' + esc(it.by || '-') + ' · ครั้งที่ ' + (it.pass || 1) + '</div>' +
+    '<label class="small">หมายเหตุ (เลือกได้หลายข้อ · ไม่เลือก = ไม่มีหมายเหตุ)</label>' + remarkChipsHtml(sel, sp.other, 'nae') +
+    '<label class="small">ข้อความอื่นที่ติดมากับรายการ (แก้/ลบได้)</label><input id="naeRest" class="field" maxlength="200" autocomplete="off" value="' + esc(np.rest) + '">' +
+    '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="mOk">บันทึก</button></div>');
+  remarkChipsBind('nae', sel);
+  $('mCancel').onclick = closeModal;
+  $('mOk').onclick = function () {
+    var rm = remarkJoin(sel, $('naeTxt').value);
+    if (rm === null) { beep(false); toast('เลือก "อื่นๆ" แล้ว กรุณาพิมพ์หมายเหตุ', 3000); $('naeTxt').focus(); return; }
+    var note = [rm, $('naeRest').value.trim()].filter(function (x) { return x && String(x).trim(); }).join(' · ');
+    if (note === String(it.nt || '')) { closeModal(); return; }
+    var b = this; b.disabled = true;
+    api('updateCountNote', id, note, S.user, ADMIN_PIN).then(function () {
+      (KD.countItemsRaw || []).concat(KD.countItems || []).forEach(function (r) { if (String(r[8]) === id) r[13] = note; });
+      S.countRecent.forEach(function (r) { if (r.scan_id === id) r.note = note; }); saveCountRecent();
+      kdCompute.key = null; closeModal(); toast('แก้หมายเหตุแล้ว', 1800);
+      try { loadCountScans(true); kdRefreshViews(); } catch (e) { /* ไม่อยู่หน้านับ */ }
+    }, function (err) { b.disabled = false; beep(false); toast(err.message, 4000); });
+  };
+}
+document.addEventListener('click', function (e) {
+  var b = e.target && e.target.closest && e.target.closest('[data-nedit]');
+  if (b) { e.preventDefault(); e.stopPropagation(); noteAdminEdit(b.getAttribute('data-nedit')); }
+}, true); // capture: บางการ์ดหยุด event ก่อนถึง document
 function noteSorted(list) { return list.slice().sort(function (a, b) { return (a.chk ? 1 : 0) - (b.chk ? 1 : 0) || (a.it.at < b.it.at ? 1 : -1); }); }
 function noteFind(id) {
   var idx = noteIndex(), hit = null;

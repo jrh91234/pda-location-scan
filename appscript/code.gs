@@ -3057,7 +3057,7 @@ function fillCountLot(scanId, o, by, pin) {
 }
 
 /** แก้หมายเหตุของรายการนับ — เฉพาะเจ้าของรายการ (คนที่นับ) เท่านั้น */
-function updateCountNote(scanId, note, by) {
+function updateCountNote(scanId, note, by, pin) {
   by = clean_(by, 60);
   if (!by) throw new Error('กรุณาระบุชื่อผู้แก้ไข');
   const lock = LockService.getScriptLock();
@@ -3067,7 +3067,9 @@ function updateCountNote(scanId, note, by) {
     const hit = readCountScans_(sh).find(function (r) { return String(r.scan_id) === String(scanId); });
     if (!hit) throw new Error('ไม่พบรายการนับนี้');
     if (String(hit.status) === 'deleted') throw new Error('รายการนี้ถูกลบแล้ว');
-    if (String(hit.scanned_by || '').trim().toLowerCase() !== by.toLowerCase()) throw new Error('แก้ได้เฉพาะรายการที่ตัวเองนับ (' + String(hit.scanned_by || '-') + ')');
+    const isAdm = pin != null && pin !== '' && String(pin) === COUNT_ADMIN_PIN; // แอดมินแก้หมายเหตุของทุกคนได้
+    if (pin != null && pin !== '' && !isAdm) throw new Error('รหัสแอดมินไม่ถูกต้อง');
+    if (!isAdm && String(hit.scanned_by || '').trim().toLowerCase() !== by.toLowerCase()) throw new Error('แก้ได้เฉพาะรายการที่ตัวเองนับ (' + String(hit.scanned_by || '-') + ')');
     note = clean_(note, 300);
     dirtyRows_.push(hit._row);
     sh.getRange(hit._row, COUNT_SCANS_HEADERS.indexOf('note') + 1).setValue(note);
