@@ -1955,3 +1955,7 @@ body.sdb-tv .sp-pass { font-size: 16px; }
 
 .sdb-t .sdb-seal { color: #64748b; background: #f1f5f9; }
 .sdb-t .sdb-sdiff { background: #f8fafc; border-left: 1px dashed #cbd5e1; }
+.sdb-t th.sdb-sortable { cursor: pointer; user-select: none; }
+.sdb-t th.sdb-sortable .sdb-arw { opacity: .45; font-size: .85em; }
+.sdb-t th.sdb-sortable.on { color: #4338ca; }
+.sdb-t th.sdb-sortable.on .sdb-arw { opacity: 1; }
