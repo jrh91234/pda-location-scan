@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1735'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1759'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -1370,7 +1370,7 @@ function flushCount(manual) {
     results.forEach(function (res) {
       var r = S.countRecent.filter(function (x) { return x.scan_id === res.scan_id; })[0]; if (!r) return;
       if (res.result === 'saved' || res.result === 'exists') {
-        r.status = 'saved'; delete r.error;
+        r.status = 'saved'; r.savedAt = Date.now(); delete r.error;
         if (res.pass && res.pass_from) { r.count_pass = res.pass; movedPass.push(r.location + ' → ครั้งที่ ' + res.pass); }
       }
       else if (res.result === 'duplicate') { r.status = 'duplicate'; r.existing = res.existing; dupCount++; }
@@ -6464,6 +6464,7 @@ function countDelFilter(list) {
 function countItemsSet(list) { KD.countItemsRaw = list; KD.countItems = countDelFilter(list); }
 function countMarkDeleted(ids) {
   var now = Date.now(); (ids || []).forEach(function (id) { if (id) KD.delIds[String(id)] = now; });
+  var hit = 0; S.countRecent.forEach(function (r) { if (r.status === 'saved' && KD.delIds[r.scan_id]) { r.status = 'deleted'; hit++; } }); if (hit) saveCountRecent(); // สำเนาในเครื่องของรายการที่ลบ
   var raw = KD.countItemsRaw || KD.countItems || [];
   KD.countItems = raw.filter(function (r) { return !KD.delIds[String(r[8] || '')]; }); // ยังไม่ล้าง delIds จนกว่าเซิร์ฟเวอร์ตามทัน
   kdCompute.key = null;
@@ -6722,6 +6723,8 @@ function stockAllRawItems() {
     var p = Math.max(1, Number(r.count_pass) || 1);
     if (r.status === 'saved' && seenKey[r.location + '|' + part + '|' + lot + '|' + at + '|' + p]) return;
     if (r.status === 'saved' && !KD.countItemsLoadedAt) return;
+    // บันทึกแล้วแต่ไม่อยู่ในข้อมูลเซิร์ฟเวอร์ที่โหลดหลังบันทึกเกิน 3 นาที (พ้นช่วงแคช) → ถูกลบ/ย้ายรอบไปแล้ว ไม่ต้องแสดงสำเนาในเครื่อง
+    if (r.status === 'saved' && (KD.delIds[r.scan_id] || KD.countItemsLoadedAt - (r.savedAt || Date.parse(r.scanned_at) || 0) > 180000)) return;
     all.push({ loc: r.location, part: part, lot: lot, at: at, qty: r.qty, unit: kdUnitOf(part) || r.unit, unitLbl: r.unit, by: String(r.scanned_by || ''), qr: String(r.qr_raw || ''), pkg: String(r.pkg_ref || ''), pending: r.status === 'pending', pass: p, id: String(r.scan_id || ''), nph: (r.photos || []).length, gps: String(r.gps || ''), f: kdNoteFormula(r.note), nt: String(r.note || '').replace(/นับ\s*[0-9.]+(?:\s*[×x*+]\s*[0-9.]+)+/g, '').split('·').map(function (x) { return x.trim(); }).filter(String).join(' · ') });
   });
   return all.filter(function (it) { return !locLocked(it.loc); }); // ช่องที่ล็อก (ไม่มีจริงแล้ว) → ซ่อนยอดเดิมที่ค้างอยู่ (ไม่ลบข้อมูลบนเซิร์ฟเวอร์)
