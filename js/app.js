@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-0720'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-0727'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -517,11 +517,13 @@ function renderLoc() {
   var mv = S.moveMode && !isStockScan();
   el.innerHTML = S.location
     ? '<div class="loc-label">' + (mv ? '📍 ปลายทาง (ย้ายไปที่)' : 'Location ปัจจุบัน') + '</div><div class="loc-code">' + esc(S.location) + '</div>' +
-      '<button class="btn" id="btnLoc">' + (mv ? 'เปลี่ยนปลายทาง' : 'เปลี่ยน Location') + '</button>'
+      '<button class="btn" id="btnLoc">' + (mv ? 'เปลี่ยนปลายทาง' : 'เปลี่ยน Location') + '</button>' +
+      (isStockScan() ? ' <button class="btn" id="btnLocMap">📍 ดูตำแหน่ง' + (isTagLoc(S.location) ? 'พาเลท' : '') + '</button>' : '')
     : '<div class="loc-label warn-text">' + (mv ? 'ยังไม่ได้เลือกปลายทาง' : 'ยังไม่ได้เลือก Location') + '</div><div class="loc-hint">สแกน QR ของ Location ' + (mv ? 'ที่จะย้ายไป' : '') + 'หรือกดเลือก</div>' +
       '<button class="btn primary" id="btnLoc">' + (mv ? 'เลือกปลายทาง' : 'เลือก Location') + '</button>';
   el.className = 'loc-card' + (S.location ? '' : ' empty');
   $('btnLoc').onclick = openLocationPicker;
+  if ($('btnLocMap')) $('btnLocMap').onclick = function () { openGpsMap(S.location); };
   renderKdLoc();
 }
 
@@ -6965,7 +6967,7 @@ function renderStockTags() {
     (open && !KD.viewRound ? '<div class="small muted">ของที่ไม่มีช่องบนชั้นวาง: แปะป้ายเลข + QR ที่กอง/พาเลท แล้วสแกนป้าย (หรือพิมพ์เลข) → สแกน/ใส่จำนวนของในกองนั้น · ใช้กติการอบนับและคนละคนเหมือนช่องปกติ</div>' +
       tagPrevBarHtml() +
       '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="tagNo" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="สแกน / พิมพ์ เลขกอง"></div>' +
-      '<button class="btn primary" id="tagGo">นับกองนี้</button><button class="btn" id="tagCam" title="สแกนด้วยกล้อง">📸</button></div>' +
+      '<button class="btn primary" id="tagGo">นับกองนี้</button><button class="btn" id="tagCam" title="สแกนด้วยกล้อง">📸</button><button class="btn" id="tagMap" title="แผนที่ตำแหน่งกอง/พาเลท">🗺</button></div>' +
       '<div class="kd-loc"><div class="small"><b>🏷 สแกนตอนแปะป้าย (Active)</b> — สแกนป้ายหนึ่งครั้งตอนแปะ เพื่อให้รู้ว่าเลขนี้ถูกใช้แล้วแต่ยังไม่ได้นับ <span class="muted">(ไม่ใช่การนับ)</span></div>' +
         '<div class="kdf-bar"><div class="ac-wrap kdf-wrap"><input id="tagAct" class="field" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="สแกนป้ายที่แปะ (ต่อเนื่อง)"></div><button class="btn" id="tagActCam" title="สแกนด้วยกล้อง">📸</button></div>' +
         '<div class="small muted" id="tagActInfo"></div></div>' +
@@ -6981,6 +6983,7 @@ function renderStockTags() {
   $('tagGo').onclick = function () { go($('tagNo').value); };
   $('tagNo').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(this.value); } });
   $('tagCam').onclick = function () { openCameraScanner(function (raw) { go(checkScan(raw).text || raw); }); };
+  if ($('tagMap')) $('tagMap').onclick = function () { openGpsMap(null, 'tag'); };
   $('tagPrint').onclick = openTagPrint;
   function actInfo() {
     var m0 = (KD.tagActive && KD.tagActive.rk === tagRoundKey() && KD.tagActive.map) || {}, m = {}, pk = tagPrevKey();
@@ -8779,7 +8782,7 @@ function renderKdRound() {
           STK ? '<button class="btn small" id="stkAccBtn">👤 สรุปคนนับผิด</button>' : '']) +
         (STK && r && !KD.viewRound ? g('หลังนับ', ['<button class="btn small" id="kdAdjust">📑 ใบปรับยอด</button>', '<button class="btn small" id="kdXferAll">📥 โอนยอดเข้าผัง</button>', '<button class="btn small" id="kdXferUndo">↩ กู้คืนที่ถูกเอาออก</button>']) : '') +
         (STK ? g('Public area', ['<button class="btn small" id="kdTagBtn">🏷️ กอง / พาเลท</button>', KD.viewRound ? '' : '<button class="btn small" id="kdTagPrint">🖨️ พิมพ์ป้ายกอง</button>', r && !KD.viewRound ? '<button class="btn small" id="kdTagVoid">🧹 ล้างป้ายที่ไม่ได้ใช้ (แอดมิน)</button>' : '']) : '') +
-        (STK ? g('แสดงผล', ['<button type="button" class="btn small stk-helpbtn" id="stkHelpBtn"></button>', '<button type="button" class="btn small" id="stkTvBtn">📺 โหมด TV</button>']) : '') +
+        (STK ? g('แสดงผล', ['<button type="button" class="btn small" id="stkGpsMap">🗺 แผนที่พิกัด</button>', '<button type="button" class="btn small stk-helpbtn" id="stkHelpBtn"></button>', '<button type="button" class="btn small" id="stkTvBtn">📺 โหมด TV</button>']) : '') +
         '</div>';
     })();
   if ($('kdRoundBtn')) $('kdRoundBtn').onclick = openKdRound;
@@ -8791,6 +8794,7 @@ function renderKdRound() {
   if ($('kdStkReport')) $('kdStkReport').onclick = function () { openStkReport(); };
   if ($('kdTagPrint')) $('kdTagPrint').onclick = openTagPrint;
   if ($('kdTagVoid')) $('kdTagVoid').onclick = function () { openTagVoid(); };
+  if ($('stkGpsMap')) $('stkGpsMap').onclick = function () { openGpsMap(); };
   if ($('kdTagBtn')) $('kdTagBtn').onclick = function () { // เปิดการ์ดกอง/พาเลท แล้วเลื่อนไปหา (อยู่ล่างแผงซ้าย)
     store('pda_stk_tag', '1'); renderStockTags();
     var c = $('stkTagCard'); if (c) { c.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(function () { if ($('tagNo')) $('tagNo').focus(); }, 400); }
@@ -10027,9 +10031,11 @@ function openKdCellModal(code) {
       (!STV ? '' : b && b.marked && (b.stage === 'recount' || !b.marked2) ? '<button class="btn primary" id="kdMark2" data-done="1">✔ นับซ้ำเสร็จ (' + esc(kdPassText(kdCurrentPass(code))) + ')</button>' : '') +
       (STV && b && b.marked2 ? '<button class="btn" id="kdMark2u">ยกเลิกนับซ้ำครั้งล่าสุด</button>' : '') +
       (!STV || (b && b.marked2) ? '' : '<button class="btn ' + (b && b.marked ? '' : 'primary') + '" id="kdMark">' + (b && b.marked ? 'ยกเลิก "นับรอบแรก"' : '✔ นับรอบแรกเสร็จ') + '</button>') +
+      (STV ? '<button class="btn" id="cellGps">📍 ดูตำแหน่ง</button>' : '') +
       '<button class="btn" id="cellUse">' + (STV && b && b.stage === 'recount' ? '🔁 ไปนับซ้ำ (' + esc(kdPassText(kdCurrentPass(code))) + ')' : '📍 ไปนับช่องนี้') + '</button><button class="btn" id="mCancel">ปิด</button></div>');
   $('mCancel').onclick = closeModal;
   noteBind($('cellNotes'), function () { openKdCellModal(code); });
+  if ($('cellGps')) $('cellGps').onclick = function () { closeModal(); openGpsMap(code); };
   if (!STV) { loadKdHist(code); if (!kdOnly()) kdRowPhotos(code); }
   $('cellUse').onclick = function () { if (kdRoundEnded()) toast('👁 ดูช่อง ' + code + ' ได้อย่างเดียว — จบรอบนับแล้ว', 4000); else if (kdSameCounter(code)) toast('👁 ดูช่อง ' + code + ' ได้อย่างเดียว — คุณนับครั้งก่อนแล้ว บันทึกไม่ได้', 4000); S.location = code; store('pda_loc', code); setBackTo(STV ? 'stock' : ''); closeModal(); S.view = 'scan'; render(); toast('ตั้ง Location เป็น ' + code); };
   function mark(btn, done, pass, sure) {
@@ -12438,4 +12444,101 @@ function showUpdateBar() {
   b.innerHTML = '🔄 มีเวอร์ชันใหม่ (v' + esc(updateReady) + ') — แตะเพื่ออัปเดต';
   b.onclick = function () { if (S.syncing || S.photoSyncing) { toast('กำลังส่งข้อมูล รอสักครู่'); return; } doUpdateReload(); };
   document.body.appendChild(b);
+}
+
+// ===== 🗺 แผนที่พิกัด (โหมดนับสต๊อก): จุดของแต่ละช่อง / กองพาเลท จากพิกัด GPS ที่บันทึกตอนนับ =====
+// พิกัดต่อที่ = รายการที่แม่นยำที่สุด (± น้อยสุด) ของที่นั้น · กดจุด → ดูรายละเอียด / ไปนับ / เปิด Google Maps
+var LEAFLET_JS = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js', LEAFLET_CSS = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';
+var GMAP = { f: 'all', q: '', base: store('pda_gmap_base') || 'sat', map: null, layer: null, marks: {} };
+function gpsParse(g) { var m = String(g || '').match(/^(-?[\d.]+),(-?[\d.]+)(?:,±?(\d+(?:\.\d+)?))?/); return m ? { lat: Number(m[1]), lng: Number(m[2]), acc: m[3] ? Number(m[3]) : 9999 } : null; }
+function gpsPoints() {
+  var P = {};
+  stockAllRawItems().forEach(function (it) {
+    if (isTestUser(it.by)) return;
+    var e = P[it.loc] || (P[it.loc] = { loc: it.loc, items: [], g: null, at: '', by: {} });
+    e.items.push(it); e.by[it.by] = 1; if (String(it.at || '') > e.at) e.at = String(it.at || '');
+    var g = gpsParse(it.gps); if (g && (!e.g || g.acc < e.g.acc)) e.g = g;
+  });
+  return P;
+}
+function gpsKind(loc) { return isTagLoc(loc) ? 'tag' : isPubLoc(loc) ? 'pub' : 'bin'; }
+var GPS_KC = { tag: ['#f97316', '🏷 กอง/พาเลท'], bin: ['#2563eb', '📦 ช่องในคลัง'], pub: ['#9333ea', '📋 งาน Public'] };
+function gpsLocName(loc) { return isTagLoc(loc) ? 'กอง ' + tagNo(loc) : isPubLoc(loc) ? virtName(loc) : loc; }
+function gpsLoadLeaflet() {
+  if (!document.getElementById('leafletCss')) { var l = document.createElement('link'); l.id = 'leafletCss'; l.rel = 'stylesheet'; l.href = LEAFLET_CSS; document.head.appendChild(l); }
+  return loadScriptOnce(LEAFLET_JS);
+}
+function openGpsMap(focus, kind) {
+  if (focus) { GMAP.f = 'all'; GMAP.q = ''; } else if (kind) GMAP.f = kind;
+  var ov = $('gpsMapOv');
+  if (!ov) { ov = document.createElement('div'); ov.id = 'gpsMapOv'; ov.className = 'gmap-ov'; document.body.appendChild(ov); }
+  ov.innerHTML = '<div class="gmap-head"><button type="button" class="btn small" id="gmapX">← กลับ</button><b>🗺 แผนที่พิกัด (นับสต๊อก)</b>' +
+      '<button type="button" class="btn small" id="gmapBase">' + (GMAP.base === 'sat' ? '🗺 แผนที่ถนน' : '🛰 ดาวเทียม') + '</button></div>' +
+    '<div class="gmap-bar"><div class="kdp-chips" id="gmapChips"></div><input id="gmapQ" class="field" placeholder="ค้นหา ช่อง / เลขกอง / รหัส" value="' + esc(GMAP.q) + '" autocomplete="off"></div>' +
+    '<div class="gmap-info small muted" id="gmapInfo">กำลังโหลดแผนที่…</div><div id="gmapMap" class="gmap-map"></div>';
+  document.body.classList.add('gmap-on');
+  $('gmapX').onclick = closeGpsMap;
+  $('gmapBase').onclick = function () { GMAP.base = GMAP.base === 'sat' ? 'osm' : 'sat'; store('pda_gmap_base', GMAP.base); this.textContent = GMAP.base === 'sat' ? '🗺 แผนที่ถนน' : '🛰 ดาวเทียม'; gpsBaseLayer(); };
+  var qt = 0; $('gmapQ').oninput = function () { var v = this.value; clearTimeout(qt); qt = setTimeout(function () { GMAP.q = v.trim(); gpsDraw(); }, 200); };
+  gpsLoadLeaflet().then(function () {
+    if (!$('gmapMap')) return;
+    if (GMAP.map) { try { GMAP.map.remove(); } catch (e) { /* แผนที่เก่า */ } }
+    GMAP.map = L.map('gmapMap', { zoomControl: true, maxZoom: 21 }); GMAP.tiles = null; gpsBaseLayer();
+    GMAP.map.setView([13.75, 100.5], 6);
+    gpsDraw(focus, true);
+  }, function () { var i = $('gmapInfo'); if (i) i.innerHTML = '<span class="err-text">โหลดแผนที่ไม่ได้ (ต้องต่ออินเทอร์เน็ต)</span>'; });
+}
+function closeGpsMap() { var ov = $('gpsMapOv'); if (GMAP.map) { try { GMAP.map.remove(); } catch (e) { /* ปิดแล้ว */ } GMAP.map = null; } if (ov) ov.remove(); document.body.classList.remove('gmap-on'); }
+function gpsBaseLayer() {
+  if (!GMAP.map) return;
+  if (GMAP.tiles) GMAP.map.removeLayer(GMAP.tiles);
+  GMAP.tiles = GMAP.base === 'sat'
+    ? L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Imagery © Esri' })
+    : L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 21, maxNativeZoom: 19, attribution: '© OpenStreetMap' });
+  GMAP.tiles.addTo(GMAP.map);
+}
+function gpsDraw(focus, fit) {
+  if (!GMAP.map) return;
+  var P = gpsPoints(), all = Object.keys(P).map(function (k) { return P[k]; }), q = GMAP.q.toUpperCase();
+  var cnt = { all: 0, tag: 0, bin: 0, pub: 0 }, noG = { all: 0, tag: 0, bin: 0, pub: 0 };
+  all.forEach(function (e) { var k = gpsKind(e.loc); if (e.g) { cnt.all++; cnt[k]++; } else { noG.all++; noG[k]++; } });
+  $('gmapChips').innerHTML = [['all', 'ทั้งหมด'], ['tag', '🏷 กอง/พาเลท'], ['bin', '📦 ช่องในคลัง'], ['pub', '📋 งาน Public']].filter(function (x) { return x[0] === 'all' || cnt[x[0]] || noG[x[0]]; })
+    .map(function (x) { return '<button type="button" class="kda-chip' + (GMAP.f === x[0] ? ' on' : '') + '" data-gmf="' + x[0] + '">' + x[1] + ' ' + cnt[x[0]] + '</button>'; }).join('');
+  Array.prototype.forEach.call($('gmapChips').querySelectorAll('[data-gmf]'), function (b) { b.onclick = function () { GMAP.f = b.getAttribute('data-gmf'); gpsDraw(null, true); }; });
+  var list = all.filter(function (e) {
+    if (GMAP.f !== 'all' && gpsKind(e.loc) !== GMAP.f) return false;
+    if (q && (e.loc + ' ' + gpsLocName(e.loc) + ' ' + e.items.map(function (it) { return it.part; }).join(' ')).toUpperCase().indexOf(q) < 0) return false;
+    return true;
+  });
+  var shown = list.filter(function (e) { return e.g; });
+  if (GMAP.layer) GMAP.map.removeLayer(GMAP.layer);
+  GMAP.layer = L.layerGroup().addTo(GMAP.map); GMAP.marks = {};
+  shown.forEach(function (e) {
+    var k = gpsKind(e.loc), c = GPS_KC[k][0];
+    var m = L.circleMarker([e.g.lat, e.g.lng], { radius: k === 'tag' ? 9 : 7, color: '#fff', weight: 2, fillColor: c, fillOpacity: 0.9 })
+      .bindTooltip(esc(gpsLocName(e.loc)), { direction: 'top', offset: [0, -6] })
+      .bindPopup(function () { return gpsPopupHtml(e); }, { minWidth: 220 });
+    if (e.g.acc < 9999 && e.g.acc > 15) L.circle([e.g.lat, e.g.lng], { radius: Math.min(e.g.acc, 150), color: c, weight: 1, fillOpacity: 0.06, interactive: false }).addTo(GMAP.layer);
+    m.addTo(GMAP.layer); GMAP.marks[e.loc] = m;
+  });
+  var miss = list.length - shown.length;
+  $('gmapInfo').innerHTML = 'แสดง <b>' + shown.length + '</b> ที่' + (miss ? ' · ยังไม่มีพิกัด ' + miss + ' ที่ (นับก่อนเปิดบันทึก GPS / เครื่องไม่มี GPS)' : '') +
+    ' · <span style="color:' + GPS_KC.tag[0] + '">●</span> กอง/พาเลท <span style="color:' + GPS_KC.bin[0] + '">●</span> ช่อง <span style="color:' + GPS_KC.pub[0] + '">●</span> งาน Public';
+  if (focus) {
+    var fm = GMAP.marks[focus];
+    if (fm) { GMAP.map.setView(fm.getLatLng(), 20); fm.openPopup(); return; }
+    toast('📍 ' + gpsLocName(focus) + ' ยังไม่มีพิกัด GPS — บันทึกยอดนับที่นั่นด้วยเครื่องที่เปิด GPS ก่อน', 4500);
+  }
+  if (fit && shown.length) GMAP.map.fitBounds(L.latLngBounds(shown.map(function (e) { return [e.g.lat, e.g.lng]; })).pad(0.2), { maxZoom: 20 });
+}
+function gpsPopupHtml(e) {
+  var k = gpsKind(e.loc), url = 'https://www.google.com/maps?q=' + e.g.lat.toFixed(6) + ',' + e.g.lng.toFixed(6);
+  var div = document.createElement('div'); div.className = 'gmap-pop';
+  div.innerHTML = '<div><b>' + esc(gpsLocName(e.loc)) + '</b> <span class="small muted">' + GPS_KC[k][1] + '</span>' + (k === 'tag' ? tagDeptTag(e.loc) : '') + '</div>' +
+    '<div class="small">นับแล้ว <b>' + esc(findQtyText(e.items)) + '</b> · ' + e.items.length + ' รายการ</div>' +
+    '<div class="small muted">' + esc(Object.keys(e.by).join(', ')) + ' · ล่าสุด ' + esc(String(e.at).slice(0, 16)) + '</div>' +
+    '<div class="small muted">📍 ' + e.g.lat.toFixed(6) + ', ' + e.g.lng.toFixed(6) + (e.g.acc < 9999 ? ' (±' + Math.round(e.g.acc) + ' ม.)' : '') + '</div>' +
+    '<div class="gmap-act"><button type="button" class="btn small primary" data-gmgo="1">' + (k === 'tag' ? '🏷 เปิดกองนี้' : '📍 เปิดช่องนี้') + '</button><a class="btn small" href="' + url + '" target="_blank" rel="noopener">Google Maps</a></div>';
+  div.querySelector('[data-gmgo]').onclick = function () { closeGpsMap(); if (isVirtLoc(e.loc)) startCountCell(e.loc); else { mapGotoCell(e.loc); setTimeout(function () { openKdCell(e.loc); }, 400); } };
+  return div;
 }

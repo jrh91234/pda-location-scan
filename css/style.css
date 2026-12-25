@@ -1893,3 +1893,16 @@ button.mp-loc:hover { background: #cfe0fa; }
 .cy-card.hit { border-color: var(--green); box-shadow: 0 0 0 2px var(--green); }
 .cy-sub { flex-wrap: wrap; justify-content: flex-end; gap: 0 16px; }
 .cy-fi { font-size: 14px; margin: 6px 0; } .cy-fi.warn, .cy-fi.ok { border-radius: 8px; padding: 6px 10px; } .cy-fi.warn { background: var(--amber-soft); color: #7a4a00; } .cy-fi.ok { background: var(--green-soft); color: #14532d; }
+
+/* ===== แผนที่พิกัด GPS (นับสต๊อก) ===== */
+.gmap-ov { position: fixed; inset: 0; z-index: 9000; background: #fff; display: flex; flex-direction: column; }
+body.gmap-on { overflow: hidden; }
+.gmap-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid #e5e7eb; }
+.gmap-head b { flex: 1; font-size: 15px; }
+.gmap-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; }
+.gmap-bar .field { flex: 1; min-width: 160px; margin: 0; }
+.gmap-info { padding: 0 10px 6px; }
+.gmap-map { flex: 1; min-height: 200px; }
+.gmap-pop { font-family: inherit; line-height: 1.45; }
+.gmap-act { display: flex; gap: 6px; margin-top: 6px; }
+.gmap-act a.btn { text-decoration: none; }
