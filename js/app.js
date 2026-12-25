@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1221'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1227'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -9353,7 +9353,7 @@ function renderKdSummary(x) {
 }
 // กอง/พาเลท (ป้าย TAG-) ที่ Active แล้วหรือเริ่มนับแล้ว → นับรวมในความคืบหน้า (กติกาเดียวกับผังกอง/พาเลท)
 function tagProgStats() {
-  var out = { n: 0, done: 0, ok: 0, bad: 0, prog: 0, todo: 0, list: [] }, rk = tagRoundKey(); if (!rk) return out;
+  var out = { n: 0, done: 0, ok: 0, bad: 0, prog: 0, todo: 0, p1: 0, p1prog: 0, p2: 0, p2prog: 0, list: [] }, rk = tagRoundKey(); if (!rk) return out;
   var pk = tagPrevKey(), marks = (KD.count && KD.count.marks) || {}, marks2 = (KD.count && KD.count.marks2) || {}, adopt = (KD.count && KD.count.adopt) || {};
   var act0 = (KD.tagActive && KD.tagActive.rk === rk && KD.tagActive.map) || {}, locs = {}, tags = tagCompute(), PP = {}, lotMode = KD.mode === 'lot';
   // ฐาน = ป้ายเลขที่ปริ้นออกในรอบนี้ (+ ชุดป้ายรอบก่อนที่ใช้ต่อ) · บวกกองที่ Active/นับแล้วแต่ไม่อยู่ในทะเบียน (ป้ายเก่า/พิมพ์เอง)
@@ -9379,6 +9379,10 @@ function tagProgStats() {
     var t = tags[l], m2 = marks2[l], rd = marks[l] ? 1 + (Array.isArray(m2) ? m2.length : 0) : 0, mp = 0, e = { loc: l, doneN: 0, need: 1 };
     if (t) t.items.forEach(function (it) { if (it.pass > mp) mp = it.pass; });
     out.n++;
+    // แยกตามครั้งที่นับ: นับ 1 / นับ 2 (ยึดยอดแล้ว = จบทั้งสองครั้ง)
+    var adp = !!(adopt[l] && adopt[l][0]), hasP2 = t && t.items.some(function (it) { return it.pass >= 2; });
+    if (adp || rd >= 1) out.p1++; else if (t && t.n) out.p1prog++;
+    if (adp || rd >= 2) out.p2++; else if (rd === 1 && hasP2) out.p2prog++;
     if (adopt[l] && adopt[l][0]) { out.done++; out.ok++; e.doneN = Math.max(rd, 1); e.need = e.doneN; e.st = 'ok'; }
     else if (rd && rd >= mp) {
       var okm = false, pq; for (pq = 1; pq < rd; pq++) if (sameP((PP[l] || {})[pq], (PP[l] || {})[rd])) okm = true;
@@ -9544,6 +9548,12 @@ function stkProgHtml(x, opt) {
     '</div>' +
     (T.n ? spHero('tag', '🏷 กอง/พาเลท (ตามป้ายที่ปริ้น)', T.done, T.prog, T.n, T.ok, 'กอง',
       '<div class="sp-chips">' + (T.bad ? '<span class="sp-chip rc">ต้องนับซ้ำ <b>' + T.bad + '</b></span>' : '') + '</div>' +
+      [[1, T.p1, T.p1prog], [2, T.p2, T.p2prog]].map(function (a) {
+        var d = a[1] * 100 / T.n, pr = a[2] * 100 / T.n;
+        return '<div class="sp-pass"><div class="sp-pass-h"><b>นับ ' + a[0] + '</b> เสร็จ <b>' + f(a[1]) + '</b> / ' + f(T.n) + ' · ' + Math.floor(d) + '%' +
+          (a[2] ? ' <span class="muted">· กำลังนับ ' + f(a[2]) + '</span>' : '') + '</div>' +
+          '<div class="sp-bar"><i class="done' + (a[0] === 2 ? ' p2' : '') + '" style="width:' + d + '%"></i><i class="prog" style="width:' + pr + '%"></i></div></div>';
+      }).join('') +
       '<div class="small muted sp-tagbase">' + (T.reg ? '🖨 ป้ายที่ปริ้น <b>' + f(T.printed) + '</b> ใบ' + (T.extra ? ' + นอกทะเบียน (ป้ายเก่า/พิมพ์เอง) ' + f(T.extra) + ' กอง' : '') : 'กำลังโหลดทะเบียนป้ายที่ปริ้น…') +
         (T.skipEmpty ? ' · ไม่นับพาเลทว่างที่ยังไม่ระบุแผนก <b>' + f(T.skipEmpty) + '</b> กอง' : '') + '</div>' + tagDeptBreakHtml(T)) : '') +
     (T.n ? '<div class="sp-all">รวมทั้งหมด (คลัง + กอง/พาเลท) นับเสร็จ <b>' + f(nDone) + '</b> / ' + f(TOT) + ' · <b>' + dPct + '%</b> · ตรง(จบ) ' + f(nOk) + ' (' + okPct + '%)</div>' : '') +

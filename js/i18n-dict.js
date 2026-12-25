@@ -9813,4 +9813,6 @@ window.I18N_DICT = {
 "ใส่ให้แผนกที่ติ๊ก": ["Apply to ticked","应用到已勾选"],
 "ยังไม่ได้ติ๊กแผนก": ["No department ticked","未勾选部门"],
 "แอดมินเลือกเองว่าแผนกไหนอยู่กลุ่มใหญ่ไหน": ["Admin chooses which group each department belongs to","管理员自行选择各部门所属大组"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"· กำลังนับ": ["· counting","· 盘点中"],
 };

@@ -1940,3 +1940,8 @@ body.gmap-on { overflow: hidden; }
 .dgrp-row { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-bottom: 1px solid #f1f5f9; }
 .dgrp-n { flex: 1; min-width: 0; font-size: 14px; }
 .dgrp-in { flex: 0 0 46%; width: auto !important; min-width: 0; padding: 6px 8px; }
+/* ความคืบหน้ากอง/พาเลท แยก นับ 1 / นับ 2 */
+.sp-pass { margin-top: 6px; font-size: 13px; }
+.sp-pass .sp-bar { margin: 3px 0 2px; height: 6px; }
+.sp-bar i.done.p2 { background: #7c3aed; }
+body.sdb-tv .sp-pass { font-size: 16px; }
