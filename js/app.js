@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1815'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1820'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -10396,28 +10396,43 @@ function tagImpStart(tg) {
   tagImpFind(tg).then(function (f) {
     if (S.location !== dest || tok !== TAGIMP.tok) return;
     if (!f || !f.items.length) { closeModal(); beep(false); setMsg('err', '❌ ไม่พบยอดนับของ <b>' + esc(virtName(tg)) + '</b> ในรอบก่อน'); toast('ไม่พบยอดนับของ ' + virtName(tg) + ' ในรอบก่อน', 3500); return; }
+    // เช็คซ้ำก่อนดึง: QR เดิมของกล่องเหล่านี้มีอยู่แล้วในรอบนี้หรือยัง (ครั้งเดียวกันนับซ้ำไม่ได้ · เซิร์ฟเวอร์ก็จะปัดทิ้ง)
+    var qOf = function (r, i) { return String(r[9] || '') || 'IMPORT|' + tg + '|' + (r[8] || i); }, want = {}, pNow = kdCurrentPass(dest), hits = {}, skip = {};
+    f.items.forEach(function (r, i) { want[qOf(r, i)] = 1; });
+    stockAllRawItems().forEach(function (it) {
+      if (!want[it.qr]) return;
+      var hk = virtName(it.loc) + ' · ครั้งที่ ' + it.pass; hits[hk] = (hits[hk] || 0) + 1;
+      if (it.pass === pNow) skip[it.qr] = 1;
+    });
+    var items = f.items.filter(function (r, i) { return !skip[qOf(r, i)]; }), nSkip = f.items.length - items.length;
+    var dupHtml = Object.keys(hits).length ? '<div class="msg err">⚠ <b>เคยดึง/สแกนกล่องเหล่านี้แล้วในรอบนี้</b>: ' + Object.keys(hits).map(function (k) { return esc(k) + ' (' + hits[k] + ' รายการ)'; }).join(', ') +
+      (nSkip ? '<br>ข้าม ' + nSkip + ' รายการที่ซ้ำในครั้งที่ ' + pNow : '') + '</div>' : '';
+    if (!items.length) {
+      openModal('<h3>📥 ดึงซ้ำ</h3>' + dupHtml + '<p class="small">ทุกรายการของ <b>' + esc(virtName(tg)) + '</b> ถูกดึง/สแกนไว้แล้วในครั้งที่ ' + pNow + ' — ไม่มีอะไรให้ดึงเพิ่ม</p><div class="actions"><button class="btn" id="mCancel">ปิด</button></div>');
+      $('mCancel').onclick = closeModal; beep(false); return;
+    }
     var tot = {};
-    f.items.forEach(function (r) { var k = r[1] + (r[2] ? ' · Lot ' + r[2] : ''), q = kdNum(r[4]); var t = tot[k] || (tot[k] = { q: 0, u: r[5], n: 0, noq: 0 }); t.n++; if (q == null) t.noq++; else t.q += q; });
+    items.forEach(function (r) { var k = r[1] + (r[2] ? ' · Lot ' + r[2] : ''), q = kdNum(r[4]); var t = tot[k] || (tot[k] = { q: 0, u: r[5], n: 0, noq: 0 }); t.n++; if (q == null) t.noq++; else t.q += q; });
     var rn = f.round.name || f.round.start;
     openModal('<h3>📥 ดึงยอดนับจากรอบก่อน?</h3>' +
-      '<div class="msg">จาก <b>' + esc(virtName(tg)) + '</b> · รอบ ' + esc(rn) + ' · ครั้งที่ ' + f.pass + ' (' + f.items.length + ' รายการ)<br>→ ใส่เป็นยอดนับของ <span class="loc-pill">' + esc(virtName(dest)) + '</span> ครั้งที่ ' + kdCurrentPass(dest) + '</div>' +
+      '<div class="msg">จาก <b>' + esc(virtName(tg)) + '</b> · รอบ ' + esc(rn) + ' · ครั้งที่ ' + f.pass + ' (' + items.length + ' รายการ)<br>→ ใส่เป็นยอดนับของ <span class="loc-pill">' + esc(virtName(dest)) + '</span> ครั้งที่ ' + kdCurrentPass(dest) + '</div>' +
       '<div class="tagimp-list">' + Object.keys(tot).map(function (k) { var t = tot[k]; return '<div class="small">' + esc(k) + ' — <b>' + (t.noq === t.n ? 'ไม่มียอด' : esc(fmtQty(t.q, t.u))) + '</b>' + (t.n > 1 ? ' <span class="muted">(' + t.n + ' รายการ)</span>' : '') + '</div>'; }).join('') + '</div>' +
-      '<p class="small muted">รายการจะถูกบันทึกเป็นของคุณ (' + esc(S.user) + ') ในกองนี้ · ตรวจของจริงให้ตรงก่อนยืนยัน</p>' +
+      dupHtml + '<p class="small muted">รายการจะถูกบันทึกเป็นของคุณ (' + esc(S.user) + ') ในกองนี้ · ตรวจของจริงให้ตรงก่อนยืนยัน</p>' +
       '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="tiOk">📥 ยืนยันดึงข้อมูล</button></div>');
     $('mCancel').onclick = closeModal;
     $('tiOk').onclick = function () {
       if (S.location !== dest) { closeModal(); return; }
       var rs = (KD.count && KD.count.round) || {}, pass = kdCurrentPass(dest), now = Date.now(), note = 'ดึงจากนับรอบก่อน ' + virtName(tg) + ' (' + rn + ' ครั้งที่ ' + f.pass + ')';
-      f.items.slice().reverse().forEach(function (r, i) {
+      items.slice().reverse().forEach(function (r, i) {
         S.countRecent.unshift({
           scan_id: uid(), photos: [], round_start: rs.start || '', round_name: rs.name || '', count_pass: pass,
           scanned_at: new Date(now + i).toISOString(), location: dest,
-          qr_raw: String(r[9] || '') || 'IMPORT|' + tg + '|' + (r[8] || i), part_code: String(r[1] || ''), lot_no: String(r[2] || ''), qty: r[4] === '' || r[4] == null ? '' : Number(r[4]), unit: String(r[5] || ''), pkg_ref: itPkg({ qr: String(r[9] || '') }) || '',
+          qr_raw: qOf(r, f.items.indexOf(r)), part_code: String(r[1] || ''), lot_no: String(r[2] || ''), qty: r[4] === '' || r[4] == null ? '' : Number(r[4]), unit: String(r[5] || ''), pkg_ref: itPkg({ qr: String(r[9] || '') }) || '',
           scanned_by: S.user, device: S.device, status: 'pending', gps: (countGpsStart(), countGpsText()), gpsNeed: countGpsText() ? '' : 1, note: note
         });
       });
       saveCountRecent(); closeModal(); kdCompute.key = null;
-      beep(true); setMsg('ok', '📥 ดึงยอด ' + f.items.length + ' รายการจาก <b>' + esc(virtName(tg)) + '</b> มาที่ <b>' + esc(virtName(dest)) + '</b> แล้ว');
+      beep(true); setMsg('ok', '📥 ดึงยอด ' + items.length + ' รายการจาก <b>' + esc(virtName(tg)) + '</b> มาที่ <b>' + esc(virtName(dest)) + '</b> แล้ว');
       refreshScanParts(); flushCount(); focusScan();
     };
   }, function (err) { if (tok !== TAGIMP.tok) return; closeModal(); beep(false); setMsg('err', '❌ ดึงข้อมูลรอบก่อนไม่ได้: ' + esc(err.message)); toast('ดึงข้อมูลรอบก่อนไม่ได้: ' + err.message, 3500); });
