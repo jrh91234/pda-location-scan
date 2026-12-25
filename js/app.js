@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1235'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1246'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -11679,7 +11679,7 @@ function exportStockCount(rg) {
       Object.keys(g.keys).sort().forEach(function (k) {
         var y = g.keys[k], info = bomInfo(y.part) || {}, fin = y.pm[useP];
         var row = {
-          'เลขกอง': tagNo(loc), 'แผนก': tdm[loc] || '', 'รอบป้าย': tagRoundText(tagKeyOf(loc)) || '(ป้ายเก่า)', 'สถานะกอง': st,
+          'เลขกอง': tagNo(loc), 'แผนก': tdm[loc] || '', 'กลุ่มแผนก': tdm[loc] ? (deptGrp(tdm[loc]) || deptBig(tdm[loc])) : '', 'รอบป้าย': tagRoundText(tagKeyOf(loc)) || '(ป้ายเก่า)', 'สถานะกอง': st,
           'หมายเหตุ (การตัดสินใจ)': ad && ad[0] ? 'ยอดนี้อ้างอิงจากการตัดสินใจของแอดมิน: ยึดยอดครั้งที่ ' + ad[0] + ' · ตัดสินใจโดย ' + (ad[2] || '-') + (ad[1] ? ' · ' + String(ad[1]).slice(0, 16) : '') : '',
           'รหัสสินค้า': y.part, 'ชื่อ': info.name || '', 'Spec': info.spec || '', 'Lot': Object.keys(y.lots).join(', '), 'สถานะ Report (Kingdee)': rptStatusLots(y.part, Object.keys(y.lots))[0], 'เลข Report': rptStatusLots(y.part, Object.keys(y.lots))[1], 'Pkg (ที่นับได้)': tagPkgOf(loc, y.part, y.lots),
           'ยอดนับ (สรุป)': fin && fin.hasQty ? fin.q : '', 'หน่วย': y.unit
@@ -11697,7 +11697,7 @@ function exportStockCount(rg) {
       });
     });
     if (tagRows.length) {
-      var wtg = XLSX.utils.json_to_sheet(tagRows), ctg = [10, 14, 14, 26, 30, 16, 28, 18, 14, 16, 12, 8];
+      var wtg = XLSX.utils.json_to_sheet(tagRows), ctg = [10, 14, 16, 14, 26, 30, 16, 28, 18, 14, 16, 12, 8];
       for (var tp = 1; tp <= tMax; tp++) ctg.push(14, 12, 18, 18);
       ctg = rptAfterLot(tagRows, ctg); wtg = XLSX.utils.json_to_sheet(tagRows);
       wtg['!cols'] = ctg.map(function (w) { return { wch: w }; });
@@ -11705,9 +11705,9 @@ function exportStockCount(rg) {
     }
     var tagScanRows = rawR.filter(function (it) { return isTagLoc(it.loc); }).sort(function (a, b) { return a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : (a.pass - b.pass) || (a.at < b.at ? -1 : 1); }).map(function (it) {
       var bi = bomInfo(it.part) || {};
-      return rptExtra({ 'เลขกอง': tagNo(it.loc), 'รอบป้าย': tagRoundText((it.loc.match(/^TAG-(\d{10})-/) || [])[1]) || '(ป้ายเก่า)', 'ครั้งที่นับ': it.pass || 1, 'รหัสสินค้า': it.part, 'ชื่อ': bi.name || '', 'Spec': bi.spec || '', 'Lot': it.lot, 'Pkg': itPkg(it), 'จำนวน': it.qty, 'หน่วย': it.unit, 'คนนับ': it.by, 'เวลานับ': it.at, 'หมายเหตุ': it.nt || '', 'หมายเหตุ (การตัดสินใจ)': (function () { var ad = ((KD.count && KD.count.adopt) || {})[it.loc]; return ad ? (ad[0] === (it.pass || 1) ? '📌 ' : '') + 'ยอดอ้างอิงจากการตัดสินใจของแอดมิน: ยึดครั้งที่ ' + ad[0] + ' · ตัดสินใจโดย ' + (ad[2] || '-') : ''; })(), 'สถานะ Report (Kingdee)': rptStatus(it.part, it.lot)[0], 'เลข Report': rptStatus(it.part, it.lot)[1], 'พิกัด GPS': gpsShow(it.gps), 'แผนที่ (GPS)': gpsMapUrl(it.gps) }, it.part, [it.lot]);
+      return rptExtra({ 'เลขกอง': tagNo(it.loc), 'แผนก': tdm[it.loc] || '', 'กลุ่มแผนก': tdm[it.loc] ? (deptGrp(tdm[it.loc]) || deptBig(tdm[it.loc])) : '', 'รอบป้าย': tagRoundText((it.loc.match(/^TAG-(\d{10})-/) || [])[1]) || '(ป้ายเก่า)', 'ครั้งที่นับ': it.pass || 1, 'รหัสสินค้า': it.part, 'ชื่อ': bi.name || '', 'Spec': bi.spec || '', 'Lot': it.lot, 'Pkg': itPkg(it), 'จำนวน': it.qty, 'หน่วย': it.unit, 'คนนับ': it.by, 'เวลานับ': it.at, 'หมายเหตุ': it.nt || '', 'หมายเหตุ (การตัดสินใจ)': (function () { var ad = ((KD.count && KD.count.adopt) || {})[it.loc]; return ad ? (ad[0] === (it.pass || 1) ? '📌 ' : '') + 'ยอดอ้างอิงจากการตัดสินใจของแอดมิน: ยึดครั้งที่ ' + ad[0] + ' · ตัดสินใจโดย ' + (ad[2] || '-') : ''; })(), 'สถานะ Report (Kingdee)': rptStatus(it.part, it.lot)[0], 'เลข Report': rptStatus(it.part, it.lot)[1], 'พิกัด GPS': gpsShow(it.gps), 'แผนที่ (GPS)': gpsMapUrl(it.gps) }, it.part, [it.lot]);
     });
-    if (tagScanRows.length) { var cwt = rptAfterLot(tagScanRows, [10, 16, 10, 16, 28, 18, 14, 12, 10, 8, 16, 18, 30, 50]); var wt = XLSX.utils.json_to_sheet(tagScanRows); wt['!cols'] = cwt.map(function (w) { return { wch: w }; }); XLSX.utils.book_append_sheet(wb, wt, 'กอง-พาเลท (รายการสแกน)'); }
+    if (tagScanRows.length) { var cwt = rptAfterLot(tagScanRows, [10, 14, 16, 16, 10, 16, 28, 18, 14, 12, 10, 8, 16, 18, 30, 50]); var wt = XLSX.utils.json_to_sheet(tagScanRows); wt['!cols'] = cwt.map(function (w) { return { wch: w }; }); XLSX.utils.book_append_sheet(wb, wt, 'กอง-พาเลท (รายการสแกน)'); }
 
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
       ['ยอด Kingdee ณ', kdSnapText()],
