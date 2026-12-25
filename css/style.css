@@ -913,7 +913,7 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .tag-t.kd-rd-ok, .tag-t.kd-rd1, .tag-t.kd-rd2, .tag-t.kd-rd3, .tag-t.kd-rd4 { font-weight: 800; }
 
 /* หมายเหตุของคนนับ: มุมสีครอบมุมขวาบนของช่อง / กอง (ขอบขาวให้เห็นบนพื้นทุกสี) · เทา = ตรวจแล้ว */
-.ncap-ng { --nc: #e00000; } .ncap-qr { --nc: #f97316; } .ncap-pilot { --nc: #9333ea; } .ncap-other { --nc: #2563eb; } .ncap-done { --nc: #9ca3af; }
+.ncap-ng { --nc: #e00000; } .ncap-qr { --nc: #f97316; } .ncap-lot { --nc: #ca8a04; } .ncap-pilot { --nc: #9333ea; } .ncap-other { --nc: #2563eb; } .ncap-done { --nc: #9ca3af; }
 .ncap { position: absolute; top: 0; right: 0; width: 14px; height: 14px; border-top-right-radius: 3px; background: linear-gradient(to bottom left, var(--nc) 0 40%, #fff 41% 50%, transparent 51%); z-index: 2; pointer-events: none; }
 .tag-t .ncap { width: 15px; height: 15px; border-top-right-radius: 7px; }
 .tv-mode .cell .ncap { width: 20px; height: 20px; }
@@ -921,7 +921,7 @@ body.tv-mode .cell { min-width: 34px; height: 34px; font-size: 18px; }
 .note-btn { width: 100%; margin: 6px 0 4px; } .note-btn.has { border-color: #e00000; color: #b00000; font-weight: 700; }
 .note-lg { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 8px; }
 .note-loc { border: 1px solid var(--line, #d6dbe3); border-left: 6px solid #2563eb; border-radius: 8px; padding: 8px 10px; margin: 8px 0; background: #fff; color: #1f2937; text-align: left; }
-.note-loc.nk-ng { border-left-color: #e00000; } .note-loc.nk-qr { border-left-color: #f97316; } .note-loc.nk-pilot { border-left-color: #9333ea; } .note-loc.nk-done { border-left-color: #9ca3af; }
+.note-loc.nk-ng { border-left-color: #e00000; } .note-loc.nk-qr { border-left-color: #f97316; } .note-loc.nk-lot { border-left-color: #ca8a04; } .note-loc.nk-pilot { border-left-color: #9333ea; } .note-loc.nk-done { border-left-color: #9ca3af; }
 .note-row { padding: 7px 0; border-top: 1px solid #e5e7eb; overflow-wrap: anywhere; } .note-row.done { opacity: .75; } .note-row .btn { margin-top: 5px; } .note-ok { color: #15803d; }
 .note-grp { margin-top: 12px; } .note-go { border: 0; background: none; padding: 4px 0; font: inherit; color: #1d4ed8; cursor: pointer; }
 .note-res { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
@@ -1945,3 +1945,6 @@ body.gmap-on { overflow: hidden; }
 .sp-pass .sp-bar { margin: 3px 0 2px; height: 6px; }
 .sp-bar i.done.p2 { background: #7c3aed; }
 body.sdb-tv .sp-pass { font-size: 16px; }
+/* 🔁 เติม Lot ให้รายการเดิม */
+.lf-box .lf-list { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+.lf-box .lf-it { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: #fff; border-radius: 8px; padding: 6px 8px; }

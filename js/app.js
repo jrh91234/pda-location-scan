@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1300'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1323'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -590,7 +590,8 @@ function renderRecent() {
     if (stMode) {   // การ์ดนับสต๊อก: แสดงหมายเหตุ (remark) เสมอ + ปุ่มแก้ไขเมื่อเป็นรายการของตัวเอง
       var np = noteParts(r.note), mine = (r.status === 'pending' || r.status === 'saved') && S.user && String(r.scanned_by || '').trim().toLowerCase() === String(S.user).trim().toLowerCase();
       extra += '<div class="rmk-line"><span class="small">📝 หมายเหตุ: ' + (np.remark ? '<b>' + esc(np.remark) + '</b>' : '<span class="muted">— ไม่มี —</span>') + '</span>' +
-        (mine ? ' <button type="button" class="btn small" data-rmk="' + esc(r.scan_id) + '">✏️ แก้</button>' : '') + '</div>' +
+        (mine ? ' <button type="button" class="btn small" data-rmk="' + esc(r.scan_id) + '">✏️ แก้</button>' : '') +
+        ((r.status === 'pending' || r.status === 'saved') && !String(r.lot_no || '').trim() && r.part_code ? ' <button type="button" class="btn small" data-lfid="' + esc(r.scan_id) + '">📷 เติม Lot</button>' : '') + '</div>' +
         (np.rest ? '<div class="small muted">' + esc(np.rest) + '</div>' : '');
     } else if (r.note) extra += '<div class="small muted">📝 ' + esc(r.note) + '</div>';
     var canDelete = r.status !== 'deleted';
@@ -628,6 +629,9 @@ function renderRecent() {
   });
   Array.prototype.forEach.call(el.querySelectorAll('[data-rmk]'), function (b) {
     b.onclick = function () { editRecentRemark(b.getAttribute('data-rmk')); };
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-lfid]'), function (b) {
+    b.onclick = function () { lotFillStart(b.getAttribute('data-lfid')); };
   });
   bindTimelineLinks(el);
   Array.prototype.forEach.call(el.querySelectorAll('[data-loc-edit]'), function (b) {
@@ -893,7 +897,7 @@ function renderDraft() {
   var el = $('draft'); if (!el) return;
   var d = S.draft;
   if (!d) { el.innerHTML = ''; return; }
-  var dup = draftDup(d), pkgList = dup ? [] : draftSamePkg(d);
+  var dup = draftDup(d), pkgList = dup ? [] : draftSamePkg(d), lfList = dup || pkgList.length ? [] : lotFillCands(d);
   var checking = !d.dupChecked && !!apiUrl() && !dup;
   var ae = document.activeElement; renderDraft.noteFocus = ae && ae.id === 'dNote' ? [ae.selectionStart, ae.selectionEnd] : null; // วาดใหม่ระหว่างพิมพ์ → คืนโฟกัส
   if (S.moveMode && !isStockScan()) { renderMoveDraft(el, d, dup, checking); bindDraftNote(); return; }
@@ -923,6 +927,8 @@ function renderDraft() {
             '<button class="btn" id="dSplit">✂ แบ่งกล่อง / คนละกล่อง — บันทึกเพิ่ม</button>' +
             (pkgList.length === 1 ? '<button class="btn warn" id="dReplace">🔁 กล่องเดิม ป้ายใหม่ — แทนที่รายการที่ ' + esc(pkgList[0].location) + '</button>' : '') +
             '<button class="btn" id="dCancel3">ยกเลิก</button></div>'
+      : lfList.length
+        ? lotFillBoxHtml(d, lfList)
       : (S.location
         ? '<button class="btn primary save-btn" id="dSave">💾 บันทึก → ' + esc(S.location) + '</button>'
         : '<button class="btn warn save-btn" id="dPickLoc">📍 เลือก Location ก่อนบันทึก</button>') +
@@ -946,6 +952,14 @@ function renderDraft() {
   };
   if ($('dSave')) $('dSave').onclick = saveDraft;
   if ($('dCancel3')) $('dCancel3').onclick = $('dCancel').onclick;
+  if ($('dCancel4')) $('dCancel4').onclick = $('dCancel').onclick;
+  if ($('dLfSkip')) $('dLfSkip').onclick = function () { var d0 = S.draft; if (!d0) return; d0.lfSkip = true; setDraft(d0); setMsg('warn', '➕ บันทึกเป็นอีกกล่อง — กด <b>บันทึก</b>'); };
+  Array.prototype.forEach.call(document.querySelectorAll('#draft [data-lf]'), function (b) {
+    b.onclick = function () {
+      var d0 = S.draft, t = lotFillCands(d0).filter(function (x) { return x.id === b.getAttribute('data-lf'); })[0]; if (!d0 || !t) return;
+      lotFillConfirm(t, d0, function () { if (S.draft === d0) setDraft(null); setMsg('ok', '🔁 เติม Lot ' + esc(d0.lot_no) + ' ให้รายการเดิมแล้ว — สแกนรายการถัดไปได้เลย'); focusScan(); });
+    };
+  });
   if ($('dSplit')) $('dSplit').onclick = function () {
     if (!S.location) { openLocationPicker(); return; }
     S.draft.pkgChoice = 'split'; S.draft.pkgNote = 'คนละกล่อง/แบ่งกล่อง: Package เดียวกันอยู่ที่ ' + pkgList.map(function (r) { return r.location; }).join(', ');
@@ -1141,6 +1155,7 @@ function saveDraft() {
   if (oc) { beep(false); setMsg('err', kdPkgOtherMsg(oc, d)); return; }
   var dup = draftDup(d);
   if (dup) { beep(false); setMsg('err', dupMsg(dup)); return; }
+  if (lotFillCands(d).length) { beep(false); setMsg('warn', '⚠ มีรายการรหัสนี้ที่บันทึกไว้แบบไม่มี Lot — เลือก <b>เติม Lot ให้รายการเดิม</b> หรือ <b>คนละกล่อง</b>'); renderDraft(); return; }
   if (stMode && !d.sameOk) {
     var same = stkSameFor(S.location, d);
     if (same.length) {
@@ -1689,6 +1704,91 @@ function applyServerQty(rec) {
   if (r) { r.qty = rec.qty; r.unit = rec.unit; r.qty_original = rec.qty_original; r.edited_by = rec.edited_by; r.edited_at = rec.edited_at; saveActiveRecent(); }
   var rows = S.hist.data && S.hist.data.rows;
   if (rows) rows.forEach(function (x) { if (x.scan_id === rec.scan_id) Object.assign(x, rec, { photos: x.photos }); });
+}
+
+// ===== 🔁 เติม Lot ให้รายการที่บันทึกแบบไม่มี Lot (เจอ QR ทีหลัง) =====
+// t = รายการจาก stockAllRawItems() · p = ข้อมูลจาก QR (qr_raw, part_code, lot_no, qty, unit, pkg_ref)
+function lotFillCands(d) {
+  if (!d || !isStockScan() || d.lfSkip || !String(d.lot_no || '').trim() || !d.part_code || !S.location) return [];
+  var pass = kdCurrentPass(S.location), pc = String(d.part_code).toUpperCase();
+  return stockAllRawItems().filter(function (it) {
+    return it.loc === S.location && it.pass === pass && it.id && !String(it.lot || '').trim() && String(it.part || '').toUpperCase() === pc && !isTestUser(it.by);
+  }).slice(0, 5);
+}
+function lotFillBoxHtml(d, list) {
+  return '<div class="dup-box lf-box">🔁 <b>พบ ' + esc(d.part_code) + ' ที่บันทึกไว้แบบไม่มี Lot</b> ในช่องนี้ — QR นี้ (Lot ' + esc(d.lot_no) + ') คือกล่องเดียวกันหรือไม่?' +
+    '<div class="lf-list">' + list.map(function (t) {
+      return '<div class="lf-it"><span>' + (t.qty !== '' && t.qty != null ? esc(fmtQty(t.qty, t.unit)) : 'ไม่มียอด') + ' <span class="muted small">· ' + esc(t.by || '-') + ' · ' + esc(String(t.at || '').slice(5, 16)) + (t.pending ? ' · รอส่ง' : '') + '</span></span>' +
+        '<button type="button" class="btn small primary" data-lf="' + esc(t.id) + '">🔁 เติม Lot ให้รายการนี้</button></div>';
+    }).join('') + '</div></div>' +
+    '<div class="actions"><button class="btn" id="dLfSkip">➕ คนละกล่อง — บันทึกเพิ่ม</button><button class="btn" id="dCancel4">ยกเลิก</button></div>';
+}
+// ครั้งนั้นปิดแล้ว (มีครั้งถัดไป) หรือแอดมินยึดยอดช่องนี้แล้ว → ต้องเป็นแอดมิน
+function lotFillLocked(t) { var ad = ((KD.count && KD.count.adopt) || {})[t.loc]; return !!(ad && ad[0]) || (t.pass || 1) < kdCurrentPass(t.loc); }
+function lotFillConfirm(t, p, done) {
+  if (!S.user) { openUserModal(); return; }
+  if (lotFillLocked(t) && !adminOn()) { adminAsk(function () { setTimeout(function () { lotFillConfirm(t, p, done); }, 50); }); return; }
+  if (String(p.part_code || '').toUpperCase() !== String(t.part || '').toUpperCase()) { beep(false); toast('รหัสใน QR (' + (p.part_code || '-') + ') ไม่ตรงกับรายการ (' + t.part + ')', 3500); return; }
+  if (!String(p.lot_no || '').trim()) { beep(false); toast('QR นี้ไม่มีเลข Lot', 3000); return; }
+  var dupQ = stockAllRawItems().filter(function (x) { return x.id !== t.id && x.qr === p.qr_raw && x.pass === t.pass; })[0];
+  if (dupQ) { beep(false); toast('QR นี้บันทึกแล้วที่ ' + virtName(dupQ.loc) + ' (' + (dupQ.by || '-') + ')', 3500); return; }
+  var qOld = t.qty, qNew = p.qty, diff = qNew !== '' && qNew != null && qOld !== '' && qOld != null && !kdQtyEq(Number(qOld), Number(qNew));
+  openModal('<h3>🔁 เติม Lot ให้รายการเดิม</h3>' +
+    '<div class="msg"><b>' + esc(t.part) + '</b> @ <span class="loc-pill">' + esc(virtName(t.loc)) + '</span> · ครั้งที่ ' + (t.pass || 1) + '<br>' +
+      'Lot: <b>' + esc(p.lot_no) + '</b>' + (p.pkg_ref ? ' · Pkg <b>' + esc(p.pkg_ref) + '</b>' : '') + '<br>' +
+      '<span class="small">ยอดเดิม ' + (qOld !== '' && qOld != null ? esc(fmtQty(qOld, t.unit)) : '-') + ' · คนนับ ' + esc(t.by || '-') + '</span></div>' +
+    (diff ? '<div class="msg warn small">⚠ ยอดใน QR = <b>' + esc(fmtQty(qNew, p.unit || t.unit)) + '</b> ไม่ตรงกับยอดที่นับไว้ — เลือกว่าจะใช้ยอดไหน</div>' : '') +
+    '<div class="small muted">หมายเหตุ "ไม่มี Lot"' + (p.qr_raw ? ' / "ไม่มี QR code"' : '') + ' จะถูกลบออก · บันทึกประวัติการเติมไว้</div>' +
+    '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button>' +
+      (diff ? '<button class="btn" id="lfQr">ใช้ยอด QR ' + esc(fmtQty(qNew, p.unit || t.unit)) + '</button>' : '') +
+      '<button class="btn primary" id="lfOk">' + (diff ? 'ใช้ยอดเดิม ' + esc(fmtQty(qOld, t.unit)) : '🔁 เติม Lot') + '</button></div>');
+  $('mCancel').onclick = closeModal;
+  function go(useQr, btn) {
+    btn.disabled = true;
+    lotFillApply(t, p, useQr).then(function () { closeModal(); beep(true); toast('🔁 เติม Lot ' + p.lot_no + ' แล้ว', 2500); if (done) done(); },
+      function (err) { beep(false); toast(err.message, 4000); btn.disabled = false; });
+  }
+  $('lfOk').onclick = function () { go(false, this); };
+  if ($('lfQr')) $('lfQr').onclick = function () { go(true, this); };
+}
+function lotFillNote(note, hasQr) {
+  return String(note || '').split(' · ').map(function (x) { return x.trim(); }).filter(function (x) { return x && x !== 'ไม่มี Lot' && !(hasQr && x === 'ไม่มี QR code'); }).join(' · ');
+}
+function lotFillApply(t, p, useQr) {
+  var r = S.countRecent.filter(function (x) { return x.scan_id === t.id; })[0];
+  function local(rec) {
+    if (!r) return;
+    r.lot_no = rec ? rec.lot_no : p.lot_no; if (p.qr_raw) r.qr_raw = p.qr_raw; if (p.pkg_ref) r.pkg_ref = p.pkg_ref;
+    if (rec) { r.qty = rec.qty; r.note = rec.note; r.edited_by = rec.edited_by; r.edited_at = rec.edited_at; }
+    else { if (useQr) r.qty = p.qty; r.note = lotFillNote(r.note, !!p.qr_raw); }
+    saveCountRecent();
+  }
+  if (r && r.status === 'pending') { local(null); kdCompute.key = null; refreshScanParts(); try { kdRefreshViews(); } catch (e) { /* ไม่อยู่หน้านี้ */ } return Promise.resolve(); }
+  if (S.countSyncing && r && r.status !== 'saved') return Promise.reject(new Error('กำลังส่งข้อมูล รอสักครู่แล้วลองใหม่'));
+  return api('fillCountLot', t.id, { part: t.part, lot: p.lot_no, qr: p.qr_raw || '', pkg: p.pkg_ref || '', qty: useQr ? p.qty : '' }, S.user, adminOn() ? ADMIN_PIN : '').then(function (rec) {
+    local(rec); kdCompute.key = null; loadCountScans(true); refreshScanParts(); try { kdRefreshViews(); } catch (e) { /* ไม่อยู่หน้านี้ */ }
+  });
+}
+// ปุ่ม 📷 เติม Lot: สแกน QR ของกล่องนี้ (เครื่อง PDA ยิงเข้าช่อง หรือเปิดกล้อง)
+function lotFillStart(id) {
+  var t = stockAllRawItems().filter(function (x) { return x.id === id; })[0];
+  if (!t) { toast('ไม่พบรายการนี้', 2500); return; }
+  if (String(t.lot || '').trim()) { toast('รายการนี้มี Lot แล้ว', 2500); return; }
+  if (!S.user) { openUserModal(); return; }
+  openModal('<h3>📷 เติม Lot จาก QR</h3><div class="msg small"><b>' + esc(t.part) + '</b> @ <span class="loc-pill">' + esc(virtName(t.loc)) + '</span> · ' +
+      (t.qty !== '' && t.qty != null ? esc(fmtQty(t.qty, t.unit)) : 'ไม่มียอด') + ' · ' + esc(t.by || '-') + '</div>' +
+    '<label>สแกน QR ของกล่องนี้</label><input id="lfIn" class="field" autocomplete="off" placeholder="ยิงเครื่องสแกน / วางข้อความ QR แล้วกด Enter">' +
+    '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn" id="lfCam">📷 เปิดกล้อง</button><button class="btn primary" id="lfGo">ตกลง</button></div>');
+  $('mCancel').onclick = closeModal;
+  function use(raw) {
+    var c = checkScan(raw); if (!c.text) return;
+    if (c.error) { beep(false); toast(c.error, 3500); return; }
+    lotFillConfirm(t, parseQr(c.text));
+  }
+  $('lfGo').onclick = function () { use($('lfIn').value); };
+  $('lfIn').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); use($('lfIn').value); } });
+  $('lfCam').onclick = function () { openCameraScanner(use); };
+  setTimeout(function () { if ($('lfIn')) $('lfIn').focus(); }, 60);
 }
 
 function editRecentQty(id) {
@@ -9551,16 +9651,20 @@ function stkProgHtml(x, opt) {
       tile('ok', '🟢', s.match, 'ตรง') + tile('diff', '🟡', s.diff, 'ไม่ตรง') + tile('miss', '🔴', s.missing, 'หาไม่เจอ') + tile('extra', '🟣', s.extra, 'เกิน') +
       (s.recount || s.fixed ? '<div class="sp-rcbar">🔁 ต้องนับซ้ำ <b>' + f(s.recount) + '</b> ช่อง<span class="sp-rcok">นับซ้ำจนตรงแล้ว <b>' + f(s.fixed) + '</b></span></div>' : '') +
     '</div>' +
+    // Dashboard: วงแหวน นับ 1 / นับ 2 ของกอง/พาเลท อยู่เหนือกรอบของตัวเอง (เหมือนวงแหวนคลัง)
+    (T.n && opt.ringOut ? '<div class="sdb-sec sdb-sec-ring sp-tag-rings"><div class="sp-rings">' + [[1, T.p1, T.p1prog, ''], [2, T.p2, T.p2prog, 'sp-ring-r2']].map(function (a) {
+      return '<div class="sp-rwrap">' + spRing(a[1], a[2], T.n, 'นับ ' + a[0], a[3]) + '<div class="sp-rcap"><b>' + f(a[1]) + '</b> / ' + f(T.n) + '</div></div>';
+    }).join('') + '</div></div>' : '') +
     (T.n ? spHero('tag', '🏷 กอง/พาเลท (ตามป้ายที่ปริ้น)', T.done, T.prog, T.n, T.ok, 'กอง',
       '<div class="sp-chips">' + (T.bad ? '<span class="sp-chip rc">ต้องนับซ้ำ <b>' + T.bad + '</b></span>' : '') + '</div>' +
-      [[1, T.p1, T.p1prog], [2, T.p2, T.p2prog]].map(function (a) {
+      (opt.ringOut ? [] : [[1, T.p1, T.p1prog], [2, T.p2, T.p2prog]]).map(function (a) {
         var d = a[1] * 100 / T.n, pr = a[2] * 100 / T.n;
         return '<div class="sp-pass"><div class="sp-pass-h"><b>นับ ' + a[0] + '</b> เสร็จ <b>' + f(a[1]) + '</b> / ' + f(T.n) + ' · ' + Math.floor(d) + '%' +
           (a[2] ? ' <span class="muted">· กำลังนับ ' + f(a[2]) + '</span>' : '') + '</div>' +
           '<div class="sp-bar"><i class="done' + (a[0] === 2 ? ' p2' : '') + '" style="width:' + d + '%"></i><i class="prog" style="width:' + pr + '%"></i></div></div>';
       }).join('') +
       '<div class="small muted sp-tagbase">' + (T.reg ? '🖨 ป้ายที่ปริ้น <b>' + f(T.printed) + '</b> ใบ' + (T.extra ? ' + นอกทะเบียน (ป้ายเก่า/พิมพ์เอง) ' + f(T.extra) + ' กอง' : '') : 'กำลังโหลดทะเบียนป้ายที่ปริ้น…') +
-        (T.skipEmpty ? ' · ไม่นับพาเลทว่างที่ยังไม่ระบุแผนก <b>' + f(T.skipEmpty) + '</b> กอง' : '') + '</div>' + tagDeptBreakHtml(T)) : '') +
+        (T.skipEmpty ? ' · ไม่นับพาเลทว่างที่ยังไม่ระบุแผนก <b>' + f(T.skipEmpty) + '</b> กอง' : '') + '</div>' + tagDeptBreakHtml(T), opt.ringOut) : '') +
     (T.n ? '<div class="sp-all">รวมทั้งหมด (คลัง + กอง/พาเลท) นับเสร็จ <b>' + f(nDone) + '</b> / ' + f(TOT) + ' · <b>' + dPct + '%</b> · ตรง(จบ) ' + f(nOk) + ' (' + okPct + '%)</div>' : '') +
     rdBox +
     etaHtml +

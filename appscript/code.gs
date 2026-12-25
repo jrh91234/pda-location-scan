@@ -22,7 +22,7 @@ const MAX_BATCH = 50;
 const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outScan: outScan, undoOut: undoOut, findLotPkgAt: findLotPkgAt, getOpenJobs: getOpenJobs, saveScans: saveScans, listScans: listScans, deleteScan: deleteScan, updateQty: updateQty, updateLocation: updateLocation, findByQr: findByQr, findSamePkg: findSamePkg, findPackage: findPackage, getScans: getScans, getTimeline: getTimeline, endCountRound: endCountRound, getCellHistory: getCellHistory, getPartPackages: getPartPackages, getLocationMap: getLocationMap, getScansSync: getScansSync, getLocationEvents: getLocationEvents,
   uploadPhoto: uploadPhoto, uploadPhotos: uploadPhotos, getPhoto: getPhoto, getScanPhotos: getScanPhotos, deletePhoto: deletePhoto,
   getCountState: getCountState, getCountSync: getCountSync, getTagActive: getTagActive, getPartKeywords: getPartKeywords, addPartKeywords: addPartKeywords, deletePartKeyword: deletePartKeyword, adminSplitPass: adminSplitPass, adminMoveLocPrefix: adminMoveLocPrefix, adminMoveCountScans: adminMoveCountScans, activateTag: activateTag, deactivateTag: deactivateTag, deactivateTags: deactivateTags, setTagActPhoto: setTagActPhoto, setCountAdopt: setCountAdopt, adminDeleteCountScans: adminDeleteCountScans, adminSetCountNotes: adminSetCountNotes, adminEditCountScans: adminEditCountScans, adminTransferCountToMap: adminTransferCountToMap, adminRestoreXferRemoved: adminRestoreXferRemoved, setCountRound: setCountRound, setRoundTagPrev: setRoundTagPrev, setRoundBlind: setRoundBlind, setRoundPhoto: setRoundPhoto, getCountRoundView: getCountRoundView, setCountBase: setCountBase, markBinCounted: markBinCounted, getKingdeeMoves: getKingdeeMoves, getBinAges: getBinAges, getLotFirstIn: getLotFirstIn, saveCountOut: saveCountOut, saveCountOuts: saveCountOuts, deleteCountOut: deleteCountOut, setRoundSpot: setRoundSpot, saveNoteCheck: saveNoteCheck,
-  saveCountScans: saveCountScans, setCountGps: setCountGps, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
+  saveCountScans: saveCountScans, setCountGps: setCountGps, getCountScans: getCountScans, listCountRounds: listCountRounds, deleteCountRound: deleteCountRound, deleteCountScan: deleteCountScan, repairDeletedClosures: repairDeletedClosures, updateCountQty: updateCountQty, fillCountLot: fillCountLot, updateCountNote: updateCountNote, updateCountLocation: updateCountLocation,
   getGeofence: getGeofence, setGeofence: setGeofence,
   getCycleTasks: getCycleTasks, saveCycleCounts: saveCycleCounts, saveCycleCause: saveCycleCause, saveCycleFound: saveCycleFound, saveCycleFoundDone: saveCycleFoundDone, getCycleKpi: getCycleKpi, getCycleSettings: getCycleSettings, adminSaveCycle: adminSaveCycle, adminVoidCycle: adminVoidCycle,
   getUserList: getUserList, userLogin: userLogin, adminListUsers: adminListUsers, adminSaveUser: adminSaveUser, adminDeleteUser: adminDeleteUser, adminSetUsersRequired: adminSetUsersRequired, adminImportUsers: adminImportUsers, adminUserStats: adminUserStats,
@@ -93,7 +93,7 @@ const MAP_WRITE_RE = /^(saveScans|updateQty|updateLocation|outScan|undoOut|delet
 // อ่านจากชีตจริงแค่แถวที่ต่อท้ายใหม่ + แถวที่ถูกแก้ (rd:) แทนการอ่านทั้งชีตทุกคำขอ (60 คนส่งพร้อมกัน = คอขวดหลัก)
 // คำสั่งอื่นที่อาจแก้/ลบแถว → เปลี่ยนรหัสชุด (rg:) = อ่านใหม่ทั้งหมด · แก้ในชีตด้วยมือ → เห็นภายในราว 5 นาที
 const ROWS_SHEETS = ['CountScans', 'CountMarks', 'Photos'], ROWS_TTL = 240000;
-const ROWS_SAFE_RE = /^(saveCountScans|markBinCounted|setCountAdopt|setRoundSpot|saveNoteCheck|saveCountOuts?|deleteCountOut|updateCountQty|updateCountNote|deleteCountScan|setCountGps)$/; // แค่ต่อท้าย หรือแจ้งแถวที่แก้เอง (rowsCommit_)
+const ROWS_SAFE_RE = /^(saveCountScans|markBinCounted|setCountAdopt|setRoundSpot|saveNoteCheck|saveCountOuts?|deleteCountOut|updateCountQty|fillCountLot|updateCountNote|deleteCountScan|setCountGps)$/; // แค่ต่อท้าย หรือแจ้งแถวที่แก้เอง (rowsCommit_)
 let dirtyRows_ = []; // แถวของ CountScans ที่คำขอนี้แก้แต่ยังไม่ได้แจ้ง
 function rowGen_(name) {
   const cache = CacheService.getScriptCache();
@@ -2964,6 +2964,49 @@ function updateCountQty(scanId, newQty, by, note) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/** เติม Lot ให้รายการนับที่บันทึกแบบไม่มี Lot จาก QR ที่สแกนทีหลัง (กล่องเดียวกัน)
+ *  o = { part, lot, qr, pkg, qty ('' = ใช้ยอดเดิม) } · รหัสต้องตรงกับรายการเดิม · QR ต้องไม่ซ้ำกับรายการอื่นในรอบ/ครั้งเดียวกัน
+ *  ลบหมายเหตุ "ไม่มี Lot" (และ "ไม่มี QR code" ถ้ามี QR) ออก · บันทึกประวัติใน edit_note */
+function fillCountLot(scanId, o, by, pin) {
+  by = clean_(by, 60); if (!by) throw new Error('กรุณาเลือกชื่อผู้ใช้');
+  o = o || {};
+  const lot = clean_(o.lot, 80), part = clean_(o.part, 80).toUpperCase(), qr = clean_(o.qr, 500), pkg = clean_(o.pkg, 80);
+  if (!lot) throw new Error('QR นี้ไม่มีเลข Lot');
+  const lock = LockService.getScriptLock(); lock.waitLock(15000);
+  try {
+    const sh = countScansSheet_(), rows = readCountScans_(sh);
+    const hit = rows.find(function (r) { return String(r.scan_id) === String(scanId); });
+    if (!hit) throw new Error('ไม่พบรายการนับนี้');
+    if (String(hit.status) === 'deleted') throw new Error('รายการนี้ถูกลบแล้ว');
+    if (String(hit.lot_no || '').trim()) throw new Error('รายการนี้มี Lot แล้ว (' + hit.lot_no + ')');
+    if (part && String(hit.part_code || '').trim().toUpperCase() !== part) throw new Error('รหัสสินค้าไม่ตรงกับรายการเดิม (' + hit.part_code + ')');
+    if (qr) {
+      const pass = Math.max(1, Number(hit.count_pass) || 1);
+      const dup = rows.find(function (r) { return r !== hit && String(r.status) !== 'deleted' && String(r.qr_raw) === qr && String(r.round_start || '') === String(hit.round_start || '') && Math.max(1, Number(r.count_pass) || 1) === pass; });
+      if (dup) throw new Error('QR นี้บันทึกแล้วที่ ' + dup.location + ' (' + (dup.scanned_by || '-') + ')');
+    }
+    const col = function (h) { return COUNT_SCANS_HEADERS.indexOf(h) + 1; }, now = new Date();
+    dirtyRows_.push(hit._row);
+    sh.getRange(hit._row, col('lot_no')).setValue(lot); hit.lot_no = lot;
+    if (qr) { sh.getRange(hit._row, col('qr_raw')).setValue(qr); hit.qr_raw = qr; }
+    if (pkg) { sh.getRange(hit._row, col('pkg_ref')).setValue(pkg); hit.pkg_ref = pkg; }
+    let qNote = '';
+    if (o.qty !== '' && o.qty != null && !isNaN(Number(o.qty)) && Number(o.qty) >= 0 && Number(o.qty) !== Number(hit.qty)) {
+      if (hit.qty_original === '' || hit.qty_original == null) { sh.getRange(hit._row, col('qty_original')).setValue(hit.qty); hit.qty_original = hit.qty; }
+      qNote = ' · ยอด ' + hit.qty + ' → ' + Number(o.qty);
+      sh.getRange(hit._row, col('qty')).setValue(Number(o.qty)); hit.qty = Number(o.qty);
+    }
+    const drop = { 'ไม่มี Lot': 1 }; if (qr) drop['ไม่มี QR code'] = 1;
+    const note = String(hit.note || '').split(' · ').map(function (x) { return x.trim(); }).filter(function (x) { return x && !drop[x]; }).join(' · ');
+    sh.getRange(hit._row, col('note')).setValue(note); hit.note = note;
+    const en = clean_([String(hit.edit_note || '').trim(), '[เติม Lot จาก QR] ' + lot + qNote + ' โดย ' + by].filter(String).join(' · '), 200);
+    sh.getRange(hit._row, col('edited_by')).setValue(by); sh.getRange(hit._row, col('edited_at')).setValue(now); sh.getRange(hit._row, col('edit_note')).setValue(en);
+    hit.edited_by = by; hit.edited_at = now; hit.edit_note = en;
+    rowsCommit_();
+    return toCountClient_(hit);
+  } finally { lock.releaseLock(); }
 }
 
 /** แก้หมายเหตุของรายการนับ — เฉพาะเจ้าของรายการ (คนที่นับ) เท่านั้น */
