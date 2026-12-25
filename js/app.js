@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-2201'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-2215'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7955,6 +7955,11 @@ function sdbProcTag(e) {
 }
 // เดา Routing จากชื่อพาร์ท: พาร์ทขั้นถัดไปใช้ชื่อเดิมแล้วต่อท้ายด้วย process (เช่น "X Stamping" → "X Stamping Bending" → "X Stamping Bending Welding")
 // ชื่อที่เป็นคำนำหน้าของอีกชื่อ (ตัดที่ขอบคำ) = ขั้นก่อนหน้า · ราก = ชื่อสั้นสุดของสาย
+// เรียงแบบ Routing: ขั้น 1 ชิดซ้าย ขั้นถัดไปเยื้องเข้าไปทีละระดับ (มือถือเยื้องน้อยกว่า) · เส้นคั่นเหนือขั้น 1 ของแต่ละสาย
+function sdbRtOn(e) { return SDB.sort === 'route' && e.rt && e.rt.n > 1; }
+function sdbRtPad(e) { if (!sdbRtOn(e) || !e.rt.d) return ''; var st = sdbCompact() ? 12 : 22; return ' style="padding-left:' + (6 + Math.min(e.rt.d, 6) * st) + 'px"'; }
+function sdbRtArrow(e) { return sdbRtOn(e) && e.rt.d ? '<span class="sdb-rt-arw">↳</span>' : ''; }
+function sdbRtCls(e) { return sdbRtOn(e) ? (e.rt.d ? ' sdb-rt-sub' : ' sdb-rt-top') : ''; }
 function sdbNameKey(n) { return String(n || '').trim().replace(/\s+/g, ' ').toUpperCase(); }
 function sdbRouteMap(all) {
   var set = {}, out = {};
@@ -8036,15 +8041,15 @@ function sdbRowsHtml(rows) {
 function sdbSpecLine(e) { var sp = e.spec || kdSpecOf(e.part); return sp ? '<div class="sdb-spec" title="' + esc(sp) + '"><span class="kd-spec">' + esc(sp) + '</span></div>' : ''; }
 function stkDashRowHtml(e, i, lbl) {
   var z = function (n) { return n ? kdFmt(n) : '<span class="sdb-z">–</span>'; };
-  if (sdbCompact()) return '<tr class="sdbr-' + e.st + (SDB.open === e.part ? ' sdb-open' : '') + '" data-sdbp="' + esc(e.part) + '"><td class="sdb-no' + (lbl ? ' sub' : '') + '">' + (lbl || (i + 1)) + '</td>' +
-    '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + sdbNewTag(e) + sdbProcTag(e) + (e.name ? '<div class="sdb-name">' + esc(e.name) + '</div>' : '') + sdbSpecLine(e) + '</td>' +
+  if (sdbCompact()) return '<tr class="sdbr-' + e.st + sdbRtCls(e) + (SDB.open === e.part ? ' sdb-open' : '') + '" data-sdbp="' + esc(e.part) + '"><td class="sdb-no' + (lbl ? ' sub' : '') + '">' + (lbl || (i + 1)) + '</td>' +
+    '<td class="sdb-part"' + sdbRtPad(e) + '>' + sdbRtArrow(e) + '<b>' + esc(e.part) + '</b>' + sdbNewTag(e) + sdbProcTag(e) + (e.name ? '<div class="sdb-name">' + esc(e.name) + '</div>' : '') + sdbSpecLine(e) + '</td>' +
     '<td class="num sdb-tot">' + kdFmt(e.k) + '</td>' + sdbSealTd([e.part]) + sdbCmpTd(sdbCmpVal(e), e.k) + '<td class="num sdb-tot">' + (e.n ? kdFmt(e.a) : '<span class="sdb-z">–</span>') + '</td>' +
     '<td class="num sdb-diff">' + (e.n ? '<b>' + (e.diff > 0 ? '+' : '') + kdFmt(e.diff) + '</b>' : '<span class="sdb-z">–</span>') + '<div class="sdb-unit">' + esc(e.unit) + ' ' + SDB_ST[e.st][0] + '</div></td>' + sdbSealDiffTd([e]) + '</tr>';
   var whs = Object.keys(e.whs), wc = whs.map(function (w) { var c = whCk(w); return c ? c[0] : kdPubWhShort(w); });
   var pct = e.k > 0 ? Math.min(100, Math.round(e.a / e.k * 100)) : (e.a ? 100 : 0);
   var nk = Object.keys(e.locs).length, nc = Object.keys(e.clocs).length;
-  return '<tr class="sdbr-' + e.st + (SDB.open === e.part ? ' sdb-open' : '') + '" data-sdbp="' + esc(e.part) + '"><td class="sdb-no' + (lbl ? ' sub' : '') + '">' + (lbl || (i + 1)) + '</td>' +
-    '<td class="sdb-part"><b>' + esc(e.part) + '</b>' + sdbNewTag(e) + sdbProcTag(e) + (e.name ? '<div class="sdb-name" title="' + esc(e.name) + '">' + esc(e.name) + '</div>' : '') + sdbSpecLine(e) + '</td>' +
+  return '<tr class="sdbr-' + e.st + sdbRtCls(e) + (SDB.open === e.part ? ' sdb-open' : '') + '" data-sdbp="' + esc(e.part) + '"><td class="sdb-no' + (lbl ? ' sub' : '') + '">' + (lbl || (i + 1)) + '</td>' +
+    '<td class="sdb-part"' + sdbRtPad(e) + '>' + sdbRtArrow(e) + '<b>' + esc(e.part) + '</b>' + sdbNewTag(e) + sdbProcTag(e) + (e.name ? '<div class="sdb-name" title="' + esc(e.name) + '">' + esc(e.name) + '</div>' : '') + sdbSpecLine(e) + '</td>' +
     '<td class="sdb-wh" title="' + esc(whs.map(kdPubWhShort).join('\n')) + '">' + (sdbTvOn() ? esc(wc.join(', ')) : esc(wc.slice(0, 2).join(', ')) + (wc.length > 2 ? ' <span class="muted">+' + (wc.length - 2) + '</span>' : '')) + '</td>' +
     '<td class="num sdb-k">' + z(e.kLoc) + '</td><td class="num sdb-k">' + z(e.kPub) + '</td><td class="num sdb-k sdb-tot">' + kdFmt(e.k) + '</td>' + sdbSealTd([e.part]) + sdbCmpTd(sdbCmpVal(e), e.k) +
     '<td class="num sdb-a">' + (e.n ? z(e.aLoc) : '') + '</td><td class="num sdb-a">' + (e.n ? z(e.aPub) : '') + '</td><td class="num sdb-a">' + (e.n ? z(e.aTag) : '') + '</td>' +

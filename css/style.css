@@ -1959,3 +1959,7 @@ body.sdb-tv .sp-pass { font-size: 16px; }
 .sdb-t th.sdb-sortable .sdb-arw { opacity: .45; font-size: .85em; }
 .sdb-t th.sdb-sortable.on { color: #4338ca; }
 .sdb-t th.sdb-sortable.on .sdb-arw { opacity: 1; }
+.sdb-t tr.sdb-rt-top > td { border-top: 2px solid #c7d2fe; }
+.sdb-t .sdb-rt-arw { color: #6366f1; font-weight: 700; margin-right: 3px; }
+.sdb-t tr.sdb-rt-sub .sdb-part { background-image: linear-gradient(90deg, rgba(99,102,241,.06), transparent 60%); }
+.sdb-t tr.sdb-rt-sub .sdb-part > b { white-space: nowrap; }
