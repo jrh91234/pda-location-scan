@@ -9803,4 +9803,6 @@ window.I18N_DICT = {
 "🧭 ขอสิทธิ์เข็มทิศไม่สำเร็จ": ["🧭 Compass permission failed","🧭 指南针权限请求失败"],
 "🧭 เครื่องนี้ไม่มีเข็มทิศ": ["🧭 This device has no compass","🧭 此设备没有指南针"],
 "🧭 อ่านเข็มทิศไม่ได้ — เครื่องนี้อาจไม่มีเซนเซอร์ทิศ": ["🧭 Can't read the compass — this device may lack a heading sensor","🧭 无法读取指南针 — 此设备可能没有方向传感器"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"ไม่นับพาเลทว่างที่ยังไม่ระบุแผนก": ["excluding empty piles with no department","不计未指定部门的空托盘"],
 };

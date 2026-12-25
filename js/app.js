@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1105'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1111'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -9325,7 +9325,10 @@ function tagProgStats() {
     b[k] = (b[k] || 0) + q;
   });
   function sameP(x, y) { x = x || {}; y = y || {}; return Object.keys(x).concat(Object.keys(y)).every(function (k) { return kdQtyEq(x[k] || 0, y[k] || 0) || (!x[k] && !y[k]); }); }
+  // ไม่นับเข้าความคืบหน้า: กอง/พาเลทว่าง (ยังไม่มีรายการนับ) ที่ยังไม่ได้ระบุแผนก — เช่น ป้ายที่ปริ้นเกินแต่ไม่ได้ใช้
+  var dmap = tagDeptMapNow(); out.skipEmpty = 0;
   Object.keys(locs).forEach(function (l) {
+    if (!dmap[l] && !(tags[l] && tags[l].n) && !(adopt[l] && adopt[l][0])) { out.skipEmpty++; return; }
     var t = tags[l], m2 = marks2[l], rd = marks[l] ? 1 + (Array.isArray(m2) ? m2.length : 0) : 0, mp = 0, e = { loc: l, doneN: 0, need: 1 };
     if (t) t.items.forEach(function (it) { if (it.pass > mp) mp = it.pass; });
     out.n++;
@@ -9494,7 +9497,8 @@ function stkProgHtml(x, opt) {
     '</div>' +
     (T.n ? spHero('tag', '🏷 กอง/พาเลท (ตามป้ายที่ปริ้น)', T.done, T.prog, T.n, T.ok, 'กอง',
       '<div class="sp-chips">' + (T.bad ? '<span class="sp-chip rc">ต้องนับซ้ำ <b>' + T.bad + '</b></span>' : '') + '</div>' +
-      '<div class="small muted sp-tagbase">' + (T.reg ? '🖨 ป้ายที่ปริ้น <b>' + f(T.printed) + '</b> ใบ' + (T.extra ? ' + นอกทะเบียน (ป้ายเก่า/พิมพ์เอง) ' + f(T.extra) + ' กอง' : '') : 'กำลังโหลดทะเบียนป้ายที่ปริ้น…') + '</div>' + tagDeptBreakHtml(T)) : '') +
+      '<div class="small muted sp-tagbase">' + (T.reg ? '🖨 ป้ายที่ปริ้น <b>' + f(T.printed) + '</b> ใบ' + (T.extra ? ' + นอกทะเบียน (ป้ายเก่า/พิมพ์เอง) ' + f(T.extra) + ' กอง' : '') : 'กำลังโหลดทะเบียนป้ายที่ปริ้น…') +
+        (T.skipEmpty ? ' · ไม่นับพาเลทว่างที่ยังไม่ระบุแผนก <b>' + f(T.skipEmpty) + '</b> กอง' : '') + '</div>' + tagDeptBreakHtml(T)) : '') +
     (T.n ? '<div class="sp-all">รวมทั้งหมด (คลัง + กอง/พาเลท) นับเสร็จ <b>' + f(nDone) + '</b> / ' + f(TOT) + ' · <b>' + dPct + '%</b> · ตรง(จบ) ' + f(nOk) + ' (' + okPct + '%)</div>' : '') +
     rdBox +
     etaHtml +
