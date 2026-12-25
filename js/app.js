@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-2035'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-2127'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6321,7 +6321,8 @@ var KD = {
   mode: store('pda_kd_mode') === 'part' ? 'part' : 'lot', filter: store('pda_kd_filter') || 'diff', all: false, only: store('pda_kd_only') === '1',
   count: storeJson('pda_kd_count') || { round: null, marks: {} },
   countItems: storeJson('pda_kd_count_items') || [], countItemsRound: store('pda_kd_count_round') || '', countItemsSig: '', countItemsLoadedAt: 0, countItemsLoading: false,
-  lastMod: store('pda_kd_lm') || '', checkedAt: 0, checking: false
+  lastMod: store('pda_kd_lm') || '', checkedAt: 0, checking: false,
+  seal: storeJson('pda_kd_seal') // ยอดคลัง Seal ต่อพาร์ท { PART: { คลัง: qty } } (Sealed ไม่มีช่อง → ไม่อยู่ใน rows ที่แคชไว้) · null = ยังไม่เคยโหลด
 };
 // ทุก 1 นาที ถามแค่ "ไฟล์ต้นทางแก้ไขล่าสุดเมื่อไร" (HEAD ~0.5 KB) → เปลี่ยนแล้วค่อยโหลดไฟล์จริง
 // เช็คเฉพาะตอนเปิดแท็บ Kingdee หรือหน้าสแกน (มี Location) และหน้าจอไม่ได้ซ่อน
@@ -6331,7 +6332,7 @@ function kdCheckWanted() {
 }
 function kdCheck() {
   if (KD.checking || KD.loading) return;
-  if (!KD.rows.length || !KD.lastMod || !KD.pubOk) { KD.checkedAt = Date.now(); loadKd(true); return; } // pub ว่าง = เครื่องที่โหลดยอดไว้ก่อนมี Public area
+  if (!KD.rows.length || !KD.lastMod || !KD.pubOk || !KD.seal) { KD.checkedAt = Date.now(); loadKd(true); return; } // pub ว่าง = เครื่องที่โหลดยอดไว้ก่อนมี Public area
   KD.checking = true;
   fetch(KD_URL + '?h=' + Date.now(), { method: 'HEAD', cache: 'no-store' }).then(function (r) {
     KD.checking = false; KD.checkedAt = Date.now();
@@ -6434,10 +6435,12 @@ function loadKd(force) {
     var sNew = Date.parse(d.snapshotAt || ''), sOld = Date.parse(KD.snapshotAt || '');
     if (sNew && sOld && sNew < sOld && KD.rows.length) { KD.loadedAt = Date.now(); KD.loading = false; renderKdSnap(); return; }
     (window.LOCATIONS || []).forEach(function (c) { set[c] = 1; });
-    var rows = [], pubAll = [], whs = {}, other = [], resv = [];
+    var rows = [], pubAll = [], whs = {}, other = [], resv = [], seal = {};
     (d.inventory || []).forEach(function (r) {
       var loc = kdLocNorm(String(r.storage || '').trim(), set), isPub = /^public area$/i.test(loc);
       var q = Number(r.onHandQty != null ? r.onHandQty : r.onHand); if (!q) return;
+      var sw = String(r.warehouse || ''), sp = String(r.partCode || r.materialCode || '').trim().toUpperCase();
+      if (/seal/i.test(sw) && sp) { var so = seal[sp] || (seal[sp] = {}); so[sw] = Math.round(((so[sw] || 0) + q) * 1e6) / 1e6; }
       if (Number(r.reserved) > 0) resv.push([isPub ? 'Public area' : loc, String(r.partCode || r.materialCode || '').trim(), String(r.lotNumber || '').trim(), Number(r.reserved), String(r.unit || ''),
                  String(r.partName || r.materialName || ''), String(r.specification || ''), String(r.warehouse || ''), q]);
       if (!set[loc] && !isPub) { other.push([loc, String(r.partCode || r.materialCode || '').trim(), String(r.lotNumber || '').trim(), q, String(r.warehouse || ''), String(r.unit || '')]); return; } // นอกผัง (ผู้รับจ้าง / Sealed / ช่องที่ไม่มีในผัง) — ใช้เป็นคำใบ้ในใบปรับยอด
@@ -6449,6 +6452,7 @@ function loadKd(force) {
     KD.pub = pubAll.filter(function (r) { return whs[r[7]]; }); storeJson('pda_kd_pub', KD.pub); KD.pubOk = true;
     KD.pubX = pubAll.filter(function (r) { return !whs[r[7]]; }); storeJson('pda_kd_pubx', KD.pubX.length ? KD.pubX : []); // Public ของคลังอื่น (ใช้ใน Dashboard ยอดรวมต่อพาร์ท)
     KD.resv = resv; storeJson('pda_kd_resv', resv);
+    KD.seal = seal; storeJson('pda_kd_seal', seal);
     KD.other = other; KD.rows = rows; KD.snapshotAt = d.snapshotAt || ''; KD.loadedAt = Date.now(); KD.loading = false; kdCompute.key = null;
     if (KDF.q) kdfRun(KDF.q, false);
     storeJson('pda_kd_rows', rows); store('pda_kd_snap', KD.snapshotAt);
@@ -8034,13 +8038,12 @@ function sdbCmpVal(e) { var c = SDB.cmp; return c && (e.part in c.n) ? c.m[e.par
 function sdbCmpGrp(g) { var c = SDB.cmp, has = false, t = 0; if (!c) return null; (g.rows || []).forEach(function (e) { var v = sdbCmpVal(e); if (v != null) { has = true; t += v; } }); return has ? Math.round(t * 1e6) / 1e6 : null; }
 // 🔒 ยอด Kingdee ในคลัง Seal (ชื่อคลังมีคำว่า Seal เช่น Sealed Inventory / Outsourced Sealed) ต่อพาร์ท · ข้อมูลอย่างเดียว ไม่ใช้คิด Diff
 function sdbSealMap() {
-  var key = [KD.snapshotAt, KD.rows.length, (KD.pub || []).length, (KD.pubX || []).length, (KD.other || []).length].join('|');
-  if (sdbSealMap.key === key && sdbSealMap.m) return sdbSealMap.m;
-  var m = {}, re = /seal/i;
-  function add(part, w, q) { if (!re.test(w || '') || !q) return; var k = String(part || '').trim().toUpperCase(); if (!k) return; var o = m[k] || (m[k] = { q: 0, w: {} }); o.q += q; o.w[w] = (o.w[w] || 0) + q; }
-  KD.rows.concat(KD.pub || [], KD.pubX || []).forEach(function (r) { add(r[1], r[7], Number(r[3]) || 0); });
-  (KD.other || []).forEach(function (r) { add(r[1], r[4], Number(r[3]) || 0); });
-  sdbSealMap.key = key; sdbSealMap.m = m; return m;
+  if (!KD.seal && !KD.loading && !sdbSealMap.tried) { sdbSealMap.tried = 1; loadKd(true); } // เครื่องที่แคชยอดไว้ก่อนมีคอลัมน์นี้ → โหลดไฟล์ Kingdee ใหม่ครั้งเดียว
+  var src = KD.seal || {};
+  if (sdbSealMap.src === src && sdbSealMap.m) return sdbSealMap.m;
+  var m = {};
+  Object.keys(src).forEach(function (k) { var w = src[k], t = 0; Object.keys(w).forEach(function (x) { t += Number(w[x]) || 0; }); m[k] = { q: t, w: w }; });
+  sdbSealMap.src = src; sdbSealMap.m = m; return m;
 }
 function sdbSealOf(parts) { var m = sdbSealMap(), t = 0, w = {}; parts.forEach(function (p) { var o = m[p]; if (o) { t += o.q; Object.keys(o.w).forEach(function (x) { w[x] = (w[x] || 0) + o.w[x]; }); } }); return { q: Math.round(t * 1e6) / 1e6, w: w }; }
 function sdbSealTd(parts) {
