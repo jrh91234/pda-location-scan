@@ -9739,4 +9739,9 @@ window.I18N_DICT = {
 "(รอบนี้)": ["(this round)","（本轮）"],
 "= ยอดนับของรอบนั้น (ตัวเล็กใต้ยอด = ต่างจาก Kingdee ล่าสุด) ·": ["= that round's counts (small figure = difference from the latest Kingdee) ·","= 该轮盘点数（下方小字 = 与最新 Kingdee 的差异）·"],
 "และ Diff = รอบปัจจุบัน": ["and Diff = current round","和 Diff = 当前轮次"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"🏷 กอง/พาเลท (ตามป้ายที่ปริ้น)": ["🏷 Piles/pallets (by printed tags)","🏷 堆/托盘（按已打印标签）"],
+"🖨 ป้ายที่ปริ้น": ["🖨 Printed tags","🖨 已打印标签"],
+"+ นอกทะเบียน (ป้ายเก่า/พิมพ์เอง)": ["+ not in register (old / hand-made tags)","+ 未登记（旧标签/手写）"],
+"กำลังโหลดทะเบียนป้ายที่ปริ้น…": ["Loading printed-tag register…","正在加载已打印标签登记…"],
 };
