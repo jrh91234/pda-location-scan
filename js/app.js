@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1559'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1607'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6618,15 +6618,20 @@ function kdCurrentPass(loc) {
   return 2 + (Array.isArray(m2) ? m2.length : 0);
 }
 // ยอดรวมต่อครั้ง (รหัส[|Lot] → จำนวน) ของ Location นี้ — ไว้เทียบว่าครั้งล่าสุดตรงกับครั้งก่อนหน้าไหม
+// สร้างดัชนีทุกช่องครั้งเดียว แล้วใช้ซ้ำภายในรอบการวาดเดียวกัน (ล้างทิ้งใน tick ถัดไป) — เดิมไล่รายการทั้งหมดใหม่ทุกช่อง ทำให้ช้ามากตอนมีหลายพันรายการ
+var PT_IDX = null;
 function kdPassTotals(loc) {
-  var lotMode = KD.mode === 'lot', PP = {};
-  stockAllRawItems().forEach(function (it) {
-    if (it.loc !== loc || isTestUser(it.by)) return;
-    var q = kdNum(it.qty); if (q == null) return;
-    var a = PP[it.pass] || (PP[it.pass] = {}), k = lotMode ? it.part + '|' + it.lot : it.part;
-    a[k] = (a[k] || 0) + q;
-  });
-  return PP;
+  if (!PT_IDX || PT_IDX.mode !== KD.mode) {
+    var lotMode = KD.mode === 'lot', m = {};
+    stockAllRawItems().forEach(function (it) {
+      if (isTestUser(it.by)) return;
+      var q = kdNum(it.qty); if (q == null) return;
+      var PP = m[it.loc] || (m[it.loc] = {}), a = PP[it.pass] || (PP[it.pass] = {}), k = lotMode ? it.part + '|' + it.lot : it.part;
+      a[k] = (a[k] || 0) + q;
+    });
+    PT_IDX = { mode: KD.mode, m: m }; setTimeout(function () { PT_IDX = null; }, 0);
+  }
+  return PT_IDX.m[loc] || {};
 }
 function kdSamePass(x, y) {
   x = x || {}; y = y || {};
@@ -8511,13 +8516,20 @@ function kdBase() { var b = KD.count && KD.count.base; return b === 'first' || b
 // โหมด "Kingdee จริง": เขียวเฉพาะช่องที่ยอดนับตรง Kingdee ตอนนี้ · 📌 ยึดยอด = เลือกว่าจะเอาครั้งไหนไปเทียบ (ไม่ปิดช่องให้เอง)
 function kdLive() { return kdBase() === 'kdlive'; }
 function kdBaseName(b) { return b === 'first' ? 'รอบแรก' : b === 'mixed' ? 'รอบผสม' : b === 'kdlive' ? 'Kingdee จริง' : 'Kingdee'; }
+function kdTickMemo(qk) {
+  kdCompute.tq = qk; kdCompute.tc = KD.count; kdCompute.tk = kdCompute.key;
+  if (!kdTickMemo.t) kdTickMemo.t = setTimeout(function () { kdTickMemo.t = 0; kdCompute.tq = null; }, 0);
+}
 function kdCompute() {
   // นับสต๊อก (stock / โหมดนับ) ใช้ชีต CountScans แยกต่างหาก · แท็บ Kingdee ใช้ชีต Scans หลัก
   var stockMode = S.view === 'stock' || isStockScan(), only = !stockMode && kdOnly();
+  // เรียกซ้ำในรอบการวาดเดียวกัน (หน้าหนึ่งเรียกหลายสิบครั้ง) → ใช้ผลเดิมทันที ไม่ต้องสร้างคีย์ใหม่ (สร้างคีย์ทีละ ~20 ms ตอนข้อมูลเยอะ = ตัวการจอกระตุก)
+  var qk = [S.view, stockMode, only, KD.mode, KD.rows.length, KD.countItems.length, S.countRecent.length, (S.recent || []).length, kdBase()].join('|');
+  if (kdCompute.key && kdCompute.v && kdCompute.tq === qk && kdCompute.tc === KD.count && kdCompute.tk === kdCompute.key) return kdCompute.v;
   var items = (stockMode ? stockAllItems() : only ? [] : mapAllItems()).filter(function (it) { return !isTestUser(it.by); });
   var cnt = S.view === 'kd' ? {} : KD.count || {}, round = cnt.round, marks = cnt.marks || {}, marks2 = cnt.marks2 || {}; // แท็บ Kingdee = เทียบยอดล้วน ไม่สนรอบนับ
   var key = [stockMode ? stockOutsSig() : '', stockMode ? 'S' : only ? 'O' : 'K', KD.rows.length, KD.snapshotAt, KD.mode, stockMode ? KD.countItemsSig : MAP.itemsSig, items.length, JSON.stringify([round, marks, marks2, kdBase(), cnt.adopt || {}]), stockMode ? whSkipSig() + '|' + nocntSig() : '', stockMode ? KD.countItemsLoadedAt : MAP.loadedAt].join('|');
-  if (kdCompute.key === key && kdCompute.v) return kdCompute.v;
+  if (kdCompute.key === key && kdCompute.v) { kdTickMemo(qk); return kdCompute.v; }
   var lot = KD.mode === 'lot', K = {}, A = {};
   function kk(part, l) { return lot ? part + '|' + l : part; }
   KD.rows.forEach(function (r) {
@@ -8617,6 +8629,7 @@ function kdCompute() {
     if (sc) { sum.kBins++; if (st !== 'todo') sum.counted++; }
   });
   kdCompute.key = key;
+  kdTickMemo(qk);
   return (kdCompute.v = { bins: out, sum: sum });
 }
 
