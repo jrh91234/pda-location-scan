@@ -1948,3 +1948,6 @@ body.sdb-tv .sp-pass { font-size: 16px; }
 /* 🔁 เติม Lot ให้รายการเดิม */
 .lf-box .lf-list { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
 .lf-box .lf-it { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: #fff; border-radius: 8px; padding: 6px 8px; }
+
+.tagimp-spin { display: inline-block; width: 18px; height: 18px; border: 3px solid #cbd5e1; border-top-color: #2563eb; border-radius: 50%; animation: tagimpSpin .8s linear infinite; vertical-align: -4px; margin-right: 6px; }
+@keyframes tagimpSpin { to { transform: rotate(360deg); } }

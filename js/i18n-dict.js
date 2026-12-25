@@ -9831,4 +9831,8 @@ window.I18N_DICT = {
 // ---- audit: whole-phrase entries for leftover UI strings ----
 "📥 ดึงยอดนับจากรอบก่อน?": ["📥 Pull the count from a previous round?","📥 从上一轮导入盘点数量？"],
 "📥 ยืนยันดึงข้อมูล": ["📥 Confirm import","📥 确认导入"],
+// ---- audit: whole-phrase entries for leftover UI strings ----
+"📥 ดึงยอดนับจากรอบก่อน": ["📥 Pull count from previous round","📥 从上一轮导入盘点"],
+"อาจใช้เวลาสักครู่ — อย่าเพิ่งสแกนซ้ำ": ["This may take a moment — don't scan again yet","可能需要一点时间——请勿重复扫描"],
+"กำลังหายอดอยู่ รอสักครู่": ["Still looking up the count, please wait","正在查找数量，请稍候"],
 };
