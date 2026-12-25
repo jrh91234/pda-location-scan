@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-1257'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-1300'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -11449,6 +11449,10 @@ function exportStockCount(rg) {
   Promise.all([loadScriptOnce(XLSX_URL), loadRptIdx()]).then(function () {
     var lot = KD.mode === 'lot';
     function kk(part, l) { return lot ? part + '|' + l : part; }
+    // หมายเหตุที่ผู้นับเลือก/พิมพ์ (ไม่มี QR code · ไม่มี Lot · NG · Pilot run · อื่นๆ: …) รวมต่อ ช่อง + รหัส(+Lot) ไม่ซ้ำ
+    var ntMap = {};
+    raw.forEach(function (it) { if (!it.nt) return; var m = ntMap[it.loc + '||' + kk(it.part, it.lot)] || (ntMap[it.loc + '||' + kk(it.part, it.lot)] = {}); String(it.nt).split(' · ').forEach(function (x) { x = x.trim(); if (x) m[x] = 1; }); });
+    function ntOf(loc, key) { return Object.keys(ntMap[loc + '||' + key] || {}).join(' · '); }
     var passMap = {}, maxPass = 1;
     raw.forEach(function (it) {
       var p = it.pass || 1;
@@ -11554,7 +11558,8 @@ function exportStockCount(rg) {
           'ตัดออกหลังนับ': y.a && y.a.out ? y.a.out : '',
           'ยอดนับก่อนตัดออก': y.a && y.a.out ? y.a.q0 : '',
           'ผลต่าง (ล่าสุด − Kingdee)': y.k && y.a && !y.a.noQty && !y.unitBad ? y.a.q - y.k.q : '',
-          'หน่วย': y.k ? y.k.unit : (y.a ? y.a.unit : '')
+          'หน่วย': y.k ? y.k.unit : (y.a ? y.a.unit : ''),
+          'หมายเหตุ (ผู้นับ)': ntOf(loc, y.key)
         };
         var rs1 = KD.mode === 'lot' ? rptStatus(y.part, y.lot, !!y.k) : rptStatusLots(y.part, Object.keys((y.a || y.k).lots), !!y.k);
         row['สถานะ Report (Kingdee)'] = rs1[0]; row['เลข Report'] = rs1[1];
@@ -11626,7 +11631,7 @@ function exportStockCount(rg) {
       pubSheets.push([wj, 'Public ตามงาน']);
     }
     if (rg) rows = rows.filter(function (r0) { return rgLocs[r0['Location']]; });
-    var cols1 = [12, 20, 30, 16, 48, 20, 14, 28, 18, 14, 18, 12, 14, 14, 16, 16, 8];
+    var cols1 = [12, 20, 30, 16, 48, 20, 14, 28, 18, 14, 18, 12, 14, 14, 16, 16, 8, 30];
     for (var p = 1; p <= maxPass; p++) { cols1.push(14, 12, 18, 18); }
     cols1.push(16, 30);
     cols1 = rptAfterLot(rows, cols1);
@@ -11687,7 +11692,7 @@ function exportStockCount(rg) {
           'เลขกอง': tagNo(loc), 'แผนก': tdm[loc] || '', 'กลุ่มแผนก': tdm[loc] ? (deptGrp(tdm[loc]) || deptBig(tdm[loc])) : '', 'รอบป้าย': tagRoundText(tagKeyOf(loc)) || '(ป้ายเก่า)', 'สถานะกอง': st,
           'หมายเหตุ (การตัดสินใจ)': ad && ad[0] ? 'ยอดนี้อ้างอิงจากการตัดสินใจของแอดมิน: ยึดยอดครั้งที่ ' + ad[0] + ' · ตัดสินใจโดย ' + (ad[2] || '-') + (ad[1] ? ' · ' + String(ad[1]).slice(0, 16) : '') : '',
           'รหัสสินค้า': y.part, 'ชื่อ': info.name || '', 'Spec': info.spec || '', 'Lot': Object.keys(y.lots).join(', '), 'สถานะ Report (Kingdee)': rptStatusLots(y.part, Object.keys(y.lots))[0], 'เลข Report': rptStatusLots(y.part, Object.keys(y.lots))[1], 'Pkg (ที่นับได้)': tagPkgOf(loc, y.part, y.lots),
-          'ยอดนับ (สรุป)': fin && fin.hasQty ? fin.q : '', 'หน่วย': y.unit
+          'ยอดนับ (สรุป)': fin && fin.hasQty ? fin.q : '', 'หน่วย': y.unit, 'หมายเหตุ (ผู้นับ)': ntOf(loc, k)
         };
         rptExtra(row, y.part, Object.keys(y.lots));
         for (var p = 1; p <= tMax; p++) {
@@ -11702,7 +11707,7 @@ function exportStockCount(rg) {
       });
     });
     if (tagRows.length) {
-      var wtg = XLSX.utils.json_to_sheet(tagRows), ctg = [10, 14, 16, 14, 26, 30, 16, 28, 18, 14, 16, 12, 8];
+      var wtg = XLSX.utils.json_to_sheet(tagRows), ctg = [10, 14, 16, 14, 26, 30, 16, 28, 18, 14, 16, 12, 8, 30];
       for (var tp = 1; tp <= tMax; tp++) ctg.push(14, 12, 18, 18);
       ctg = rptAfterLot(tagRows, ctg); wtg = XLSX.utils.json_to_sheet(tagRows);
       wtg['!cols'] = ctg.map(function (w) { return { wch: w }; });
