@@ -1925,3 +1925,7 @@ body.gmap-on { overflow: hidden; }
 .leaflet-tooltip.gmap-tip { padding: 1px 5px; font-size: 11px; font-weight: 600; }
 .leaflet-tooltip.gmap-tip-me { padding: 2px 7px; font-size: 13px; font-weight: 700; background: #facc15; border-color: #ca8a04; color: #111; }
 #kdFind { scroll-margin-top: 104px; }
+/* แผนที่พิกัด: ตำแหน่งปัจจุบันของฉัน */
+.gmap-me { filter: drop-shadow(0 0 4px rgba(37,99,235,.8)); }
+#gmapMeInfo:empty { display: none; }
+#gmapMeInfo { padding-top: 0; color: #1d4ed8; }
