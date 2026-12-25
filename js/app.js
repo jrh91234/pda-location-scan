@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-2215'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261225-2223'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7930,7 +7930,8 @@ function stkDashRows(v) {
   if (/^(dv|sd)[+-]$/.test(SDB.sort)) { // ค่าจริงมีเครื่องหมาย · ยังไม่นับไว้ท้ายเสมอ
     var sk = SDB.sort.slice(0, 2), dir = SDB.sort.slice(2) === '-' ? -1 : 1;
     rows.forEach(function (e) { e._sv = sk === 'sd' ? sdbSealDiff([e]).d : e.diff; });
-    return rows.sort(function (a, b) { return (a.n ? 0 : 1) - (b.n ? 0 : 1) || (a.n ? dir * (a._sv - b._sv) : b.k - a.k) || (a.part < b.part ? -1 : 1); });
+    return rows.sort(function (a, b) { if (sk === 'sd') return dir * (a._sv - b._sv) || (a.part < b.part ? -1 : 1); // Diff (+Seal) คิดทุกพาร์ท (ยังไม่นับ = 0)
+    return (a.n ? 0 : 1) - (b.n ? 0 : 1) || (a.n ? dir * (a._sv - b._sv) : b.k - a.k) || (a.part < b.part ? -1 : 1); });
   }
   return rows.sort(SDB.sort === 'part' ? function (a, b) { return a.part < b.part ? -1 : 1; }
     : SDB.sort === 'name' ? byTxt('name') : SDB.sort === 'spec' ? byTxt('spec')
@@ -8106,7 +8107,7 @@ function sdbSealDiff(list) {
   list.forEach(function (e) {
     var inK = 0; Object.keys(e.kw || {}).forEach(function (w) { if (/seal/i.test(w)) inK += e.kw[w] || 0; });
     var sx = Math.max(0, sdbSealOf([e.part]).q - inK);
-    d += e.a - e.k - sx; if (e.n) has = true;
+    d += e.a - e.k - sx; has = true; // ยังไม่นับ = นับได้ 0 ก็คิดด้วย
   });
   return { d: Math.round(d * 1e6) / 1e6, has: has };
 }
@@ -8242,7 +8243,7 @@ function exportStockDash(rows) {
       var o = { 'ลำดับ': i + 1, 'รหัส': e.part, 'ชื่อ': e.name, 'Spec': e.spec || kdSpecOf(e.part), 'คลัง': Object.keys(e.whs).join(', '), 'หน่วย': e.unit,
         'Kingdee ในช่อง': e.kLoc, 'Kingdee Public': e.kPub, 'Kingdee รวม': e.k, 'คลัง Seal (Kingdee)': sdbSealOf([e.part]).q || '',
         'นับได้ ในช่อง': e.aLoc, 'นับได้ Public': e.aPub, 'นับได้ กอง': e.aTag, 'นับได้ รวม': e.n ? e.a : '',
-        'Diff (นับได้−Kingdee)': e.n ? e.diff : '', 'Diff (+Seal) นับได้−(Kingdee+Seal)': e.n ? sdbSealDiff([e]).d : '', 'สถานะ': SDB_ST[e.st][1], 'ช่องที่นับแล้ว': Object.keys(e.clocs).length, 'ช่องใน Kingdee': Object.keys(e.locs).length };
+        'Diff (นับได้−Kingdee)': e.n ? e.diff : '', 'Diff (+Seal) นับได้−(Kingdee+Seal)': sdbSealDiff([e]).d, 'สถานะ': SDB_ST[e.st][1], 'ช่องที่นับแล้ว': Object.keys(e.clocs).length, 'ช่องใน Kingdee': Object.keys(e.locs).length };
       if (SDB.cmp) { var cv = sdbCmpVal(e); o['นับได้ ' + sdbCmpLabel()] = cv == null ? '' : cv; o['Diff ' + sdbCmpLabel() + ' (−Kingdee ล่าสุด)'] = cv == null ? '' : Math.round((cv - e.k) * 1e6) / 1e6; o['รอบนี้ − ' + sdbCmpLabel()] = cv == null || !e.n ? '' : Math.round((e.a - cv) * 1e6) / 1e6; }
       return o;
     }));
@@ -8251,7 +8252,7 @@ function exportStockDash(rows) {
     var G = sdbSpecGroups(stkDashCompute()), gs = Object.keys(G).map(function (k) { return G[k]; }).filter(function (g) { return g.spec; })
       .sort(function (x, y) { return (x.nc ? 0 : 1) - (y.nc ? 0 : 1) || Math.abs(y.diff) - Math.abs(x.diff); });
     var ws2 = XLSX.utils.json_to_sheet(gs.map(function (g, i) {
-      return { 'ลำดับ': i + 1, 'Spec': g.spec, 'หน่วย': g.unit, 'จำนวนพาร์ท': g.parts.length, 'นับแล้ว (พาร์ท)': g.nc, 'Kingdee รวม': g.k, 'คลัง Seal (Kingdee)': sdbSealOf(g.parts).q || '', 'นับได้ รวม': g.nc ? g.a : '', 'Diff (นับได้−Kingdee)': g.nc ? g.diff : '', 'Diff (+Seal) นับได้−(Kingdee+Seal)': g.nc ? sdbSealDiff(g.rows).d : '', 'สถานะ': SDB_ST[g.st][1], 'รหัสพาร์ท': g.parts.join(', ') };
+      return { 'ลำดับ': i + 1, 'Spec': g.spec, 'หน่วย': g.unit, 'จำนวนพาร์ท': g.parts.length, 'นับแล้ว (พาร์ท)': g.nc, 'Kingdee รวม': g.k, 'คลัง Seal (Kingdee)': sdbSealOf(g.parts).q || '', 'นับได้ รวม': g.nc ? g.a : '', 'Diff (นับได้−Kingdee)': g.nc ? g.diff : '', 'Diff (+Seal) นับได้−(Kingdee+Seal)': sdbSealDiff(g.rows).d, 'สถานะ': SDB_ST[g.st][1], 'รหัสพาร์ท': g.parts.join(', ') };
     }));
     ws2['!cols'] = [6, 22, 6, 10, 10, 12, 14, 12, 14, 16, 10, 60].map(function (w) { return { wch: w }; });
     XLSX.utils.book_append_sheet(wb, ws2, 'รวมตาม Spec');
