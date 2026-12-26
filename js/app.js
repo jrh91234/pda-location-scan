@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261225-2324'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261226-0827'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -10862,7 +10862,7 @@ function kdAdminDelete(loc, pass) {
   openModal('<h3>🗑 แอดมินลบยอด</h3>' +
     '<p>' + esc(virtName(loc)) + ' · <b>' + esc(kdPassText(pass)) + '</b><br><span class="small muted">เลือกรายการที่จะลบ (ข้อมูลยังเก็บในชีตเป็น "ลบ" ตรวจย้อนหลังได้)</span></p>' +
     '<div class="adm-del-list">' + ok.map(function (it, i) {
-      return '<label class="radio"><input type="checkbox" class="admChk" value="' + esc(it.id) + '" checked> <b>' + esc(it.part) + '</b>' + (it.lot ? ' · ' + esc(it.lot) : '') + ' · ' + kdFmt(kdNum(it.qty)) + ' ' + esc(it.unit || '') + ' <span class="small muted">👤 ' + esc(it.by) + '</span></label>';
+      return '<label class="radio"><input type="checkbox" class="admChk" value="' + esc(it.id) + '" checked> <b>' + esc(it.part) + '</b>' + (it.lot ? ' · ' + esc(it.lot) : '') + (function () { var pk = ''; try { pk = itPkg(it); } catch (e) { /* QR อ่านไม่ได้ */ } return pk ? ' · <span class="adm-pkg">Pkg ' + esc(pk) + '</span>' : ''; })() + ' · ' + kdFmt(kdNum(it.qty)) + ' ' + esc(it.unit || '') + ' <span class="small muted">👤 ' + esc(it.by) + '</span></label>';
     }).join('') + '</div>' +
     '<label>📝 หมายเหตุ (จำเป็น)</label><input id="admNote" class="field" maxlength="150" placeholder="เช่น นับผิดช่อง / ยอดผิดชัดเจน">' +
     '<label>🔒 รหัสแอดมิน</label><input id="admPin" class="field" type="password" inputmode="numeric" autocomplete="off" placeholder="ใส่รหัสแอดมิน">' +
