@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261226-1105'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261226-1258'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -11656,8 +11656,42 @@ function renderKdLoc0() {
   var found = b.keys.filter(function (y) { return y.k && y.a; }).length;
   el.innerHTML = (BLD ? BLIND_NOTE : '') + '<div class="kd-loc"><button type="button" class="kd-loc-head" id="kdLocT"><span>📦 Kingdee: ช่องนี้มี <b>' + b.nk + '</b> รายการ · สแกนเจอ <b>' + found + '</b>' +
       (found === b.nk && b.nd === 0 ? ' ✅ ครบ' : '') + kdStaleHtml(true) + '</span><span>' + (open ? '▲' : '▼') + '</span></button>' +
-    (open ? kdTableHtml(b, true) : '') + '</div>' + histH;
+    (open ? kdTableHtml(b, true) : '') + (kdConfRows(S.location).length ? '<div class="kd-conf-bar"><button type="button" class="btn kd-conf-btn" id="kdConfBtn">✔ คอนเฟิร์มยอดตาม Kingdee (' + kdConfRows(S.location).length + ' รายการ)</button></div>' : '') + '</div>' + histH;
   $('kdLocT').onclick = function () { store('pda_kd_scan', open ? '0' : '1'); renderKdLoc(); };
+  if ($('kdConfBtn')) $('kdConfBtn').onclick = function () { kdConfirmKingdee(S.location); };
+}
+// ✔ คอนเฟิร์มยอดตาม Kingdee (ช่องคลัง): ของจริงตรงกับ Kingdee → กดทีเดียวบันทึกยอดนับตามยอด Kingdee ทุกแถวที่ยังไม่ได้สแกนในครั้งนี้
+// (บันทึกเป็นรายการนับของผู้กด หมายเหตุ "คอนเฟิร์มตามยอด Kingdee" ตรวจย้อนหลังได้ · ยังต้องกด "นับช่องนี้เสร็จ" เองเหมือนเดิม)
+function kdConfRows(loc) {
+  if (S.backTo !== 'stock' || !S.user || !loc || isVirtLoc(loc) || KD.viewRound || kdRoundEnded() || kdSameCounter(loc)) return [];
+  var pass = kdCurrentPass(loc), have = {};
+  stockAllRawItems().forEach(function (it) { if (it.loc === loc && it.pass === pass && !isTestUser(it.by)) have[String(it.part).toUpperCase() + '|' + String(it.lot || '').toUpperCase()] = 1; });
+  return KD.rows.filter(function (r) { return r[0] === loc && !whSkipped(r[7]) && !have[String(r[1]).toUpperCase() + '|' + String(r[2] || '').toUpperCase()]; });
+}
+function kdConfirmKingdee(loc) {
+  var rows = kdConfRows(loc); if (!rows.length) { toast('ไม่มีรายการ Kingdee ที่ต้องคอนเฟิร์ม'); return; }
+  var pass = kdCurrentPass(loc);
+  openModal('<h3>✔ คอนเฟิร์มยอดตาม Kingdee</h3>' +
+    '<p class="small"><span class="loc-pill">' + esc(loc) + '</span> · ' + esc(kdPassText(pass)) + ' — ของจริงในช่อง<b>ตรงกับ Kingdee</b> ทุกรายการด้านล่าง?</p>' +
+    '<div class="tagimp-list">' + rows.map(function (r) { return '<div class="small"><b>' + esc(r[1]) + '</b>' + (r[2] ? ' · Lot ' + esc(r[2]) : '') + ' — <b>' + esc(fmtQty(r[3], r[4])) + '</b>' + (r[5] ? ' <span class="muted">' + esc(r[5]) + '</span>' : '') + '</div>'; }).join('') + '</div>' +
+    '<p class="small muted">จะบันทึกเป็นยอดนับของคุณ (' + esc(S.user) + ') หมายเหตุ "คอนเฟิร์มตามยอด Kingdee" · ตรวจของจริงให้ครบก่อนยืนยัน · รายการที่สแกนไว้แล้วในครั้งนี้ไม่ถูกแตะ</p>' +
+    '<div class="actions"><button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="kcOk">✔ ยืนยัน ' + rows.length + ' รายการ</button></div>');
+  $('mCancel').onclick = closeModal;
+  $('kcOk').onclick = function () {
+    if (S.location !== loc) { closeModal(); return; }
+    var rs = (KD.count && KD.count.round) || {}, now = Date.now(), list = kdConfRows(loc);
+    list.slice().reverse().forEach(function (r, i) {
+      S.countRecent.unshift({
+        scan_id: uid(), photos: [], round_start: rs.start || '', round_name: rs.name || '', count_pass: pass,
+        scanned_at: new Date(now + i).toISOString(), location: loc,
+        qr_raw: 'KDCONF|' + loc + '|' + r[1] + '|' + (r[2] || '') + '|' + uid().slice(0, 6), part_code: String(r[1] || ''), lot_no: String(r[2] || ''), qty: Number(r[3]) || 0, unit: String(r[4] || ''), pkg_ref: '',
+        scanned_by: S.user, device: S.device, status: 'pending', gps: (countGpsStart(), countGpsText()), gpsNeed: countGpsText() ? '' : 1, note: 'คอนเฟิร์มตามยอด Kingdee'
+      });
+    });
+    saveCountRecent(); closeModal(); kdCompute.key = null;
+    beep(true); setMsg('ok', '✔ คอนเฟิร์มยอดตาม Kingdee ' + list.length + ' รายการที่ <b>' + esc(loc) + '</b> แล้ว — ตรวจแล้วกด "นับช่องนี้เสร็จ"');
+    refreshScanParts(); flushCount(); focusScan();
+  };
 }
 // Excel ผลต่าง (ทุกช่องที่ไม่ตรง + ยังไม่นับ)
 function exportKdDiff() {

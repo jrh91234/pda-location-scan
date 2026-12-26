@@ -1973,3 +1973,5 @@ body.data-busy .rack-spin { display: inline-block; }
 @keyframes rack-spin { to { transform: rotate(360deg); } }
 .kd-pass .pass-n { color: #334155; font-weight: 600; }
 .btn.tag-imp { background: #eef2ff; border-color: #a5b4fc; color: #3730a3; }
+.kd-conf-bar { padding: 8px 0 2px; }
+.kd-conf-btn { width: 100%; background: #ecfdf5; border-color: #6ee7b7; color: #065f46; font-weight: 700; }
