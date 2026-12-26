@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261226-0924'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261226-1023'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6750,9 +6750,17 @@ function stockAllRawItems() {
   });
   return all.filter(function (it) { return !locLocked(it.loc); }); // ช่องที่ล็อก (ไม่มีจริงแล้ว) → ซ่อนยอดเดิมที่ค้างอยู่ (ไม่ลบข้อมูลบนเซิร์ฟเวอร์)
 }
-function stockAllItems() {
+function stockAllItems(closedOnly) {
   var all = stockAllRawItems(), maxPass = {};
   all.forEach(function (it) { if (!maxPass[it.loc] || it.pass > maxPass[it.loc]) maxPass[it.loc] = it.pass; });
+  // closedOnly (ผังนับสต๊อก): ครั้งล่าสุดที่ยังนับไม่เสร็จ ไม่เอามาเทียบ → ใช้ครั้งล่าสุดที่ปิดแล้ว (สีช่องไม่กระโดดระหว่างมีคนกำลังนับซ้ำ)
+  if (closedOnly) {
+    var cc = KD.count || {}, m1 = cc.marks || {}, m2 = cc.marks2 || {};
+    Object.keys(maxPass).forEach(function (l) {
+      var x = m2[l], cl = m1[l] ? 1 + (x && x.length && Array.isArray(x[0]) ? x.length : 0) : 0;
+      if (cl && maxPass[l] > cl) maxPass[l] = cl;
+    });
+  }
   // ต่อช่อง: ใช้ยอดของการนับครั้งล่าสุดที่มีการสแกนในช่องนั้น (รอบแรก = 1, นับซ้ำ = 2, 3, ...)
   var ad = (KD.count && KD.count.adopt) || {};
   return all.filter(function (it) { var a = ad[it.loc]; return it.pass === (a && a[0] ? a[0] : (maxPass[it.loc] || 1)); }); // แอดมินยึดครั้งไหน ใช้ครั้งนั้น
@@ -8671,9 +8679,9 @@ function kdCompute() {
   // เรียกซ้ำในรอบการวาดเดียวกัน (หน้าหนึ่งเรียกหลายสิบครั้ง) → ใช้ผลเดิมทันที ไม่ต้องสร้างคีย์ใหม่ (สร้างคีย์ทีละ ~20 ms ตอนข้อมูลเยอะ = ตัวการจอกระตุก)
   var qk = [S.view, stockMode, only, KD.mode, KD.rows.length, KD.countItems.length, S.countRecent.length, (S.recent || []).length, kdBase()].join('|');
   if (kdCompute.key && kdCompute.v && kdCompute.tq === qk && kdCompute.tc === KD.count && kdCompute.tk === kdCompute.key) return kdCompute.v;
-  var items = (stockMode ? stockAllItems() : only ? [] : mapAllItems()).filter(function (it) { return !isTestUser(it.by); });
+  var items = (stockMode ? stockAllItems(S.view === 'stock') : only ? [] : mapAllItems()).filter(function (it) { return !isTestUser(it.by); });
   var cnt = S.view === 'kd' ? {} : KD.count || {}, round = cnt.round, marks = cnt.marks || {}, marks2 = cnt.marks2 || {}; // แท็บ Kingdee = เทียบยอดล้วน ไม่สนรอบนับ
-  var key = [stockMode ? stockOutsSig() : '', stockMode ? 'S' : only ? 'O' : 'K', KD.rows.length, KD.snapshotAt, KD.mode, stockMode ? KD.countItemsSig : MAP.itemsSig, items.length, JSON.stringify([round, marks, marks2, kdBase(), cnt.adopt || {}]), stockMode ? whSkipSig() + '|' + nocntSig() : '', stockMode ? KD.countItemsLoadedAt : MAP.loadedAt].join('|');
+  var key = [stockMode ? stockOutsSig() : '', stockMode ? (S.view === 'stock' ? 'S' : 'Sc') : only ? 'O' : 'K', KD.rows.length, KD.snapshotAt, KD.mode, stockMode ? KD.countItemsSig : MAP.itemsSig, items.length, JSON.stringify([round, marks, marks2, kdBase(), cnt.adopt || {}]), stockMode ? whSkipSig() + '|' + nocntSig() : '', stockMode ? KD.countItemsLoadedAt : MAP.loadedAt].join('|');
   if (kdCompute.key === key && kdCompute.v) { kdTickMemo(qk); return kdCompute.v; }
   var lot = KD.mode === 'lot', K = {}, A = {};
   function kk(part, l) { return lot ? part + '|' + l : part; }
