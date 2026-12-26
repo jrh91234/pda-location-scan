@@ -26,7 +26,7 @@ const API_ACTIONS = { ping: ping, getTagCountSummary: getTagCountSummary, outSca
   getGeofence: getGeofence, setGeofence: setGeofence,
   getCycleTasks: getCycleTasks, saveCycleCounts: saveCycleCounts, saveCycleCause: saveCycleCause, saveCycleFound: saveCycleFound, saveCycleFoundDone: saveCycleFoundDone, getCycleKpi: getCycleKpi, getCycleSettings: getCycleSettings, adminSaveCycle: adminSaveCycle, adminVoidCycle: adminVoidCycle,
   getUserList: getUserList, userLogin: userLogin, adminListUsers: adminListUsers, adminSaveUser: adminSaveUser, adminDeleteUser: adminDeleteUser, adminSetUsersRequired: adminSetUsersRequired, adminImportUsers: adminImportUsers, adminUserStats: adminUserStats,
-  issueTagLabels: issueTagLabels, getTagLabels: getTagLabels, setTagDepts: setTagDepts, getHeights: getHeights, setHeights: setHeights,
+  getBarcodeDb: getBarcodeDb, issueTagLabels: issueTagLabels, getTagLabels: getTagLabels, setTagDepts: setTagDepts, getHeights: getHeights, setHeights: setHeights,
   getCountProfile: getCountProfile, saveCountProfile: saveCountProfile, saveCountSample: saveCountSample,
   scrapCreate: scrapCreate, scrapList: scrapList, scrapGet: scrapGet, scrapUpdate: scrapUpdate, scrapSetStatus: scrapSetStatus,
   getSaleTrucks: getSaleTrucks, setSaleTrucks: setSaleTrucks, saveSaleScans: saveSaleScans, listSaleScans: listSaleScans, findSaleByQr: findSaleByQr, deleteSaleScan: deleteSaleScan, updateSaleQty: updateSaleQty,
@@ -643,6 +643,24 @@ function checkQr_(text) {
 }
 
 // ======================= API =======================
+// บาร์โค้ดสินค้า (EAN บนกล่อง) → รุ่น: อ่านจากชีต "Data Base" ของสเปรดชีต barcode record (ระบบ H9-barcode-record)
+// คอลัมน์ MODEL | BARCODE | Multiply | Group · ตั้ง Script property BARCODE_DB_ID เพื่อเปลี่ยนไฟล์ · แคช 30 นาที
+const BARCODE_DB_DEFAULT_ID = '1OX5aKM-TuJPJIT_7v3Lq5WcvixxUo3ppt0c17Wqz8iE';
+function getBarcodeDb(force) {
+  const cache = CacheService.getScriptCache();
+  if (!force) { const c = cache.get('bcdb'); if (c) try { return JSON.parse(c); } catch (e) { /* อ่านใหม่ */ } }
+  const id = PropertiesService.getScriptProperties().getProperty('BARCODE_DB_ID') || BARCODE_DB_DEFAULT_ID;
+  const sh = SpreadsheetApp.openById(id).getSheetByName('Data Base');
+  if (!sh) throw new Error('ไม่พบชีต "Data Base" ในไฟล์ barcode record');
+  const n = sh.getLastRow(), rows = [];
+  if (n >= 2) sh.getRange(2, 1, n - 1, 4).getDisplayValues().forEach(function (r) {
+    const model = String(r[0] || '').trim(), bc = String(r[1] || '').trim().replace(/\s+/g, '').replace(/^0+(?=\d)/, '');
+    if (model && bc) rows.push([model, bc, Number(r[2]) || 1, String(r[3] || '').trim()]);
+  });
+  const out = { rows: rows, at: fmt_(new Date()) };
+  try { cache.put('bcdb', JSON.stringify(out), 1800); } catch (e) { /* ใหญ่เกินแคช */ }
+  return out;
+}
 function ping() {
   return { time: fmt_(new Date()), allowDuplicate: allowDuplicate_() };
 }

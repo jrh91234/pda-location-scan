@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261226-1258'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261226-1335'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -670,6 +670,7 @@ function handleScan(raw) {
     beep(true); startCountCell(tc); return;
   }
   if (!text) return;
+  if (S.view === 'scan' && !S.outMode && !S.moveMode && h9IsBc(text) && !asLocation(text)) { if (h9On()) { h9Scan(text); return; } if (h9Known(text)) { beep(false); setMsg('err', H9_OFF_MSG); return; } }
 
   var loc = asLocation(text);
   if (loc && locLocked(loc)) { setLocation(loc); return; }
@@ -1192,7 +1193,7 @@ function saveDraft() {
     scan_id: d.scan_id || uid(), photos: (d.photos || []).slice(), round_start: roundStart, round_name: roundName, count_pass: countPass,
     scanned_at: d.scanned_at || new Date().toISOString(), location: S.location,
     qr_raw: d.qr_raw, part_code: d.part_code, lot_no: d.lot_no, qty: d.qty, unit: d.unit, pkg_ref: d.pkg_ref,
-    scanned_by: S.user, device: S.device, status: 'pending', allow_dup: d.dupOk ? 1 : '', gps: stMode ? (countGpsStart(), countGpsText()) : '', gpsNeed: stMode && !countGpsText() ? 1 : '', note: [remark, d.pkgNote, d.dupOk ? d.dupNote : '', d.sameOk ? d.sameNote : '', d.calcNote, stMode ? '' : draftUserNote(d)].filter(function (x) { return x && String(x).trim(); }).join(' · ')
+    scanned_by: S.user, device: S.device, status: 'pending', allow_dup: d.dupOk ? 1 : '', gps: stMode ? (countGpsStart(), countGpsText()) : '', gpsNeed: stMode && !countGpsText() ? 1 : '', note: [remark, d.h9Note, d.pkgNote, d.dupOk ? d.dupNote : '', d.sameOk ? d.sameNote : '', d.calcNote, stMode ? '' : draftUserNote(d)].filter(function (x) { return x && String(x).trim(); }).join(' · ')
   };
   if (stMode) {
     S.countRecent.unshift(item);
@@ -3405,7 +3406,8 @@ function openCameraScanner(onResult, opts) {
   openModal('<h3>สแกนด้วยกล้อง</h3>' +
     (canCont ? '<div class="cam-mode"><label class="cam-switch"><input type="checkbox" id="camCont"' + (store('pda_cam_cont') === '1' ? ' checked' : '') + '>' +
       '<span class="cam-switch-ui"></span>🔁 สแกนต่อเนื่อง</label>' +
-      (opts.impOk ? '<label class="cam-switch cam-imp"><input type="checkbox" id="camImp"><span class="cam-switch-ui"></span>📥 ดึงยอดรอบเก่า</label>' : '') + '<span class="small">' + esc(opts.locLabel || 'Location') + ': <span class="loc-pill" id="camLoc"></span></span></div>' : '') +
+      (opts.impOk ? '<label class="cam-switch cam-imp"><input type="checkbox" id="camImp"><span class="cam-switch-ui"></span>📥 ดึงยอดรอบเก่า</label>' : '') +
+      (opts.impOk ? '<label class="cam-switch cam-h9"><input type="checkbox" id="camH9"' + (h9On() ? ' checked' : '') + '><span class="cam-switch-ui"></span>🏭 H9 บาร์โค้ด</label>' : '') + '<span class="small">' + esc(opts.locLabel || 'Location') + ': <span class="loc-pill" id="camLoc"></span></span></div>' : '') +
     '<div class="cam-wrap" id="camWrap"><video id="camV" playsinline muted autoplay></video><div class="cam-frame" id="camFrame"></div>' +
       '<div class="cam-flash" id="camFlash"></div><div class="cam-count hidden" id="camCount"></div></div>' +
     '<div class="cam-tools" id="camTools"></div>' +
@@ -3470,6 +3472,11 @@ function openCameraScanner(onResult, opts) {
     hint();
   }
   if (canCont) $('camCont').onchange = function () { store('pda_cam_cont', this.checked ? '1' : '0'); renderCont(); };
+  if ($('camH9')) $('camH9').onchange = function () {
+    store('pda_h9', this.checked ? '1' : '0'); lastText = ''; lastAt = 0;
+    var h = $('camHint'); if (h && this.checked) h.innerHTML = '🏭 <b>โหมด H9:</b> สแกนบาร์โค้ดบนกล่อง → หารุ่นจาก barcode record แล้วหา Material code จาก Kingdee';
+    if (this.checked) h9Load().catch(function (e) { toast('โหลดฐานบาร์โค้ด H9 ไม่สำเร็จ: ' + (e && e.message || e), 3500); }); else hint();
+  };
   if ($('camImp')) $('camImp').onchange = function () { lastText = ''; lastAt = 0; var h = $('camHint'); if (h && this.checked) h.innerHTML = '📥 <b>โหมดดึงยอดรอบเก่า:</b> สแกนป้ายกองเดิมเพื่อดึงยอดนับเก่ามาใส่กองนี้'; else hint(); };
   renderCont();
   function flash(cls) {
@@ -3536,6 +3543,7 @@ function openCameraScanner(onResult, opts) {
             e.hits++;
             if (text !== lastText || Date.now() - lastAt > 2500) { var imp0 = text; if (tagImpOf(imp0)) { lastText = text; lastAt = Date.now(); if (impHandle(text)) return; } }
             else if (tagImpOf(text)) { lastAt = Date.now(); setTimeout(next, 120); return; }
+            if (opts.impOk && h9IsBc(text) && h9On()) { stop(); closeModal(); h9Scan(text); return; }
             if (cont()) { onCont(text); return; }
             stop(); closeModal(); onResult(text); return;
           }
@@ -3790,6 +3798,71 @@ function clearManual(keepPhotos) {
 
 // ---------- เดารหัสสินค้าจาก BOM + Kingdee (หน้ากรอกเอง / ช่องสแกนตอนนับสต๊อก) ----------
 // BOM หลายตัวไม่มี Spec (เช่น Resi9) → เติมชื่อ / Spec จากยอด Kingdee · พาร์ทที่มีใน Kingdee แต่ไม่มีใน BOM ก็ค้นเจอ
+// ===== H9: สแกนบาร์โค้ดสินค้า (EAN บนกล่อง) → รุ่น (barcode record / ชีต Data Base) → Material code (Kingdee: Specification = รุ่น + "-S" / "-S-J") =====
+// ต้องเปิด toggle "🏭 H9 บาร์โค้ด" ในหน้ากล้องก่อน (จำค่าไว้ ใช้กับเครื่องสแกนด้วย)
+var H9 = { map: null, at: '', loading: null };
+var H9_OFF_MSG = '🏭 นี่คือบาร์โค้ดสินค้า H9 — เปิดกล้องแล้วเปิด <b>"🏭 H9 บาร์โค้ด"</b> ก่อน ระบบจึงจะหารุ่น / Material code ให้';
+function h9On() { return store('pda_h9') === '1'; }
+function h9Norm(t) { return String(t || '').replace(/\s+/g, '').replace(/^0+(?=\d)/, ''); }
+function h9IsBc(t) { return /^\d{8,14}$/.test(String(t || '').replace(/\s+/g, '')); }
+function h9Set(d) {
+  var m = {}; ((d && d.rows) || []).forEach(function (r) { var k = h9Norm(r[1]); if (k && !m[k]) m[k] = { model: String(r[0]), mult: Number(r[2]) || 1, group: r[3] || '' }; });
+  H9.map = m; H9.at = (d && d.at) || ''; H9.loadedAt = Date.now();
+}
+(function () { var c = storeJson('pda_h9db'); if (c && c.rows) { h9Set(c); H9.loadedAt = c.t || 0; } })();
+function h9Known(t) { return !!(H9.map && H9.map[h9Norm(t)]); }
+function h9Load(force) {
+  if (!force && H9.map && Date.now() - (H9.loadedAt || 0) < 30 * 60000) return Promise.resolve(H9.map);
+  if (H9.loading) return H9.loading;
+  H9.loading = api('getBarcodeDb').then(function (d) {
+    H9.loading = null; h9Set(d); storeJson('pda_h9db', { rows: d.rows || [], at: d.at || '', t: Date.now() }); return H9.map;
+  }, function (e) { H9.loading = null; if (H9.map) return H9.map; throw e; });
+  return H9.loading;
+}
+// รุ่น → รหัส Kingdee ทุกตัวที่ Specification ตรง (ตัด -S / -S-J ท้าย) · จากยอด Kingdee ทุกคลัง + BOM + Material Planner
+function h9Codes(model) {
+  var M = String(model || '').trim().toUpperCase(), out = {};
+  function base(sp) { return String(sp || '').trim().toUpperCase().replace(/-S(-J)?$/, ''); }
+  function add(code, sp, name, src) {
+    code = String(code || '').trim(); if (!code || base(sp) !== M) return;
+    var e = out[code] || (out[code] = { code: code, spec: String(sp || ''), name: '', here: 0, unit: '', lots: {} });
+    if (!e.name && name) e.name = String(name);
+    if (src && src[0] === S.location) { e.here += Number(src[3]) || 0; if (!e.unit) e.unit = src[4] || ''; if (src[2]) e.lots[src[2]] = 1; }
+    else if (src && !e.unit) e.unit = src[4] || '';
+  }
+  [KD.rows, KD.pub, KD.pubX, KD.resv].forEach(function (L) { (L || []).forEach(function (r) { add(r[1], r[6], r[5], r); }); });
+  if (window.BOM) Object.keys(window.BOM).forEach(function (c) { var b = window.BOM[c]; if (b && b[1]) add(c, b[1], b[0]); });
+  if (typeof PLN !== 'undefined' && PLN && PLN.m) Object.keys(PLN.m).forEach(function (c) { var p = PLN.m[c]; if (p && p[1]) add(c, p[1], p[0]); });
+  return Object.keys(out).map(function (k) { return out[k]; }).sort(function (a, b) { return (b.here > 0) - (a.here > 0) || (/-S-J$/i.test(a.spec) - /-S-J$/i.test(b.spec)) || (a.code < b.code ? -1 : 1); });
+}
+function h9Scan(raw) {
+  var bc = h9Norm(raw);
+  setMsg('idle', '🏭 กำลังหาบาร์โค้ด <b>' + esc(bc) + '</b> ใน barcode record…');
+  h9Load().then(function (map) {
+    var e = map[bc];
+    if (!e) { beep(false); setMsg('err', '❌ ไม่พบบาร์โค้ด <b>' + esc(bc) + '</b> ใน barcode record (ชีต Data Base) — เพิ่มในไฟล์ หรือพิมพ์รหัสสินค้าเอง'); return; }
+    var list = h9Codes(e.model);
+    if (!list.length) { beep(false); setMsg('err', '🏭 บาร์โค้ด ' + esc(bc) + ' = รุ่น <b>' + esc(e.model) + '</b> แต่<b>ไม่พบ Material code ใน Kingdee</b> ที่ Specification เป็น ' + esc(e.model) + '-S — พิมพ์รหัสสินค้าเอง'); return; }
+    var here = list.filter(function (c) { return c.here > 0; });
+    if (list.length === 1 || here.length === 1) { h9Use(bc, e, here.length === 1 ? here[0] : list[0]); return; }
+    beep(true);
+    openModal('<h3>🏭 รุ่น ' + esc(e.model) + '</h3><p class="small muted">บาร์โค้ด ' + esc(bc) + ' · Kingdee มีหลายรหัสของรุ่นนี้ — เลือกรหัสที่ตรงกับของจริง</p>' +
+      '<div class="pkg-list">' + list.map(function (c, i) {
+        return '<button class="pkg-row" data-h9="' + i + '"><b>' + esc(c.code) + '</b><span class="pkg-mid">' + esc(c.spec) + (c.name ? ' · ' + esc(c.name) : '') + (c.here ? ' · <b>ช่องนี้ ' + esc(fmtQty(c.here, c.unit)) + '</b>' : '') + '</span></button>';
+      }).join('') + '</div><div class="actions"><button class="btn" id="mCancel">ยกเลิก</button></div>');
+    $('mCancel').onclick = closeModal;
+    document.querySelectorAll('[data-h9]').forEach(function (b) { b.onclick = function () { closeModal(); h9Use(bc, e, list[+b.getAttribute('data-h9')]); }; });
+  }, function (err) { beep(false); setMsg('err', '❌ โหลด barcode record ไม่สำเร็จ: ' + esc(err && err.message || err)); });
+}
+function h9Use(bc, e, c) {
+  var lots = Object.keys(c.lots), lot = lots.length === 1 ? lots[0] : '';
+  setDraft({ qr_raw: ['H9', bc, e.model, c.code, uid().slice(0, 8)].join('|'), part_code: c.code, lot_no: lot, qty: e.mult || 1, unit: c.unit || 'EA', pkg_ref: '',
+    scanned_at: new Date().toISOString(), dupChecked: true, dup: null, h9Note: 'H9 บาร์โค้ด ' + bc + ' รุ่น ' + e.model });
+  beep(true);
+  setMsg('warn', '🏭 ' + esc(bc) + ' → รุ่น <b>' + esc(e.model) + '</b> → <b>' + esc(c.code) + '</b>' + (lot ? ' · Lot ' + esc(lot) + ' <span class="small">(ตาม Kingdee ช่องนี้)</span>' : '') +
+    ' · ' + esc(fmtQty(e.mult || 1, c.unit || 'EA')) + ' — แก้จำนวนได้ แล้วกด <b>บันทึก</b>');
+  if (isStockScan()) editDraftQty();
+}
 function kdPartIndex() {
   var rows = (window.KD && KD.rows) || [];
   if (kdPartIndex.rows === rows && kdPartIndex.n === rows.length) return kdPartIndex.map;
