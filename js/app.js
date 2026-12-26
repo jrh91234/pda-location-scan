@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261226-1040'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261226-1044'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -11172,18 +11172,19 @@ function kdPassHistHtml(loc) {
   if (maxP < 1) return '';
   var ps = []; for (var i = 1; i <= maxP; i++) ps.push(i);
   // ยอดรวมทุกพาร์ทของแต่ละครั้ง (แยกตามหน่วย) → เห็น diff ระหว่างครั้งได้ทันที
-  var tot = {}, totHid = {};
+  var tot = {}, totHid = {}, totN = {};
   order.forEach(function (k) { var r = rows[k]; Object.keys(r.q).forEach(function (p) { var c = r.q[p];
-    if (c.hid) totHid[p] = 1; if (!c.n) return; var t = tot[p] || (tot[p] = {}); t[r.unit || ''] = (t[r.unit || ''] || 0) + c.q; }); });
+    if (c.hid) totHid[p] = 1; if (!c.n) return; var t = tot[p] || (tot[p] = {}); t[r.unit || ''] = (t[r.unit || ''] || 0) + c.q; totN[p] = (totN[p] || 0) + c.n; }); });
   function totTxt(t) { return Object.keys(t || {}).sort().map(function (u) { return kdFmt(t[u]) + (u ? ' ' + esc(u) : ''); }).join(' + ') || '0'; }
   function totHtml(p) {
     if (!byP[p] || totHid[p]) return '';
-    var h = '<br><b class="pass-sum">Σ ' + totTxt(tot[p]) + '</b>', prev = null;
+    var h = '<br><b class="pass-sum">Σ ' + totTxt(tot[p]) + '</b><br><span class="small pass-n">📦 ' + (totN[p] || 0).toLocaleString('en-US') + ' รายการ</span>', prev = null;
     for (var q = p - 1; q >= 1; q--) if (byP[q] && !totHid[q]) { prev = q; break; }
     if (prev) {
       var a = tot[p] || {}, b = tot[prev] || {}, us = {}, d = [];
       Object.keys(a).concat(Object.keys(b)).forEach(function (u) { us[u] = 1; });
       Object.keys(us).sort().forEach(function (u) { var x = Math.round(((a[u] || 0) - (b[u] || 0)) * 1000) / 1000; if (x) d.push((x > 0 ? '+' : '') + kdFmt(x) + (u ? ' ' + esc(u) : '')); });
+      var dn = (totN[p] || 0) - (totN[prev] || 0); if (dn) d.push((dn > 0 ? '+' : '') + dn + ' รายการ');
       h += '<br><span class="small ' + (d.length ? 'pass-diff bad' : 'pass-diff ok') + '">' + (d.length ? 'Δ ' + d.join(', ') + ' จากครั้งที่ ' + prev : '= ตรงกับครั้งที่ ' + prev) + '</span>';
     }
     return h;
