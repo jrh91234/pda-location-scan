@@ -1968,3 +1968,6 @@ body.sdb-tv .sp-pass { font-size: 16px; }
 .adm-del-list .adm-pkg { color: #4338ca; font-weight: 600; white-space: nowrap; }
 .kd-pass tr.kd-pass-bad > td { background: #fee2e2; }
 .kd-pass tr.kd-pass-bad > td:first-child { box-shadow: inset 4px 0 0 #ef4444; }
+.rack-spin { display: none; width: 14px; height: 14px; margin-left: 8px; vertical-align: -2px; border: 2px solid #c7d2fe; border-top-color: #2563eb; border-radius: 50%; animation: rack-spin .8s linear infinite; }
+body.data-busy .rack-spin { display: inline-block; }
+@keyframes rack-spin { to { transform: rotate(360deg); } }
