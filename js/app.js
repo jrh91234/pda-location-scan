@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261226-1340'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261226-1628'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -7113,7 +7113,7 @@ function tagGridHtml(tags, open) {
   var dKeys = Object.keys(dCnt).sort();
   if (dF) list = list.filter(function (l) { return dF === '-' ? !dmap[l] : dF === '!' ? noDeptHasPart(l) : deptKey(dmap[l]) === dF; });
   var notes = noteIndex();
-  // กอง/พาเลทว่าง (ยังไม่แปะ ไม่มีการนับ) ไม่ต้องแสดงในผัง · แสดงเมื่อกด "แสดงกองว่าง" หรือตอนเลือกกอง (กำหนดแผนก)
+  // กอง/พาเลทว่าง (ยังไม่แปะ ไม่มีการนับ ไม่ระบุแผนก) ไม่ต้องแสดงในผัง · ระบุแผนกแล้วแสดงเสมอ (ยังไม่นับ) · แสดงเมื่อกด "แสดงกองว่าง" หรือตอนเลือกกอง (กำหนดแผนก)
   var showEmpty = store('pda_tag_empty') === '1' || !!sel, nHid = 0;
   var tiles = list.map(function (l) {
     var t = tags[l], n = t ? t.n : 0, mk = marks[l], m2 = marks2[l], rd = mk ? 1 + (Array.isArray(m2) ? m2.length : 0) : 0, mp = 0;
@@ -7127,7 +7127,7 @@ function tagGridHtml(tags, open) {
       else { cls = 'kd-rd' + Math.min(rd, 4); txt = 'ครั้ง ' + rd; tip = (rd === 1 ? 'นับครั้งที่ 1 แล้ว — ต้องให้อีกคนนับซ้ำ' : 'ครั้งที่ ' + rd + ' ยังไม่ตรง — ต้องนับซ้ำอีก (ครั้งที่ ' + (rd + 1) + ')'); bad++; }
     } else if (n) { cls = 'kd-prog'; txt = 'ครั้ง ' + Math.max(mp, rd + 1); tip = 'กำลังนับ ครั้งที่ ' + Math.max(mp, rd + 1); prog++; }
     else if (act[l]) { cls = 'kd-act'; txt = '🏷'; tip = 'แปะป้ายแล้ว (Active โดย ' + (act[l][1] || '-') + ')' + (act[l][2] ? ' 📷' : '') + (act[l][3] ? ' · ' + act[l][3] : '') + ' · ยังไม่นับ'; nAct++; }
-    else { cls = 'kd-stk-todo'; txt = '·'; tip = 'ยังไม่นับ'; none++; if (!showEmpty) { nHid++; return ''; } }
+    else { cls = 'kd-stk-todo'; txt = dmap[l] ? 'ยังไม่นับ' : '·'; tip = 'ยังไม่นับ'; none++; if (!showEmpty && !dmap[l]) { nHid++; return ''; } } /* ระบุแผนกแล้ว = ต้องนับ → แสดงเสมอ */
     var dp = dmap[l] || '', wn = noDeptHasPart(l);
     return '<button type="button" class="tag-t ' + cls + (wn ? ' tag-nodept' : '') + (sel && sel[l] ? ' tag-sel' : '') + '" data-tagno="' + esc(l) + '" title="' + esc(virtName(l) + ' · ' + tip + (dp ? ' · แผนก ' + dp : wn ? ' · ⚠ มีพาร์ทแล้วแต่ยังไม่ได้กำหนดแผนก' : '') + noteTitle(notes[l])) + '">' + noteCap(notes[l]) + '<b>' + esc(tagNo(l)) + '</b><span>' + txt + '</span>' + (dp ? '<i class="tag-dp">' + esc(dp) + '</i>' : wn ? '<i class="tag-dp tag-dpw">⚠ แผนก?</i>' : '') + '</button>';
   }).join('');
