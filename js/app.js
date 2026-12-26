@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261226-1335'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261226-1340'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -1425,6 +1425,7 @@ function openQtyModal(opts) {
   var cur = rec.qty !== '' && rec.qty != null ? String(rec.qty) : '';
   openModal('<h3>แก้ยอด</h3>' +
     '<div class="card-lite"><b>' + esc(rec.part_code || rec.qr_raw) + '</b>' +
+      (function () { var ns = rec.part_code ? partNameSpec(rec.part_code) : ['', '']; return (ns[0] ? '<br><span class="qty-pname">' + esc(ns[0]) + '</span>' : '') + (ns[1] ? '<br><span class="small muted">' + esc(ns[1]) + '</span>' : ''); })() +
       (rec.lot_no ? '<br>Lot ' + esc(rec.lot_no) + lotKdTag(rec) : '') +
       (rec.location ? '<br>Location <b>' + esc(rec.location) + '</b>' : '') +
       (cur !== '' ? '<br><span class="muted">ยอดปัจจุบัน ' + esc(fmtQty(rec.qty, kdU(rec))) + '</span>' : '') + '</div>' +

@@ -1975,3 +1975,4 @@ body.data-busy .rack-spin { display: inline-block; }
 .btn.tag-imp { background: #eef2ff; border-color: #a5b4fc; color: #3730a3; }
 .kd-conf-bar { padding: 8px 0 2px; }
 .kd-conf-btn { width: 100%; background: #ecfdf5; border-color: #6ee7b7; color: #065f46; font-weight: 700; }
+.card-lite .qty-pname { font-size: .95em; color: #1e3a8a; }
