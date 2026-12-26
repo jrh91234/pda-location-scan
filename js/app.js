@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261226-1023'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261226-1035'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -5169,7 +5169,7 @@ function renderMapGrid() {
       }).join('') + '</tr>';
     }).join('');
     var rCodes = []; bays.forEach(function (b) { racks[rk][b].forEach(function (lv) { rCodes.push(mapCode(zone, rk, b, lv)); }); });
-    return '<div class="rack" data-rack="' + esc(mapRackName(zone, rk)) + '"><div class="rack-head"><b>' + esc(mapRackName(zone, rk)) + whRackTags(rCodes) + '</b><span class="muted small">' + rUsed + ' / ' + rAll + '</span></div>' +
+    return '<div class="rack" data-rack="' + esc(mapRackName(zone, rk)) + '"><div class="rack-head"><b>' + esc(mapRackName(zone, rk)) + whRackTags(rCodes) + '<i class="rack-spin" title="กำลังโหลดข้อมูล…"></i></b><span class="muted small">' + rUsed + ' / ' + rAll + '</span></div>' +
       '<div class="rack-scroll"><table class="rack-grid"><thead><tr><th></th>' +
       bays.map(function (b) { return '<th>' + Number(b) + '</th>'; }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
   }).join('');
@@ -6528,6 +6528,14 @@ function countStateMerge(s) {
   out.marks = Object.assign({}, out.marks); out.marks2 = m2; out.adopt = Object.assign({}, out.adopt); // คิวในเครื่องแก้สำเนา ไม่แก้ชุดต้นฉบับ
   return out;
 }
+// สัญลักษณ์โหลดหมุน ๆ ที่หัวแถวในผัง: แสดงเมื่อกำลังดึงข้อมูล (ยอดนับ / สถานะรอบ / Kingdee) นานเกิน 0.4 วิ · ไม่ต้องวาดผังใหม่ (สลับ class ที่ body)
+function dataBusyWatch() {
+  var on = !!(countSync.busy || KD.countItemsLoading || loadCount.busy || KD.loading);
+  if (on) { if (!dataBusyWatch.t0) dataBusyWatch.t0 = Date.now(); } else dataBusyWatch.t0 = 0;
+  var show = on && Date.now() - dataBusyWatch.t0 >= 400;
+  if (document.body && document.body.classList.contains('data-busy') !== show) document.body.classList.toggle('data-busy', show);
+}
+setInterval(dataBusyWatch, 250);
 function countSync(force) {
   if (!apiUrl() || KD.viewRound) return; // กำลังดูรอบเก่า → หยุดซิงก์รอบปัจจุบันไว้ก่อน
   if (countSync.busy) { if (force) countSync.again = true; return; }
