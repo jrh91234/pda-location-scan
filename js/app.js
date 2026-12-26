@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261226-1055'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261226-1105'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -10542,6 +10542,64 @@ function tagImpFindOld(tg) {
     return next(0);
   });
 }
+// รหัสรอบ (YYMMDDHHmm) จากเวลาเริ่มรอบ 'yyyy-MM-dd HH:mm:ss'
+function tagKeyFromStart(st) { var m = String(st || '').match(/^\d\d(\d\d)-(\d\d)-(\d\d) (\d\d):(\d\d)/); return m ? m.slice(1).join('') : ''; }
+// พิมพ์เลขพาเลท (ป้ายกองรอบก่อน) → หาว่าเป็นป้ายของรอบไหน (ดูทะเบียนเลขป้ายของรอบก่อน ๆ ใหม่ → เก่า สูงสุด 3 รอบ) → TAG-<รอบ>-<เลข>
+function tagImpResolve(txt, onlyKey) {
+  var t = normalizeScan(txt).toUpperCase().replace(/\s+/g, '');
+  if (/^TAG-\d{10}-[A-Z0-9][A-Z0-9_-]{0,12}$/.test(t)) return Promise.resolve(t);
+  t = t.replace(/^TAG-/, '');
+  if (!/^[A-Z0-9][A-Z0-9_-]{0,12}$/.test(t)) return Promise.reject(new Error('เลขพาเลทไม่ถูกต้อง'));
+  var ck = tagKeyOf(S.location) || tagRoundKey(), num = /^\d+$/.test(t) ? Number(t) : null;
+  return tagImpRounds().then(function (rs) {
+    var keys = [];
+    rs.forEach(function (r) { var k = tagKeyFromStart(r.start); if (k && k < ck && keys.indexOf(k) < 0) keys.push(k); });
+    keys.sort().reverse(); keys = onlyKey ? [onlyKey] : keys.slice(0, 3);
+    if (!keys.length) throw new Error('ไม่พบรอบนับก่อนหน้า');
+    var first = null;
+    function pad(dg) { var x = t; if (num != null) while (x.length < dg) x = '0' + x; return x; }
+    function next(i) {
+      if (i >= keys.length) return first || 'TAG-' + keys[0] + '-' + pad(4);
+      return api('getTagLabels', keys[i]).then(function (d) {
+        var rg = (d && d.ranges) || [], dg = rg[0] && rg[0].digits || 4;
+        if (!first && rg.length) first = 'TAG-' + keys[i] + '-' + pad(dg);
+        if (num != null && tagInRanges(rg, num)) return 'TAG-' + keys[i] + '-' + pad(dg);
+        return next(i + 1);
+      }, function () { return next(i + 1); });
+    }
+    return next(0);
+  });
+}
+function tagImpManual() {
+  if (!S.user) { openUserModal(); return; }
+  var dest = S.location;
+  openModal('<h3>📥 ดึงข้อมูลรอบเก่า</h3>' +
+    '<p class="small">พิมพ์ <b>เลขพาเลท / เลขป้ายกองของรอบก่อน</b> → ดึงยอดที่นับไว้มาใส่ <span class="loc-pill">' + esc(virtName(dest)) + '</span> (ดูรายการก่อนยืนยัน)</p>' +
+    '<input id="tiNo" class="field" inputmode="numeric" autocomplete="off" autocapitalize="characters" placeholder="เช่น 0123 หรือ TAG-2612010800-0123">' +
+    '<label class="small">ป้ายของรอบไหน</label><select id="tiRound" class="field"><option value="">🔎 อัตโนมัติ — หาจากทะเบียนเลขป้ายของรอบก่อน ๆ (ใหม่ → เก่า)</option></select>' +
+    '<div id="tiErr" class="small err-text"></div>' +
+    '<div class="actions"><button class="btn primary" id="tiFind">🔍 หายอดรอบเก่า</button><button class="btn" id="mCancel">ยกเลิก</button></div>');
+  $('mCancel').onclick = closeModal;
+  var go = function () {
+    var v = $('tiNo').value.trim(); if (!v) { $('tiNo').focus(); return; }
+    var b = $('tiFind'); b.disabled = true; b.textContent = 'กำลังหา…'; $('tiErr').textContent = '';
+    tagImpResolve(v, $('tiRound').value).then(function (tg) {
+      if (S.location !== dest) { closeModal(); return; }
+      if (tg === dest) throw new Error('เป็นป้ายของกองนี้เอง');
+      closeModal(); tagImpStart(tg);
+    }).then(null, function (err) { if (!$('tiFind')) return; b.disabled = false; b.textContent = '🔍 หายอดรอบเก่า'; $('tiErr').textContent = '⚠ ' + err.message; });
+  };
+  var ck = tagKeyOf(dest) || tagRoundKey();
+  tagImpRounds().then(function (rs) {
+    var sel = $('tiRound'); if (!sel) return;
+    rs.filter(function (r) { var k = tagKeyFromStart(r.start); return k && k < ck; }).sort(function (a, b) { return a.start < b.start ? 1 : -1; }).forEach(function (r) {
+      var o = document.createElement('option'); o.value = tagKeyFromStart(r.start); o.textContent = (r.name || 'รอบ') + ' · เริ่ม ' + String(r.start).slice(0, 16); sel.appendChild(o);
+    });
+  }, function () { /* โหลดรายชื่อรอบไม่ได้ → ใช้อัตโนมัติ */ });
+  $('tiFind').onclick = go;
+  $('tiNo').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+  setTimeout(function () { if ($('tiNo')) $('tiNo').focus(); }, 50);
+}
 function tagImpStart(tg) {
   if (!S.user) { openUserModal(); return; }
   var dest = S.location;
@@ -11548,6 +11606,15 @@ function renderKdLoc0() {
     deB.onclick = function () { tagDeactivate(S.location, function () { render(); }); };
   }
   if (deB) { deB.style.display = canDe ? '' : 'none'; if (canDe) deB.textContent = '⛔ ยกเลิก Active ป้ายนี้ (แปะผิด / ไม่ได้ใช้)'; }
+  // ปุ่ม "ดึงข้อมูลรอบเก่า (พิมพ์เลขพาเลท)": อยู่ในกองของรอบนี้ → พิมพ์เลขป้ายกองเก่าเอง (ไม่ต้องสแกนป้ายเก่า / ป้ายเก่าหาย-อ่านไม่ได้)
+  var imB = $('kdImpBtn'), canIm = S.backTo === 'stock' && isTagLoc(tl) && !KD.viewRound && !kdRoundEnded() && !kdSameCounter(tl);
+  if (canIm && !imB) {
+    imB = document.createElement('button'); imB.className = 'btn back-stock tag-imp'; imB.id = 'kdImpBtn'; imB.type = 'button';
+    imB.textContent = '📥 ดึงข้อมูลรอบเก่า (พิมพ์เลขพาเลท)';
+    el.parentNode.insertBefore(imB, el);
+    imB.onclick = function () { tagImpManual(); };
+  }
+  if (imB) imB.style.display = canIm ? '' : 'none';
   // มีคนสแกนครั้งนี้ไว้แล้วแต่ยังไม่กด "นับช่องนี้เสร็จ" → บอกชัดๆ ว่าครั้งนี้ยังไม่ปิด (ไม่ใช่รอบ 2) เพื่อไม่ให้ปนกัน
   var roNote = $('kdRoNote'), roLb = S.backTo === 'stock' ? kdSameCounter(S.location) : null;
   if (roLb && !roNote) { roNote = document.createElement('div'); roNote.id = 'kdRoNote'; roNote.className = 'msg err small'; el.parentNode.insertBefore(roNote, el); }
