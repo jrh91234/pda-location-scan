@@ -1965,3 +1965,4 @@ body.sdb-tv .sp-pass { font-size: 16px; }
 .sdb-t tr.sdb-rt-sub .sdb-part > b { white-space: nowrap; }
 .sdb-t .sdb-xw { background: #fdf4f4; color: #8b5e5e; }
 .sdb-t .sdb-rtsum { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; background: #eef2ff; font-size: .78em; font-weight: 700; white-space: nowrap; }
+.adm-del-list .adm-pkg { color: #4338ca; font-weight: 600; white-space: nowrap; }
