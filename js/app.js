@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261226-1035'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261226-1040'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6467,7 +6467,7 @@ function loadCount() { if (KD.noSync) loadCountOld(); else countSync(true); }
 function loadCountScans(force) { if (KD.noSync) loadCountScansOld(force); else countSync(true); }
 function applyCountState(d) {
   var oldRound = (KD.count.round && KD.count.round.start) || '';
-  var changed = JSON.stringify([d.round, d.marks, d.marks2 || {}, d.adopt || {}, d.nchk || {}]) !== JSON.stringify([KD.count.round, KD.count.marks, KD.count.marks2 || {}, KD.count.adopt || {}, KD.count.nchk || {}]);
+  var changed = JSON.stringify([d.round, d.marks, d.marks2 || {}, d.adopt || {}, d.nchk || {}, d.base || '']) !== JSON.stringify([KD.count.round, KD.count.marks, KD.count.marks2 || {}, KD.count.adopt || {}, KD.count.nchk || {}, KD.count.base || '']); // base: แอดมินเปลี่ยนโหมดเทียบ → ทุกเครื่องวาดใหม่ทันที
   setKdCount(d);
   return { changed: changed, roundChanged: oldRound !== ((d.round && d.round.start) || '') };
 }
@@ -8730,7 +8730,11 @@ function kdCompute() {
       var q = kdNum(it.qty), pl = PM[it.loc] || (PM[it.loc] = {}), pp = pl[it.pass || 1] || (pl[it.pass || 1] = {}), fx = kk(it.part, it.lot);
       pp[fx] = q == null || pp[fx] === null ? null : (pp[fx] || 0) + q; // ไม่มียอด = เทียบไม่ได้
     });
-    stockOuts().forEach(function (o) { var pl = PM[o.loc]; if (pl) Object.keys(pl).forEach(function (n) { var fx = kk(o.part, o.lot); if (pl[n][fx] != null) pl[n][fx] = Math.round((pl[n][fx] - o.q) * 1e6) / 1e6; }); });
+    stockOuts().forEach(function (o) { var pl = PM[o.loc]; if (pl) Object.keys(pl).forEach(function (n) { var fx = kk(o.part, o.lot); if (pl[n][fx] != null) pl[n][fx] = Math.round((pl[n][fx] - o.q) * 1e6) / 1e6; }); });    // ผังนับสต๊อก: ครั้งที่ยังนับไม่เสร็จ ไม่เอามาเทียบ (เหมือน stockAllItems(true)) → สีไม่เด้งระหว่างมีคนกำลังนับซ้ำ
+    if (S.view === 'stock') Object.keys(PM).forEach(function (l) {
+      var x = marks2[l], cl = marks[l] ? 1 + (x && x.length && Array.isArray(x[0]) ? x.length : 0) : 0;
+      Object.keys(PM[l]).forEach(function (n) { if (cl && Number(n) > cl) delete PM[l][n]; });
+    });
   }
   var map = (MAP.data && MAP.data.map) || {}, out = {}, sum = { has: 0, todo: 0, match: 0, diff: 0, missing: 0, extra: 0, kBins: 0, kHave: 0, counted: 0, recount: 0, fixed: 0, check: 0, outPlan: 0 };
   // นับสต๊อก: ต้องนับทุกช่องจริง (รวมช่องที่ Kingdee ไม่มีของ เพราะอาจมีของวางอยู่) · แท็บ Kingdee: เฉพาะช่องที่ Kingdee มีของ
