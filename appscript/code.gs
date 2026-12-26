@@ -236,6 +236,8 @@ function getCountSync(knownVer, knownSig, baseVer, baseSid) {
   }
   const sc = pay.scans || {};
   pay = { state: freshCountState_(ver, pver === ver ? pay.state : null), scans: sc };   // สถานะนับเสร็จ (เล็ก) ใช้ของล่าสุดเสมอ แม้รายการสแกน (ใหญ่) จะเป็นผลที่เพิ่งคำนวณ
+  // ตัวเทียบ (COUNT_BASE) อ่านสดทุกครั้ง: สถานะในแคชอาจคำนวณไว้ก่อนแอดมินเปลี่ยนโหมด (แคชได้ถึง 2 นาที) → ทุกเครื่องเด้งกลับโหมดเดิม
+  pay.state = Object.assign({}, pay.state, { base: countBase_() });
   pay.state = countStateDelta_(pay.state, baseSid);
   if (knownSig && sc.sig === String(knownSig)) return { ver: pver, state: pay.state, scans: { same: true, sig: sc.sig, roundStart: sc.roundStart } };
   // ส่งเฉพาะแถวที่เปลี่ยน: เครื่องมีข้อมูลของเวอร์ชัน baseVer อยู่แล้ว → เทียบกับผลเวอร์ชันนั้นที่ยังอยู่ในแคช

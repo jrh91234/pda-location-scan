@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261226-1044'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261226-1055'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -6411,6 +6411,8 @@ function flushMarks() {
   });
 }
 function setKdCount(d) {
+  var bh = KD.baseHold; // แอดมินเพิ่งเปลี่ยนตัวเทียบ: ผลซิงก์ที่ส่งไปก่อนเปลี่ยน (ค่าเก่า) ไม่ทับค่าใหม่ใน 30 วิ
+  if (bh && Date.now() < bh.until && d && d.base !== bh.v) d = Object.assign({}, d, { base: bh.v });
   KD.count = markOverlay({ round: d.round, marks: d.marks || {}, marks2: d.marks2 || {}, adopt: d.adopt || {}, outs: d.outs || [], spot: d.spot || {}, nchk: d.nchk || {}, base: d.base === 'first' || d.base === 'mixed' || d.base === 'kdlive' ? d.base : 'kingdee' }); if (!KD.viewRound) storeJson('pda_kd_count', KD.count); kdCompute.key = null;
 }
 
@@ -9459,6 +9461,7 @@ function openKdBase() {
     if (!pin) { toast('กรุณาใส่รหัสแอดมิน'); $('kbPin').focus(); return; }
     this.disabled = true;
     api('setCountBase', v, S.user, pin).then(function (d) {
+      KD.baseHold = { v: (d && d.base) || v, until: Date.now() + 30000 };
       setKdCount(d); closeModal(); kdRefreshViews(); toast('ตั้งตัวเปรียบเทียบเป็น ' + kdBaseName(v) + ' แล้ว', 3000);
     }, function (err) { $('kbOk').disabled = false; beep(false); toast(err.message, 3000); $('kbPin').value = ''; });
   };
