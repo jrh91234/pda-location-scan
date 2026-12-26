@@ -1,7 +1,7 @@
 // ======================= PDA Location Scan — หน้าจอหลัก =======================
 // ใช้กับ Zebra DataWedge แบบ Keystroke output + ENTER: ค่าที่สแกนจะถูก "พิมพ์" ลงช่องสแกนแล้วกด Enter ให้เอง
 
-var APP_VERSION = '20261226-0827'; // ตั้งโดย tools/bump-version.py
+var APP_VERSION = '20261226-0924'; // ตั้งโดย tools/bump-version.py
 var MAX_RECENT = 200;
 var SYNC_BATCH = 20;
 
@@ -11186,7 +11186,11 @@ function kdPassHistHtml(loc) {
       if (!sp) KD.rows.some(function (x) { if (x[1] === r.part && x[6]) { sp = x[6]; return true; } return false; });
       var nm = (bomInfo(r.part) || {}).name || '';
       if (!nm) KD.rows.some(function (x) { if (x[1] === r.part && x[5]) { nm = x[5]; return true; } return false; });
-      return '<tr><td>' + partThumbHtml(r.part) + '<b>' + esc(r.part) + '</b>' + pkwBtnHtml(r.part) + (nm ? '<br><span class="small muted">' + esc(nm) + '</span>' : '') + (sp ? '<br><span class="small mono">' + esc(sp) + '</span>' : '') +
+      // ยอดไม่ตรงกันระหว่างครั้งที่นับ (ครั้งที่มีคนนับ · ช่องว่าง = 0) → พื้นแดงอ่อน หาง่าย · Blind ที่ยังซ่อนไม่เทียบ
+      var pq = [], hidAny = false;
+      ps.forEach(function (p) { if (!byP[p] || totHid[p]) return; var c = r.q[p]; if (c && c.hid) hidAny = true; pq.push(c && c.n ? Math.round(c.q * 1000) / 1000 : 0); });
+      var bad = !hidAny && pq.length > 1 && pq.some(function (x) { return !kdQtyEq(x, pq[0]); });
+      return '<tr' + (bad ? ' class="kd-pass-bad" title="ยอดแต่ละครั้งไม่ตรงกัน"' : '') + '><td>' + partThumbHtml(r.part) + '<b>' + esc(r.part) + '</b>' + pkwBtnHtml(r.part) + (nm ? '<br><span class="small muted">' + esc(nm) + '</span>' : '') + (sp ? '<br><span class="small mono">' + esc(sp) + '</span>' : '') +
         (r.lot ? '<br><span class="small">Lot ' + esc(r.lot) + '</span>' : '') +
         (r.pkgs.length ? ' <span class="small muted">· Pkg ' + esc(r.pkgs.slice(0, 6).join(', ') + (r.pkgs.length > 6 ? ' +' + (r.pkgs.length - 6) : '')) + '</span>' : '') + '</td>' + ps.map(function (p) {
         var c = r.q[p];
